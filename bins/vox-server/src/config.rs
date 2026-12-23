@@ -39,6 +39,9 @@ pub struct Config {
     /// default; world/walk.rs, which says what it must not be turned on before). Ignored with
     /// `trust_moves`; witnesses and guests in worlds without sign-in keep the old path.
     pub authoritative_moves: bool,
+    /// step a walk for players the server does not own, only to measure it against their poses
+    /// (`--shadow-walk`, off by default, since it costs the world a walk a player and gives them nothing). Ignored for owned players.
+    pub shadow_walk: bool,
     /// the directory makes a one-player party for a signed-in player who goes through a dungeon
     /// doorway alone (vox-directory `--solo-dungeons`): the doorway then shows open to every
     /// signed-in player, so the trip is asked of the directory, which still decides (`--solo-dungeons`)
@@ -224,6 +227,7 @@ impl Config {
             fast_hz: 25,
             trust_moves: false,
             authoritative_moves: false,
+            shadow_walk: false,
             solo_dungeons: false,
             snapshots: None,
             snapshot_oxen: None,

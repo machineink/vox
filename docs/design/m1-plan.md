@@ -28,8 +28,9 @@ existing `vox-p2k.*` beads. A writer bead closes after its own review passes (se
 What `m1.witness` proves, and what it does not. It plays the quest as a player, with loot (at least 40
 more coins in the bag after the boss than at the start) and the hand-in. It does not exercise
 authoritative movement: the rig runs `--trust-moves` (the script's `world:goto` needs it, `commands.rs:20-25`) and `--authoritative-moves`
-is off by default. Authoritative movement is proven by A11 to A13's own tests and by A16's final load
-table (section 9, risk 2).
+is off by default. Authoritative movement has A11 to A13's own tests and A16's load table
+for its cost, and its gate with a real client is **not passed** (`tools/dev/walk_gate.sh`,
+docs/design/load-test-2026-12-20.md, `vox-1eg.22`), so it stays off (section 9, risk 2).
 
 ## 3. Decisions the plan makes
 
@@ -82,7 +83,7 @@ two differ.
 | # | Decision | Beads |
 | --- | --- | --- |
 | RR1 | **One clock for rewind.** History entries (A14) and `at_time` (B12, A18) are in world seconds: `WorldState::clock_s()` is the seconds since the world started, read from one monotonic source the world thread already has (A4 adds it if missing, beside the fast tick). Agent time converts to it at the tick (`aw.tick as f64 * DT` is not used for rewind). A14's `rewound(at_s: f64)` takes world seconds; `tick_of` is dropped. | A4, A14, B12, A18 |
-| RR2 | **The divergence gate is read in shadow mode.** A11's shadow mode (the server simulates, the client is still authoritative) measures `walk_diverge_max_m`; A2b's bots (signed in with a directory key, so A13 does not treat them as guests) and A16's run report it with `--authoritative-moves off` and shadow on. A13's owner gate cites that number. A2b names the walk (trees and stairs) as a fixed bot route. | A2b, A11, A13, A16 |
+| RR2 | **The divergence gate is read in shadow mode.** A11's shadow mode (the server simulates, the client is still authoritative) measures `walk_diverge_max_m`; A2b's bots (signed in with a directory key, so A13 does not treat them as guests) and A16's run report it with `--authoritative-moves off` and `--shadow-walk on`. A13's owner gate needs that number from a real client (`tools/dev/walk_gate.sh`), not from the bots, which model the server with its own step; it was not passed (section 9, risk 2). A2b names the walk (trees and stairs) as a fixed bot route. | A2b, A11, A13, A16 |
 | RR3 | **Push is shared pure code.** A8 moves `push_from_others` and its constants (`controls.rs:133` and the consts it uses) into `vox_core::movement` as pure functions; A9a makes vox-world call them; A11 calls the same function on the server with server positions. | A8, A9a, A11 |
 | RR4 | **Order of the two busiest server files.** `world/message.rs`: B10 -> C3 -> C5 -> C7 -> B12 -> D5 -> C10 -> A6 -> A10 -> A11 -> A14 -> A13. `world/combat.rs`: B12 -> B13 -> B14 -> C11 -> A18. Every dependency these chains imply is in `bd`; `bd dep cycles` found none, so none was removed. | all in the chains |
 | RR5 | **Other shared files.** D4 starts after A4 (the `Event` enum in `lib.rs`); A6 (`vox-p2k.14`) already comes after D4 through C10 -> D5 -> D4, so a D4 -> A6 edge would be a cycle and is not added. A4 starts after C4 (`config.rs`). D12 starts after A0 (`tools/ci/file_budget.txt`). `vox-p2k.28` starts after C7 (`world/sim_tick.rs`). C13 starts after B18, and D7 after C12 and C13 (vox-world `lib.rs`, `hud.rs`, `client/mod.rs`, `receive.rs`). | A4, C4, D4, D7, D12, C7, C13 |
@@ -380,8 +381,9 @@ it into `BodyView::bodies(at_time)`, so the rewind is wired in M1. It is asked o
    a modified client can stand anywhere. Hits are server-decided, but attacker and target positions
    are only budget-checked. B12 is safe for instances, not for open play. The M1 rig runs
    `--trust-moves` and leaves `--authoritative-moves` off, so `m1.witness` never exercises
-   authoritative movement: A11 to A13's own tests and A16's final load table (`walk_diverge_max_m`
-   against the 0.05 m gate) are its proof.
+   authoritative movement: A11 to A13's own tests cover it and A16's load table gives its cost. The
+   gate (`walk_diverge_max_m` below 0.05 m) needs a real client, not the bots, and was not passed on
+   2026-12-23: up to 2.9 m (`vox-1eg.22`). The flag stays off.
 3. **Decals on `BlockMaterial` are unverified.** B18 starts with a 30-minute spike. The fallback is a
    ground-draped mesh, which may look noisy on uneven terrain.
 4. **Quest and reward races.** D4 saves each book change as it happens (a step change is rare) and

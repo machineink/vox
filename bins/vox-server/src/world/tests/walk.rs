@@ -24,6 +24,7 @@ fn open(name: &str) -> WorldState {
     let mut c = Config::new(p.to_str().unwrap(), vec!["grass".into()]);
     c.name = "unit".into();
     c.trust_moves = true;
+    c.shadow_walk = true;
     WorldState::open(c).unwrap()
 }
 
@@ -714,6 +715,13 @@ fn authoritative_move_the_move_check_undoes_a_body_flung_too_far() {
     assert_eq!(s.players[&1].at, Some(good));
     assert_eq!(pos(&s, 1), good);
     assert_eq!(corrects(&mut rx), [good], "told to go back");
+    // put back again too soon to be told: no rewind across that move either
+    s.players.get_mut(&1).unwrap().walk.as_mut().unwrap().state.body.pos[0] += 200.0;
+    due(&mut s);
+    drive(&mut s, 1, forward(), 1);
+    assert_eq!(s.players[&1].at, Some(good));
+    assert!(corrects(&mut rx).is_empty(), "told twice within half a second");
+    assert_eq!(s.players[&1].history.len(), 1, "what was kept leads across the server's own move");
 }
 
 /// The places of the `Correct`s waiting.
@@ -771,6 +779,59 @@ fn authoritative_move_a_fall_held_for_a_waking_world_stays_at_the_bottom() {
     s.held.push(crate::Held { conn: 1, name: "below".into(), door: "edge:down".into(), sill: [0.5, lowest, 0.5], reach: 12.0, url: ":7781".into(), arrive: [0.0; 3], motion: vox_core::travel::Motion::still(0.0), frame: vox_core::travel::Frame::SAME, since: Instant::now() });
     drive(&mut s, 1, MoveCmd::default(), 60);
     assert_eq!(s.players[&1].at.expect("a place")[1], lowest);
+}
+
+#[test]
+fn authoritative_move_a_moved_lost_to_a_full_queue_is_told_again() {
+    let mut s = open_owned("full-queue");
+    let at = floor(&mut s);
+    let _rx = join_owned(&mut s, at);
+    // a queue of one, already taken: the player is behind
+    let (tx, mut rx) = mpsc::channel(1);
+    tx.try_send(Message::Binary(Vec::new().into())).unwrap();
+    s.players.get_mut(&1).unwrap().tx = tx;
+    show(&mut s, 1, at);
+    send(&mut s, 1, 1, vec![forward(); 6]);
+    s.fast_step(TICK);
+    assert_eq!((walk(&s, 1).acked, walk(&s, 1).queue.len()), (6, 0), "the body has stopped");
+    let stopped = pos(&s, 1);
+    assert!(metres(stopped, at) > 0.0);
+    assert!(moveds(&mut rx).is_empty(), "there was no room for it");
+    // nothing moves it again, and there is room now: it is told where it stopped, once
+    s.fast_step(TICK);
+    assert_eq!(moveds(&mut rx), [(6, stopped)]);
+    s.fast_step(TICK);
+    assert!(moveds(&mut rx).is_empty(), "told twice");
+}
+
+#[test]
+fn walk_shadow_off_keeps_no_walk_for_a_player_the_server_does_not_own() {
+    let mut s = open("off");
+    s.cfg.shadow_walk = false;
+    let at = floor(&mut s);
+    let _rx = join(&mut s, 1, at);
+    // and a guest with no place yet, whose walk the first pose would make
+    let (tx, _rx2) = mpsc::channel(16_384);
+    s.join_as(2, tx, vox_core::wire::PROTOCOL, "P2".into(), vec![], None, None, None, false);
+    for conn in [1, 2] {
+        send(&mut s, conn, 1, vec![forward(); 12]);
+        show(&mut s, conn, at);
+        s.fast_step(TICK);
+        assert!(s.players[&conn].walk.is_none(), "player {conn} has a walk");
+        assert_eq!(s.players[&conn].at, Some(at), "player {conn}'s pose is still where they are");
+    }
+    assert_eq!(s.walk_window(), Default::default());
+}
+
+#[test]
+fn walk_shadow_off_leaves_an_owned_player_walking() {
+    let mut s = open_owned("off-owned");
+    s.cfg.shadow_walk = false;
+    let at = floor(&mut s);
+    let mut rx = join_owned(&mut s, at);
+    drive(&mut s, 1, forward(), 12);
+    assert!(metres(pos(&s, 1), at) > 0.1);
+    assert_eq!(moveds(&mut rx).last(), Some(&(12, pos(&s, 1))));
 }
 
 /// A pose from `conn` claiming `at`, with a blob others can be shown.

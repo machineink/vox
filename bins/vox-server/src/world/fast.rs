@@ -47,11 +47,12 @@ impl WorldState {
         let here = !self.players.is_empty();
         if here {
             // Hooks hang here, each as one call, in this order:
-            //   A6  the bodies' step
             //   A11 the walk (`walk::walk_step`); with `--authoritative-moves` it moves the players
             //   A13 what is read from where owned players stand (`walk::owned_reads`)
             //   A14 the history of positions kept for rewind (below)
             //   A18 combat: the blows and the shots (`combat::combat_step`)
+            //   A13 what owned players are told (`walk::owned_tell`): `Moved`, and their place in the pose
+            //   A6  the poses, latest wins (`replicate::pose_flush`)
             self.walk_step(dt);
             self.owned_reads();
             // after the steps: the place a player is in when the poses go out is the place kept

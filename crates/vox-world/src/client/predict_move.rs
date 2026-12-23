@@ -153,9 +153,11 @@ impl Predict {
 
     /// The commands not sent yet, oldest first, as the `ToServer::Input` messages to send now: each
     /// the number of its first command and at most [`MAX_INPUT_CMDS`] of them. When more wait than
-    /// [`MAX_INPUT_MESSAGES`] can hold (a crossing that took long to dial), none is sent: the pose
-    /// that follows places the server's body, and the next commands start its stream from there. A
-    /// part of them would leave that body short of the missing steps, with nothing to show it.
+    /// [`MAX_INPUT_MESSAGES`] can hold (a crossing that took long to dial), none is sent, and the
+    /// next commands start the server's stream from there, as a break: a part of them would leave its
+    /// walk short of the missing steps, with nothing to show it. In shadow mode the pose that follows
+    /// places the server's walk. With `--authoritative-moves` it does not (an owned walk is never
+    /// moved to a pose), so the first `Moved` pulls the body back to the server's (vox-1eg.20).
     pub fn take_input(&mut self) -> Vec<(u32, Vec<MoveCmd>)> {
         let fresh = self.seq.wrapping_sub(self.rec.sent_next) as usize;
         self.rec.sent_next = self.seq;

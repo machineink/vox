@@ -50,7 +50,9 @@
 //! - `Weather`: stepped against the world's biomes, which `Entities` can change.
 //! - `Moved`: must pass neither `Ready` (one that comes before it is dropped, and with it the
 //!   first answers of a join) nor `Correct` (it would be judged against the place you were moved
-//!   from).
+//!   from). So in a chunk burst that holds it back longer than the client's log of commands (2 s,
+//!   `predict_move::RING_CAP`), its answers are older than the log and are ignored until the burst
+//!   clears.
 //! - `Rights`, `CopyDone`, `ScriptDone`, `TemplateSaved`: the editor's, in the order of its
 //!   edits.
 //! - `DoorState`, `Prepare`: about the doorways and the world beyond, not urgent.

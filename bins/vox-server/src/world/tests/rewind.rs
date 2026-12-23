@@ -403,9 +403,11 @@ fn rewind_an_agent_is_kept_by_the_world_clock_and_forgotten_when_it_goes() {
     assert_eq!(s.agent_history[&id].len(), 3);
     assert_eq!(s.agent_history[&id].at((now + t) / 2.0), Some(home), "no place between the two");
     assert_eq!(s.agent_history[&id].at(t), Some(far));
+    // read before the next sample is kept, so a time between the two whatever the thread waits for
+    let between = (t + s.clock_s()) / 2.0;
     s.record_agents();
     assert_eq!(s.agent_history[&id].len(), 4);
-    assert_eq!(s.agent_history[&id].at((t + s.clock_s()) / 2.0), Some(far), "back where it is: a step again");
+    assert_eq!(s.agent_history[&id].at(between), Some(far), "back where it is: a step again");
     // a body with no ring is returned where it is, not dropped
     s.agent_history.clear();
     assert!(at_of(&s, Who::Agent(id), now).is_some());
