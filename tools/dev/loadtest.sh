@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Load a local world with bots (bins/vox-bots) and print a table of what it costs.
 #
-#   tools/dev/loadtest.sh --players N --secs S [--spread-m M] [--view-radius-m M]
+#   tools/dev/loadtest.sh --players N --secs S [--spread-m M] [--view-radius-m M] [--input MODE]
 #   tools/dev/loadtest.sh --sweep "16 30 50 100" --secs S
 #
 # Each run starts a world in the bots' own process (a flat floor, --trust-moves rules), joins N
@@ -9,6 +9,15 @@
 # total row. --sweep runs each N in turn and prints the total rows together. The exit status is 0
 # only if no bot was dropped (a Bye, a lost socket or a failed join) and the in-process world
 # logged no warning. The release build is used.
+#
+# --input off (the default) is the above. --input shadow or authoritative drives the server's walk:
+# the bots sign in to a world that checks their moves, fly to courses of stairs and columns, walk a
+# fixed route and send their move commands; the table's fast_ms_avg, walk_diverge_max_m,
+# walk_reseeds and walk_dropped are filled (a run under about 20 s walks on until the world has
+# published them). That walk_diverge_max_m is a load figure, since the bots model the server with its
+# own step: it is NOT the gate for --authoritative-moves, which needs a real client in shadow mode.
+# The route keeps bots apart, so it leaves out pushes between players, and in authoritative mode the
+# bots take every Moved, so it says nothing there.
 # Logs and CSV files go in $TMPDIR (default ~/.cache/voxtmp): never /tmp.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -23,6 +32,7 @@ while [ $# -gt 0 ]; do
     --secs) secs="${2:?--secs needs a number}"; shift 2 ;;
     --sweep) sweep="${2:?--sweep needs a quoted list, such as \"16 30 50\"}"; shift 2 ;;
     --spread-m|--view-radius-m) extra+=("$1" "${2:?$1 needs a number}"); shift 2 ;;
+    --input) extra+=("$1" "${2:?--input needs off, shadow or authoritative}"); shift 2 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
