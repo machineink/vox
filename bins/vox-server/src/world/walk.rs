@@ -35,11 +35,6 @@
 //! - `walk_diverge_max_m` in shadow mode (flag off, a real client sending `Input`) stays below
 //!   0.05 m on a walk through trees and stairs (recorded by A16; the bots' figure is a load
 //!   number, not this gate).
-//! - Open doors, gates and trapdoors, stairs and fences are read as cubes or slabs (see the shapes
-//!   gap below), so with the flag on nobody can walk through an open door (vox-1eg.16.138).
-//! - Borrowed ground past a planet tile's edge is not read, so a player who steps over an edge (a
-//!   waking tile can hold them metres past it) has no ground under the server's body, which falls
-//!   and drags the client down (vox-1eg.16.138).
 //! - A pose's blob is not decoded here. Junk, or a blob that repeats one old tick, counts as showing
 //!   the player though no other client can draw it (vox-1eg.17).
 //! - The client sends no pose until its avatar has loaded, so until then a walking player is pulled
@@ -72,9 +67,12 @@
 //! put at a pose: a reseed is only counted, and the pose after a gap is only left unmeasured.
 //!
 //! Known gaps between this walk and the client's, so a divergence is read with them in mind:
-//! - Shapes beyond cubes. A block's box is a full cube or, where the rules give a floor lower than
-//!   a block (`sim::Rules::floor_top`), a bottom slab of that height. A stair, a fence, a top slab
-//!   or a connecting block is a cube or a bottom slab here, where the client reads its real shape.
+//! - Past a planet tile's bounds the walk reads the borrowed chunks, which are made for the views
+//!   that want them, a few a tick. Where none is made yet the server's body stands on nothing, as a
+//!   client that has not been sent it does; only a body held at a side edge for a waking tile is
+//!   kept at the height it last stood at. Falls and their damage (`ground_under`) do not read them.
+//! - Plants past a tile's bounds are not met: no trunk stops the server's body there and no cover
+//!   slows it, where the client roots them on the borrowed ground.
 //! - Biome speed and gravity are read as the client reads them (`WorldClient::biome_rules`), by
 //!   `Flora::rules_at` for the cell the body stands in at the start of a tick's steps (the client
 //!   reads it once a frame).
@@ -99,8 +97,13 @@
 //! - The other bodies are the other players' last poses and the agents' places, as the client draws
 //!   them; a pose is older than the body it stands for, so the push can differ a little.
 //!
+//! A block's boxes are the client's (`vox_core::walk_shape`): its shape from the palette's table
+//! (`walk_blocks`), a fence, wall, pane, wire or stair also reading its four neighbours.
+//!
 //! Cost, per fast tick and per player with commands waiting: the bank and queue work is a few
-//! operations; the colliding props near the body are read once (from the props' columns, not cell
+//! operations; each cell a step asks about is one block lookup (a hash of its chunk, a second past
+//! the bounds at most) and one table index, five of each for a connecting block, with nothing
+//! allocated; the colliding props near the body are read once (from the props' columns, not cell
 //! by cell) and so are the plants whose boxes the body's reach touches (their trunk cells, and a
 //! note of each for its crown and cover); a step then probes two small sets, and the cells the body
 //! overlaps in each plant whose box holds them. The biome's rules are looked up once: on a planet
@@ -124,6 +127,7 @@ use vox_core::movement::{MoveCmd, MoveEnv, MoveState, PUSH_MAX_M, STEP_HZ, Tunin
 use vox_core::moves::SPAWN_RADIUS_M;
 use vox_core::plants::{self, Part, Placed};
 use vox_core::shape::Box16;
+use vox_core::walk_shape::FULL_CUBE;
 
 /// The most commands that wait to be stepped; past it the oldest are dropped to make room.
 pub(crate) const QUEUE_MAX: usize = 120;
@@ -154,21 +158,6 @@ const SANITY_EVERY_S: f64 = 1.0;
 pub(crate) fn owns(cfg: &Config, account: Option<u64>, witness: bool) -> bool {
     cfg.authoritative_moves && !cfg.trust_moves && !witness && (account.is_some() || cfg.directory.is_some())
 }
-
-const FULL: &[Box16] = &[Box16::FULL];
-
-/// A bottom slab of each height from 1 to 16 sixteenths (the last is a full cube), so a floor's
-/// boxes can be handed out as `'static` slices.
-const fn slabs() -> [[Box16; 1]; 17] {
-    let mut out = [[Box16::FULL]; 17];
-    let mut top = 1;
-    while top < 16 {
-        out[top] = [Box16::new([0, 0, 0], [16, top as u8, 16])];
-        top += 1;
-    }
-    out
-}
-static SLABS: [[Box16; 1]; 17] = slabs();
 
 /// The divergence figures of a window, in metres, as the stats publish them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -273,6 +262,8 @@ pub(crate) struct Walk {
     started: bool,
     /// the server owns the player's place (see [`owns`]): the pose never moves the body
     pub(crate) owned: bool,
+    /// the height the feet last stood at, or were put at (what an edge's hold keeps them on)
+    stood: f32,
     /// the stream broke since the last pose (what a "back to the start" follows)
     broke: bool,
     /// when the move check last looked at the body (world seconds); None since it was put somewhere
@@ -301,6 +292,7 @@ impl Walk {
             started: false,
             resync: None,
             owned: false,
+            stood: at[1],
             broke: false,
             checked: None,
             shown: None,
@@ -427,6 +419,7 @@ impl Walk {
     /// Starts the body again from `at`, standing.
     fn reseed(&mut self, at: [f32; 3]) {
         self.state = MoveState { body: Body { pos: at, ..self.state.body }, vy: 0.0, move_v: [0.0; 2], grounded: true };
+        self.stood = at[1];
     }
 
     /// Measures the body against each pose whose command has just been stepped (or whose command is
@@ -482,24 +475,67 @@ pub(crate) fn claim(walk: &mut Option<Walk>, at: [f32; 3], scale: Scale, bounds:
     walk.get_or_insert_with(|| Walk::new(at, scale)).claim(at);
 }
 
-/// What the walk reads of the world: the blocks, and the cells props and trunks hold near the body.
-struct Surroundings<'a> {
+/// The blocks as the walk reads them: the world's, and past a planet tile's bounds the ground the
+/// client is sent there (the borrowed chunks, or a neighbour's edit not yet made into one). Only
+/// read: nothing is made or loaded for a step.
+#[derive(Clone, Copy)]
+struct Ground<'a> {
     world: &'a World,
+    bounds: Bounds,
+    borrowed: &'a HashMap<ChunkKey, Option<Chunk>>,
+    neighbour_chunks: &'a HashMap<ChunkKey, Chunk>,
+}
+
+impl Ground<'_> {
+    /// Is `c` beyond the bounds to a side?
+    fn past(&self, c: [i32; 3]) -> bool {
+        [0, 2].iter().any(|&i| c[i] < self.bounds.lo[i] || c[i] >= self.bounds.hi[i])
+    }
+
+    /// The block at `c`; None past the bounds where no ground is held yet (nothing, to the client too).
+    fn known(&self, c: [i32; 3]) -> Option<u16> {
+        if !self.past(c) {
+            return Some(self.world.get(c));
+        }
+        let key = ChunkKey::of(c);
+        match self.borrowed.get(&key) {
+            Some(chunk) => Some(chunk.as_ref().map_or(0, |k| k.get(c))),
+            None => self.neighbour_chunks.get(&key).map(|k| k.get(c)),
+        }
+    }
+
+    fn get(&self, c: [i32; 3]) -> u16 {
+        self.known(c).unwrap_or(0)
+    }
+}
+
+/// What the walk reads of the world: the blocks and their shapes. (The cells props and trunks hold
+/// near the body are [`Near`].)
+struct Surroundings<'a> {
+    ground: Ground<'a>,
     rules: &'a sim::Rules,
+    shapes: &'a walk_blocks::WalkBlocks,
     floor: Option<i32>,
+    /// held at a side edge for a waking tile: past the bounds, ground not held yet is solid below this
+    held: Option<i32>,
     size: f32,
     /// the biome's speed and gravity where the body stands
     biome: biome::Rules,
 }
 
 impl Surroundings<'_> {
-    /// The boxes of a block: the endless floor and solid blocks as cubes, a lower floor (a slab) as
-    /// a bottom slab, air, liquid and flame as none.
-    fn block(&self, c: [i32; 3]) -> Option<&'static [Box16]> {
-        if self.floor.is_some_and(|f| c[1] < f) {
-            return Some(FULL);
+    /// The boxes of a cell, as the client's `block_boxes` picks them: a solid block's shape (or a
+    /// full cube), the endless floor, none for air, liquid and flame.
+    fn block(&self, c: [i32; 3]) -> Option<&[Box16]> {
+        let floored = self.floor.is_some_and(|f| c[1] < f);
+        let Some(id) = self.ground.known(c) else {
+            return (floored || self.held.is_some_and(|y| c[1] < y)).then_some(FULL_CUBE);
+        };
+        // (an id past the palette, from a neighbour whose own is longer, is solid, as on the client)
+        if self.rules.floor_top(id).is_none() && self.shapes.knows(id) {
+            return floored.then_some(FULL_CUBE);
         }
-        self.rules.floor_top(self.world.get(c)).map(|top| &SLABS[usize::from(top.min(16))][..])
+        Some(self.shapes.boxes(id, c, |n| self.ground.get(n)))
     }
 }
 
@@ -533,15 +569,15 @@ impl Near {
 
 /// What stops a body, cell by cell: props, blocks and trunks. `inside` are the cells it overlaps
 /// now, whose trunks are open to it.
-fn boxes<'a>(sur: &'a Surroundings, near: &'a Near, inside: Vec<[i32; 3]>) -> impl Fn([i32; 3]) -> Option<&'static [Box16]> + 'a {
+fn boxes<'a>(sur: &'a Surroundings, near: &'a Near, inside: Vec<[i32; 3]>) -> impl Fn([i32; 3]) -> Option<&'a [Box16]> + 'a {
     move |c| {
         if near.props.contains(&c) {
-            return Some(FULL);
+            return Some(FULL_CUBE);
         }
         if let Some(b) = sur.block(c) {
             return Some(b);
         }
-        (near.trunks.contains(&c) && !inside.contains(&c)).then_some(FULL)
+        (near.trunks.contains(&c) && !inside.contains(&c)).then_some(FULL_CUBE)
     }
 }
 
@@ -650,10 +686,17 @@ impl WorldState {
             let others: Vec<(u32, [f32; 3])> = bodies.iter().copied().filter(|&(i, _)| i != id).collect();
             // the biome round the body, read as the client reads it: the block under the feet names the ground
             let cell = b.pos.map(|v| v.floor() as i32);
-            let under = self.world.get([cell[0], cell[1].saturating_sub(1), cell[2]]);
+            let ground_blocks = Ground { world: &self.world, bounds: self.cfg.bounds, borrowed: &self.borrowed, neighbour_chunks: &self.neighbour_chunks };
+            let under = ground_blocks.get([cell[0], cell[1].saturating_sub(1), cell[2]]);
             let ground = (under != 0).then(|| self.cfg.palette.get(usize::from(under) - 1).map_or("?", |s| s.as_str()));
             let biome = self.flora.rules_at(cell, ground);
-            let sur = Surroundings { world: &self.world, rules: &self.rules, floor, size, biome };
+            // waiting at a side edge for the next tile: don't let the body fall where this world
+            // holds no ground to stand on (owned only: in shadow the client's own body is the truth)
+            let held = walk.owned.then(|| self.held.iter().find(|h| h.conn == conn && h.door != "edge:down" && h.door.starts_with("edge:")));
+            // the floor is where they last stood, not where they asked from: asking again at the top of
+            // a jump must not raise it. (A landing rests a hair off its floor, hence the margin.)
+            let held = held.flatten().map(|_| (walk.stood + 0.01).floor() as i32);
+            let sur = Surroundings { ground: ground_blocks, rules: &self.rules, shapes: &self.walk_blocks, floor, held, size, biome };
             walk.advance(id, &sur, &near, &others, falling, fly_ok, scale);
             // held where a pose is still taken (`pose_inside`): past it every pose would be dropped, and
             // a body nobody shows is never stepped, so it could not walk back. (Not from below: the fall
@@ -854,7 +897,7 @@ impl Walk {
         self.bank -= steps as f32;
         let push = push_from_others(self.state.body.pos, me, others, scale);
         let feet = self.state.body.pos.map(|v| v.floor() as i32);
-        let sinks = |c: [i32; 3]| sur.rules.water_level(sur.world.get(c)).is_some_and(|l| l >= SINK_LEVEL);
+        let sinks = |c: [i32; 3]| sur.rules.water_level(sur.ground.get(c)).is_some_and(|l| l >= SINK_LEVEL);
         let in_water = sinks([feet[0], feet[1].saturating_add(1), feet[2]]) || sinks(feet);
         let mut env = MoveEnv { falling, biome_gravity: sur.biome.gravity, speed_factor: sur.biome.speed, slow: 1.0, in_water, push, tuning: Tuning::default(), size: sur.size };
         // a floor, row or stamp built through the body would hold it fast: lift it onto what was
@@ -879,6 +922,9 @@ impl Walk {
             // the crown or cover the body stands in before this step (`step` leaves flight unslowed)
             env.slow = self.state.body.slow(|c| near.slow_at(c));
             step(&mut self.state, cmd, &env, boxes);
+            if self.state.grounded {
+                self.stood = self.state.body.pos[1];
+            }
             // the body moved to a pose: what was gathered round it is stale, so the rest wait for the next tick
             if self.measure(sur.size) {
                 self.bank += (steps - done - 1) as f32;

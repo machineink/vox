@@ -959,6 +959,8 @@ struct WorldState {
     /// and blocks.json, read once at open)
     fire: sim::Fire,
     rules: sim::Rules,
+    /// the shapes the walk meets, from the same palette (`world/walk_blocks.rs`)
+    walk_blocks: world::walk_blocks::WalkBlocks,
     /// what the world's laws allow (`vox_core::rules`): checked on every block edit
     laws: vox_core::rules::Rules,
     /// who broke what (`world/laws.rs`): fines owed and flags raised, by account (a guest: `guest_account`)

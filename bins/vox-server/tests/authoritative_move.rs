@@ -387,3 +387,37 @@ async fn authoritative_move_nobody_moves_unseen() {
     assert_eq!(first.at, second.at, "still moving with no pose");
     assert!(metres(first.at, walked.at) < 0.25 * 7.5 + 0.5, "went {} m unseen", metres(first.at, walked.at));
 }
+
+const BLOCKS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/blocks.json"));
+const SHAPES: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/shapes.json"));
+
+/// The real palette, and a wall across the way at z = 8 with a doorway 4 wide: a door, `open` or
+/// `shut`, up each side of it.
+fn doorway(open: &str) -> Config {
+    let mut boxes = vec![r#"{ "block": "grass", "from": [-100, -1, -100], "to": [100, -1, 100] }"#.to_string()];
+    let mut add = |block: &str, x: [i32; 2], y: [i32; 2]| boxes.push(format!(r#"{{ "block": "{block}", "from": [{}, {}, 8], "to": [{}, {}, 8] }}"#, x[0], y[0], x[1], y[1]));
+    add("stone", [-12, -3], [0, 11]);
+    add("stone", [2, 12], [0, 11]);
+    add("stone", [-2, 1], [9, 11]);
+    add(&format!("planks_door_n_{open}_low"), [-2, -2], [0, 8]);
+    add(&format!("planks_door_n_{open}_high"), [1, 1], [0, 8]);
+    let mut c = config();
+    c.palette = vox_core::palette_names_with(BLOCKS, SHAPES).unwrap();
+    c.blocks_json = Some(BLOCKS.into());
+    c.seed = Some(format!(r#"{{ "world": {{ "sky": "void" }}, "boxes": [ {} ] }}"#, boxes.join(",")));
+    c
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn authoritative_move_an_open_door_is_walked_through_and_a_shut_one_is_not() {
+    for (open, through) in [("open", true), ("shut", false)] {
+        let (_s, url) = serve(doorway(open)).await;
+        let (mut a, _, spawn) = join(&url, "Ann", token(7)).await;
+        assert!(spawn[0].abs() < 1.0 && spawn[2].abs() < 1.0, "the doorway is built for a spawn at the middle, not {spawn:?}");
+        pose(&mut a).await;
+        let last = walk(&mut a, 1, &[forward(); 60]).await;
+        let at = moved_to(&mut a, last).await.at;
+        assert_eq!(at[2] > 12.0, through, "{open} doors at z 8, the walk ended at {at:?}");
+        assert!(at[1].abs() < 0.01, "left the floor: {at:?}");
+    }
+}

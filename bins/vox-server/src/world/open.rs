@@ -536,6 +536,7 @@ impl WorldState {
             packs: pack_defs.clone(),
         };
         let mut rules = sim::Rules::from_palette_with(names, rules_json, &pack_defs);
+        let walk_blocks = walk_blocks::WalkBlocks::new(names, rules_json, &pack_defs, &rules);
         // the packs' circuit parts and reaction rows join the base files in pack order; a pack row
         // that does not check refuses the open, while a bad base file only logs (signed-packs.md section 7)
         let circuit_base = cfg.circuits_json.as_deref().unwrap_or(NO_CIRCUITS);
@@ -718,6 +719,7 @@ impl WorldState {
             plan_at: Instant::now(),
             fire,
             rules,
+            walk_blocks,
             flora,
             sim_tick,
             script_tick,
