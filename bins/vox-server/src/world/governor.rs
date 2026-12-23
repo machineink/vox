@@ -4,6 +4,10 @@
 //! and the subsystem switches come from a world's settings (`settings_rules`). Mandatory work never sheds: joins,
 //! messages, edits, circuits and reactions (a lever and a door must work under load), scripts,
 //! agents, streaming, health and saves.
+//!
+//! The fast tick (`world/fast.rs`: walks, combat, poses) is not counted, on purpose: the governor
+//! sheds only optional steps of the 100 ms tick, and nothing the fast tick does is optional. Its time
+//! is in the stats' `fast_ms_avg` and `fast_ms_max`.
 
 use std::time::Instant;
 

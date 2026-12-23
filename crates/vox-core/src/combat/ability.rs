@@ -24,6 +24,9 @@ pub const MAX_EFFECTS: usize = 4;
 pub const MAX_ID: usize = crate::item::MAX_ID;
 /// Longest name, in characters.
 pub const MAX_NAME: usize = 40;
+/// The farthest one knock-back effect may push, metres. The server holds what a player is pushed,
+/// by any number of blows at once, to this too.
+pub const KNOCK_MAX_M: f32 = 4.0;
 
 /// How an ability is used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -355,7 +358,7 @@ fn parse_effect(v: &Value, path: &str) -> Result<Effect, String> {
         }
         "knockback" => {
             only_keys(body, &["metres"], &p)?;
-            Ok(Effect::Knockback { metres: num(body, "metres", &p, 0.0, 4.0)? })
+            Ok(Effect::Knockback { metres: num(body, "metres", &p, 0.0, KNOCK_MAX_M)? })
         }
         "slow" => {
             only_keys(body, &["factor", "secs"], &p)?;

@@ -71,6 +71,8 @@ fn put_at(s: &mut WorldState, conn: u64, at: [f32; 3]) {
 fn step(s: &mut WorldState) {
     s.encounters_step();
     s.agent_step();
+    // agents' blows land in the fast tick's combat step
+    s.fast_step(0.1);
 }
 
 fn run(s: &mut WorldState, ticks: u32) {
@@ -334,6 +336,8 @@ fn encounter_solo_winnable() {
     for name in ["enc-solo", "enc-solo-2", "enc-solo-3", "enc-solo-4", "enc-solo-5", "enc-solo-6", "enc-solo-7", "enc-solo-8", "enc-solo-9", "enc-solo-10", "enc-solo-11", "enc-solo-12", "enc-solo-13", "enc-solo-14", "enc-solo-15", "enc-solo-16"] {
         match solo_run(name) {
             // the hero is left with hearts, and the fight is far inside the script's 120 seconds
+            // (a hero nobody hurt means the agents' blows were never resolved, so nothing was tested)
+            Ok((_, left)) if left >= vox_core::health::MAX_HP => failed.push(format!("{name}: nobody struck the hero")),
             Ok((ticks, left)) if left >= 8 && ticks < 1200 => println!("{name}: boss down after {ticks} ticks, hero has {left} half-hearts"),
             Ok((ticks, left)) => failed.push(format!("{name}: boss down after {ticks} ticks, but the hero has only {left} half-hearts")),
             Err(e) => failed.push(e),

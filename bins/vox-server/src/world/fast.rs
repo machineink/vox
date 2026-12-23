@@ -1,6 +1,11 @@
 //! The fast tick: `Event::Fast`, a 25 Hz beat on the world thread beside the 100 ms `Event::Tick`
-//! (`--fast-hz`, 10 to 60). It sends the poses on (`replicate::pose_flush`). Also the world's one clock
-//! (`clock_s`) and the guard that keeps a stalled thread from getting a pile of ticks.
+//! (`--fast-hz`, 10 to 60). It steps the walks and combat and sends the poses on
+//! (`replicate::pose_flush`). Also the world's one clock (`clock_s`), the history of positions, and
+//! the guard that keeps a stalled thread from getting a pile of ticks.
+//!
+//! The tick governor does not count fast-tick time, on purpose: it sheds only optional steps of the
+//! 100 ms tick, and nothing done here (movement, hits, poses) is optional. The time is in the
+//! stats' `fast_ms_avg` and `fast_ms_max`.
 
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -39,14 +44,14 @@ impl WorldState {
     /// One fast tick. `dt` is the seconds since the previous one (see [`fast_dt`]).
     pub(super) fn fast_step(&mut self, dt: f32) {
         // an idle world (a vox-host keeps many) must not run a 25 Hz tick for nothing
-        if !self.players.is_empty() {
+        let here = !self.players.is_empty();
+        if here {
             // Hooks hang here, each as one call, in this order:
             //   A6  the bodies' step
             //   A11 the walk (`walk::walk_step`); with `--authoritative-moves` it moves the players
             //   A13 what is read from where owned players stand (`walk::owned_reads`)
-            //   the projectiles
             //   A14 the history of positions kept for rewind (below)
-            //   A18 the hits checked against that history
+            //   A18 combat: the blows and the shots (`combat::combat_step`)
             self.walk_step(dt);
             self.owned_reads();
             // after the steps: the place a player is in when the poses go out is the place kept
@@ -56,14 +61,19 @@ impl WorldState {
                     p.history.push(t, at, fastest);
                 }
             }
+        }
+        // outside the guard: a shot or a wind-up outlives the players who made it (and with nothing
+        // of either, this does next to nothing)
+        self.combat_step(dt);
+        if here {
             // the poses go out last, so they carry what this tick's steps settled
             self.owned_tell();
             self.pose_flush();
         }
     }
 
-    /// The world's one clock, in seconds since it started. Rewind takes its times from here: A14's
-    /// history, B12's `BodyView::bodies(at_time)` and A18's hits. The agents' own time
+    /// The world's one clock, in seconds since it started. Rewind takes its times from here: the
+    /// position history and `BodyView::bodies(at_time)`. The agents' own time
     /// (`tick * DT`) is not used for rewind, and neither is combat's (`CombatWorld::now_s` is
     /// `tick * 0.1`, which falls behind this clock after a stall): look up by `clock_s()` only.
     pub(crate) fn clock_s(&self) -> f64 {
@@ -72,7 +82,7 @@ impl WorldState {
 
     /// The fastest a body legally moves here, in blocks a second (the world's fastest fall, or going
     /// on foot if that is more): the speed past which `walk::here` and the witness log call a jump a
-    /// teleport. A history push beyond it empties the ring.
+    /// teleport. A history push beyond it is a step, not interpolated across (`vox_core::history`).
     pub(super) fn fastest_speed(&self) -> f32 {
         let scale = self.cfg.scale();
         scale.blocks(vox_core::moves::Falling::from_settings(&self.applied).max_fall).max(scale.blocks(FOOT_SPEED_M))
@@ -98,11 +108,9 @@ impl WorldState {
 
     /// Where every body that may be hit stood at `at_s` (world seconds), held to the last
     /// [`MAX_REWIND_S`](vox_core::history::MAX_REWIND_S) by `clamp_back`. A body with no sample for
-    /// that time (it just joined, or a `Correct` or a teleport emptied its ring) is given at its place now, not
+    /// that time (it just joined, or a `Correct` or a waypoint trip emptied its ring) is given at its place now, not
     /// left out. Witnesses, the dead and a player with no place yet are not bodies, as in
     /// `BodyView::bodies`; the order is fixed (players, then agents, by id).
-    // A18 ("Wire Part B's seams") makes `BodyView::bodies(at_time)` answer from this.
-    #[allow(dead_code)]
     pub(crate) fn rewound(&self, at_s: f64) -> Vec<(Who, [f32; 3])> {
         let t = vox_core::history::clamp_back(self.clock_s(), at_s);
         let mut out: Vec<(Who, [f32; 3])> = self

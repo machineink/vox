@@ -1,6 +1,6 @@
 //! Position history and rewind (`world/fast.rs`, `vox_core::history`): each player's place per fast
-//! tick and each agent's per agent tick, looked up by the world clock; a `Correct` empties a ring,
-//! and so does a jump no body could make.
+//! tick and each agent's per agent tick, looked up by the world clock; a `Correct` or a waypoint trip
+//! empties a ring, and a jump no body could make is a step in it, not interpolated across.
 //! No socket: messages go through `message`, the history is filled by hand with times relative to
 //! `clock_s()`.
 
@@ -245,7 +245,7 @@ fn rewind_a_script_move_empties_the_ring() {
 
 #[test]
 fn rewind_a_waypoint_trip_never_gives_a_place_between_the_two() {
-    // waypoints.rs `go_to` moves the player with no `Correct`: the ring itself must see the jump
+    // waypoints.rs `go_to` moves the player with no `Correct`, and empties the ring itself
     const WELL: [f32; 3] = [40.5, 3.0, 0.5];
     const RIDGE: [f32; 3] = [400.5, 3.0, 300.5];
     let mut s = open("trip", true);
@@ -277,32 +277,54 @@ fn rewind_a_waypoint_trip_never_gives_a_place_between_the_two() {
 }
 
 #[test]
-fn rewind_a_pose_far_away_that_is_taken_empties_the_ring() {
+fn rewind_a_pose_far_away_that_is_taken_is_a_step_in_the_ring() {
     // `--trust-moves` (the control page's goto): accepted, so no `Correct`
     let mut s = open("goto", true);
     let _rx = join(&mut s, 1, AT);
+    let id = s.players[&1].id;
     full_ring(&mut s, 1);
+    let left = s.clock_s();
     let far = [400.5, AT[1], 400.5];
     s.message(1, ToServer::Pose { at: far, blob: vec![] });
     s.fast_step(0.04);
-    assert_eq!(ring_len(&s, 1), 1);
-    assert_eq!(s.players[&1].history.at(s.clock_s()), Some(far));
+    assert_eq!(ring_len(&s, 1), 7, "the past is kept");
+    let now = s.clock_s();
+    assert_eq!(s.players[&1].history.at(now), Some(far));
+    for i in 0..=20 {
+        let t = left - 0.1 + (now - (left - 0.1)) * f64::from(i) / 20.0;
+        let got = at_of(&s, Who::Player(id), t).unwrap();
+        assert!(got == far || got[0] <= 5.0, "{got:?} is between the two");
+    }
 }
 
 #[test]
-fn rewind_the_fastest_legal_flight_and_fall_keep_the_ring() {
+fn rewind_the_fastest_legal_flight_and_fall_are_interpolated() {
     let mut s = open("fastest", true);
     let _rx = join(&mut s, 1, AT);
     let (flight, fall) = (s.cfg.scale().blocks(MAX_SPEED), s.fastest_speed());
     let mut at = AT;
+    // each sample's place, and the clock either side of the tick that took it
+    let mut taken = Vec::new();
     for _ in 0..10 {
         // a tick's worth of flying sideways while falling as fast as the check takes
         at[0] += flight * 0.04;
         at[1] -= fall * 0.04;
         s.players.get_mut(&1).unwrap().at = Some(at);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let before = s.clock_s();
         s.fast_step(0.04);
+        taken.push((before, at, s.clock_s()));
     }
     assert_eq!(ring_len(&s, 1), 10);
+    for pair in taken.windows(2) {
+        let ((before, a, after), (next, b, end)) = (pair[0], pair[1]);
+        // a machine that stalled past the gap the ring interpolates over proves nothing here
+        if end - before > vox_core::history::MAX_EXTRAP_S {
+            continue;
+        }
+        let got = s.players[&1].history.at((after + next) / 2.0).unwrap();
+        assert!(got[0] > a[0] && got[0] < b[0] && got[1] < a[1] && got[1] > b[1], "{got:?} is not between {a:?} and {b:?}");
+    }
 }
 
 #[test]
@@ -371,14 +393,19 @@ fn rewind_an_agent_is_kept_by_the_world_clock_and_forgotten_when_it_goes() {
     assert_eq!(ring.len(), 2);
     assert!(ring.at(before - 0.01).is_none(), "nothing from before it was recorded");
     let now = s.clock_s();
-    let got = at_of(&s, Who::Agent(id), now).expect("the agent is a body");
-    assert_eq!(Some(got), ring.at(now), "answered from its ring");
-    // a place no body could have come from since the last one (a teleport) empties its ring first
+    let got = at_of(&s, Who::Agent(id), now);
+    assert!(got.is_some(), "the agent is a body");
+    assert_eq!(got, ring.at(now), "answered from its ring");
+    // a place no body could have come from since the last one (a teleport) is a step: the past stays
     let (t, fastest) = (s.clock_s(), s.fastest_speed());
-    s.agent_history.get_mut(&id).unwrap().push(t, [900.5, 1.0, 900.5], fastest);
-    assert_eq!(s.agent_history[&id].len(), 1);
+    let (home, far) = (got.unwrap_or_default(), [900.5, 1.0, 900.5]);
+    s.agent_history.get_mut(&id).unwrap().push(t, far, fastest);
+    assert_eq!(s.agent_history[&id].len(), 3);
+    assert_eq!(s.agent_history[&id].at((now + t) / 2.0), Some(home), "no place between the two");
+    assert_eq!(s.agent_history[&id].at(t), Some(far));
     s.record_agents();
-    assert_eq!(s.agent_history[&id].len(), 1, "back where it is: a jump again");
+    assert_eq!(s.agent_history[&id].len(), 4);
+    assert_eq!(s.agent_history[&id].at((t + s.clock_s()) / 2.0), Some(far), "back where it is: a step again");
     // a body with no ring is returned where it is, not dropped
     s.agent_history.clear();
     assert!(at_of(&s, Who::Agent(id), now).is_some());
