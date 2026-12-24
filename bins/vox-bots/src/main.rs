@@ -41,7 +41,9 @@ use tracing_subscriber::Layer as _;
 use vox_server::{Config, Server};
 
 const USAGE: &str = "vox-bots --bots 50 --seconds 30 [--spread-m 40] [--view-radius-m 128] \
-[--csv out.csv] [--world ws://host/ws] [--input off|shadow|authoritative]
+[--csv out.csv] [--world ws://host/ws] [--input off|shadow|authoritative] [--shadow-walk on|off]
+--shadow-walk (on here, off in a real world's defaults): off steps no walk for players the world does
+not own, to compare the cost of --input shadow with and without it.
 --input shadow or authoritative: signed-in bots also send move commands to an in-process world that
 checks moves. Their walk_diverge_max_m is a load figure (the bots model the server with its own
 step); it is NOT the gate for --authoritative-moves, which needs a real client in shadow mode.
@@ -602,10 +604,11 @@ struct Args {
     csv: Option<String>,
     view_radius_m: Option<f32>,
     input: InputMode,
+    shadow_walk: bool,
 }
 
 fn parse_args(args: &[String]) -> Result<Args, String> {
-    let mut a = Args { bots: 8, seconds: 30.0, spread_m: 40.0, world: None, csv: None, view_radius_m: None, input: InputMode::Off };
+    let mut a = Args { bots: 8, seconds: 30.0, spread_m: 40.0, world: None, csv: None, view_radius_m: None, input: InputMode::Off, shadow_walk: true };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
         let mut val = || it.next().ok_or(format!("{flag} needs a value"));
@@ -620,6 +623,14 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             "--input" => {
                 let v = val()?;
                 a.input = InputMode::parse(v).ok_or(format!("--input: off, shadow or authoritative, not {v}"))?;
+            }
+            "--shadow-walk" => {
+                let v = val()?;
+                a.shadow_walk = match v.as_str() {
+                    "on" => true,
+                    "off" => false,
+                    _ => return Err(format!("--shadow-walk: on or off, not {v}")),
+                };
             }
             other => return Err(format!("unknown option {other}")),
         }
@@ -652,6 +663,7 @@ fn world_config(a: &Args, input: Option<&Input>) -> Config {
     let mut c = Config::new(":memory:", vec!["grass".to_string()]);
     c.name = "void".into();
     c.max_players = a.bots + 8;
+    c.shadow_walk = a.shadow_walk;
     if let Some(v) = a.view_radius_m {
         c.view_radius_m = v;
     }
@@ -1086,6 +1098,9 @@ mod tests {
         assert!(parse_args(&s(&["--spread-m", "61"])).is_err());
         assert_eq!(parse_args(&s(&["--spread-m", "60"])).unwrap().spread_m, 60.0);
         assert!(parse_args(&s(&["--nope"])).is_err());
+        assert!(!world_config(&parse_args(&s(&["--shadow-walk", "off"])).unwrap(), None).shadow_walk);
+        assert!(world_config(&parse_args(&s(&[])).unwrap(), None).shadow_walk);
+        assert!(parse_args(&s(&["--shadow-walk", "no"])).is_err());
     }
 
     #[test]

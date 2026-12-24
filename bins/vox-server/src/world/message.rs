@@ -308,7 +308,10 @@ impl WorldState {
                 let fastest = self.fastest_speed();
                 let out = at.iter().all(|v| v.is_finite()) && self.fallen_out(at[1]);
                 let Some(p) = self.players.get_mut(&conn) else { return };
-                walk::claim(&mut p.walk, at, self.cfg.scale(), self.cfg.bounds);
+                // (with `--shadow-walk off` a player the server does not own gets no walk)
+                if self.cfg.shadow_walk || p.walk.is_some() {
+                    walk::claim(&mut p.walk, at, self.cfg.scale(), self.cfg.bounds);
+                }
                 // the server steps this player's body itself (`--authoritative-moves`): the pose is only
                 // what they say, and it moves nothing
                 let owned = p.walk.as_ref().is_some_and(|w| w.owned);

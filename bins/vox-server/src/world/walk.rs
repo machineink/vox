@@ -1,7 +1,7 @@
 //! The server's walk (M1 A11, A13): each player's body is stepped from the move commands they
 //! send (`ToServer::Input`) with the shared step in `vox_core::movement`.
 //!
-//! Shadow mode (the default): nothing here is enforced. `p.at` comes from the pose, no
+//! Shadow mode (`--shadow-walk on`): nothing here is enforced. `p.at` comes from the pose, no
 //! `ToClient::Moved` is sent, and what is counted is how far the body ends up from the client's own
 //! `Pose.at` (`walk_diverge_max_m` and `walk_diverge_avg_m` in the stats).
 //!
@@ -21,6 +21,10 @@
 //! faster than a jump, and the fall to Limbo is read from the server's body. A blow's knock-back is
 //! added to its walking speed ([`Walk::push`]).
 //!
+//! With `--shadow-walk off`, the default, a player the server does not own has no walk: their commands are
+//! dropped as they come, nothing is stepped for them, and they add nothing to the walk stats. So a
+//! world with authority off pays nothing for the measuring. Owned players keep theirs.
+//!
 //! An owned body is stepped only while the player shows themself: a pose with a blob that holds a
 //! place came within [`SHOWN_WITHIN_S`]. Others are sent a player only with their pose (an old one
 //! is never sent again as new: clients order poses by the sender's tick inside the blob), so
@@ -33,15 +37,23 @@
 //!
 //! A13 gates: the flag is off by default, is the owner's to turn on, and must not be recommended
 //! on until all of these hold.
-//! - `walk_diverge_max_m` in shadow mode (flag off, a real client sending `Input`) stays below
-//!   0.05 m on a walk through trees and stairs (recorded by A16; the bots' figure is a load
-//!   number, not this gate).
+//! - `walk_diverge_max_m` in shadow mode (`--authoritative-moves` off, `--shadow-walk on`, a real client
+//!   sending `Input`; `tools/dev/walk_gate.sh`) stays below 0.05 m on a walk through trees and stairs
+//!   (the bots' figure is a load number, not this gate). A16 read up to 2.9 m on 2026-12-23: vox-1eg.22.
 //! - A pose's blob is not decoded here. Junk, or a blob that repeats one old tick, counts as showing
 //!   the player though no other client can draw it (vox-1eg.17).
 //! - The client sends no pose until its avatar has loaded, so until then a walking player is pulled
 //!   back; at 2 to 3 frames a second some commands outlive the last pose and are let go (vox-1eg.17).
 //! - A silent player hangs: with no commands, or no pose, the body is not stepped, so there is no
 //!   gravity and one who stops in mid-air stays there (the pose's path allowed the same).
+//! - In two cases the client moves its own body and the server's walk does not learn of it, so the
+//!   first `Moved` pulls the player back (vox-1eg.20). Shadow mode cannot show them: there the walk
+//!   takes the pose, before its first command and after a gap.
+//!   - A held crossing that is slow to dial while the player walks: of more than about 20 waiting
+//!     commands (a third of a second) a new walk drops the oldest, and of more than 32 the client
+//!     sends none.
+//!   - The client's step out of a doorway on arrival (`step_out_after_arrival`) sends no command, so
+//!     the server's body stays in the doorway.
 //!
 //! The commands are spent against the server's own clock, never faster than real time: a bank
 //! earns [`STEP_HZ`] steps a second (read from the fast tick's step) plus [`BANK_SLACK`] of slack,
@@ -276,7 +288,7 @@ pub(crate) struct Walk {
     waiting: Option<f64>,
     /// stepped or given a pose since the world last read where the player is (owned only)
     due: bool,
-    /// the `Moved` last sent
+    /// the `Moved` last queued for the player
     told: Option<Told>,
     window: Window,
 }
@@ -755,6 +767,8 @@ impl WorldState {
                             tracing::debug!("{}'s simulated body moved farther than a player can: put back", p.name);
                             walk.place(back);
                             p.at = Some(back);
+                            // no rewind across the server's own move (`correct` clears it too, but may be too soon to send)
+                            p.history.clear();
                             if now - p.corrected_at >= 0.5 {
                                 p.corrected_at = now;
                                 undone.push((conn, back));
@@ -862,9 +876,14 @@ impl WorldState {
             let MoveState { body, vy, move_v, grounded } = w.state;
             let state = (w.acked, body.pos, vy, move_v, grounded);
             if w.told != Some(state) {
-                w.told = Some(state);
-                if !Self::send_to(&p.tx, &ToClient::Moved { seq: w.acked, at: body.pos, vy, move_v, grounded }) {
-                    gone.push(conn);
+                let moved = wire::encode(&ToClient::Moved { seq: w.acked, at: body.pos, vy, move_v, grounded });
+                // not `send_to`, which counts a droppable message lost to a full queue as sent. This one
+                // goes only when the state changes, so a body that stopped right after such a loss would
+                // never be told: what was not queued stays untold, and is tried again next tick.
+                match p.tx.try_send(Message::Binary(moved.into())) {
+                    Ok(()) => w.told = Some(state),
+                    Err(mpsc::error::TrySendError::Full(_)) => {}
+                    Err(mpsc::error::TrySendError::Closed(_)) => gone.push(conn),
                 }
             }
         }

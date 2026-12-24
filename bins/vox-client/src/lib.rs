@@ -457,6 +457,7 @@ pub fn app(start: Start, assets: String) -> App {
     }
     // the title screen (docs/design/menus.md), once the player is first in the world: the desktop
     // game's front page. Not when watching, nor in a measurement run or a picture
+    // (nor in a scripted run: `witness_app`)
     #[cfg(not(target_arch = "wasm32"))]
     if !start_watch && !plain_run {
         app.world_mut().resource_mut::<vox_world::menu::Menus>().title_once = true;
@@ -514,6 +515,10 @@ pub fn app(start: Start, assets: String) -> App {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn witness_app(app: &mut App, runner: witness::Runner) -> witness::Outcome {
     let outcome = runner.outcome();
+    // nobody is there to leave the title screen, and an open menu holds the body still: `walk` would do nothing
+    if let Some(mut menus) = app.world_mut().get_resource_mut::<vox_world::menu::Menus>() {
+        menus.title_once = false;
+    }
     app.insert_resource(runner).add_systems(Update, witness::run.after(world::receive).before(world::controls));
     outcome
 }

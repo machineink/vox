@@ -168,6 +168,11 @@ impl CombatWorld {
 pub(crate) trait BodyView {
     /// Every body that may be hit, as they stood at `at_time` (world seconds, `WorldState::clock_s`).
     fn bodies(&self, at_time: f64) -> Vec<Body>;
+
+    /// Every body that may be hit, where it stands now, however long after the clock was read this runs.
+    fn bodies_now(&self) -> Vec<Body> {
+        self.bodies(f64::INFINITY)
+    }
 }
 
 impl BodyView for WorldState {
@@ -186,7 +191,7 @@ impl BodyView for WorldState {
             Who::Agent(id) => (1, id),
         });
         // A time in the past moves each body's feet to where the history has it. Every caller asks
-        // for now today (no message names a past moment), so no hit is rewound yet. A body the
+        // for now today (`bodies_now`: no message names a past moment), so no hit is rewound yet. A body the
         // history does not know stays where it stands.
         if at_time < self.clock_s() - NOW_SLACK_S {
             let past = self.rewound(at_time);
@@ -297,7 +302,7 @@ impl WorldState {
         let caster = Caster { who, feet, yaw: (aim[0] - feet[0]).atan2(aim[2] - feet[2]), eyes: size.eyes };
         let aim = Aim { point: aim, target: target.map(Who::Agent) };
         let block_m = self.cfg.scale().block_m();
-        let bodies = self.bodies(self.clock_s());
+        let bodies = self.bodies_now();
         match def.shape {
             // an ability on a picked body needs that body, within reach
             Shape::Target { reach_m } => {
@@ -512,7 +517,7 @@ impl WorldState {
         // a list for each use: an earlier blow of this step may have killed a player, who then
         // stands somewhere else
         for AgentAttack { ability, caster, aim } in attacks {
-            let bodies = self.bodies(self.clock_s());
+            let bodies = self.bodies_now();
             self.begin_use(caster, &ability, aim, None, now, &bodies);
         }
         // after the wind-ups, so a shot launched this step flies at once
@@ -545,7 +550,7 @@ impl WorldState {
         }
         for p in due {
             // a list for each: an earlier blow may have killed a player
-            let bodies = self.bodies(self.clock_s());
+            let bodies = self.bodies_now();
             // a caster who is gone or down by now does not strike
             if bodies.iter().any(|b| b.who == p.caster.who) {
                 self.resolve_use(&p.caster, &p.ability, p.aim, p.id, &bodies);
@@ -561,7 +566,7 @@ impl WorldState {
         if self.agents.combat.shots.is_empty() {
             return;
         }
-        let bodies = self.bodies(self.clock_s());
+        let bodies = self.bodies_now();
         let floor = self.endless_floor();
         let mut shots = std::mem::take(&mut self.agents.combat.shots);
         let mut ended: Vec<(Shot, ShotStep)> = Vec::new();
@@ -610,7 +615,7 @@ impl WorldState {
         let Some(feet) = bodies.iter().find(|b| b.who == who).map(|b| b.feet) else { return };
         // the shots of a step fly against one list: an earlier one may have killed the target, who
         // no longer stands there
-        if !self.bodies(self.clock_s()).iter().any(|b| b.who == who && b.feet == feet) {
+        if !self.bodies_now().iter().any(|b| b.who == who && b.feet == feet) {
             return;
         }
         let mut amount = 0u8;

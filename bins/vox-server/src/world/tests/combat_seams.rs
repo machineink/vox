@@ -51,6 +51,8 @@ fn arena(name: &str, def: &str, owned: bool) -> (WorldState, EntityId) {
     c.name = "seams".into();
     c.edit_rate = 20.0;
     c.authoritative_moves = owned;
+    // a walk for a player the server does not own too: the seams must leave it alone
+    c.shadow_walk = true;
     let mut s = WorldState::open(c).unwrap();
     s.seq += 1;
     let settings = Component::Settings(Settings { json: r#"{"damage": true}"#.into() });
@@ -188,6 +190,7 @@ fn combat_seams_now_is_current() {
     for conn in 1..=3u64 {
         let p = &s.players[&conn];
         assert_eq!(body_of(&got, Who::Player(p.id)).feet, p.at.unwrap(), "player {conn}");
+        assert_eq!(body_of(&s.bodies_now(), Who::Player(p.id)).feet, p.at.unwrap(), "player {conn}, asked for as now");
     }
     let agent = s.agents.agents.bodies();
     assert_eq!(body_of(&got, Who::Agent(id.0)), body_of(&agent, Who::Agent(id.0)));

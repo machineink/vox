@@ -22,6 +22,7 @@ fn config(db: &str) -> Config {
     let mut c = Config::new(db, vox_core::palette_names_with(BLOCKS, SHAPES).unwrap());
     c.blocks_json = Some(BLOCKS.into());
     c.name = "unit".into();
+    c.shadow_walk = true;
     c
 }
 

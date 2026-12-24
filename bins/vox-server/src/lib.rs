@@ -724,7 +724,7 @@ struct Player {
     pose_n: u64,
     /// the waypoints they found (docs/design/waypoints.md): read for their account on joining
     found: world::waypoints::Found,
-    /// their body as the server's own walk steps it from their `Input`, in shadow mode (`world::walk`); None until a place is known
+    /// their body as the server's own walk steps it from their `Input` (`world::walk`); None until a place is known, and with `--shadow-walk off` for a player the server does not own
     walk: Option<world::walk::Walk>,
     /// where they stood each fast tick, by the world clock, for rewinding a hit (`world::fast`); emptied by a `Correct`
     history: vox_core::history::PosRing,
