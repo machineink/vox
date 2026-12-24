@@ -6,7 +6,7 @@
     "handin": { "if": { "quest_step": "crypt_heart:return" },
                 "line": "You have it!",
                 "choices": [{ "text": "I have it.", "do": [{ "quest_advance": "crypt_heart" }], "next": "paid" }] },
-    "paid": { "line": "Take these 150 coins and the ring." },
+    "paid": { "line": "150 coins and the ring are yours. They will be in your bag." },
     "waiting_enter": { "if": { "quest_step": "crypt_heart:enter" },
                        "line": "Go through the Generated Crypt's doorway, by the Crypt's gate east of the yard. Bring me its Heart." },
     "waiting_boss": { "if": { "quest_step": "crypt_heart:boss" },

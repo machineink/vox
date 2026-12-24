@@ -227,6 +227,17 @@ mod tests {
     }
 
     #[test]
+    fn party_listed_first_gets_the_boss_copy_for_an_account_in_two() {
+        let mut s = open("two-parties");
+        let _rxs: Vec<_> = (1..=2).map(|c| join(&mut s, c)).collect();
+        // 101 is in this instance's party with 102, and in an older one with 500, listed after
+        s.set_parties(&[vec![101, 102], vec![101, 500]]);
+        for (killer, other) in [(1, 2), (2, 1)] {
+            assert_eq!(s.loot_takers(&died(&s, "crypt_lord", killer, vec![1, 2])), Some(vec![killer, other]));
+        }
+    }
+
+    #[test]
     fn loot_ordinary_loot_is_held_for_the_killers_party_only() {
         let mut s = open("ordinary");
         let _rxs: Vec<_> = (1..=3).map(|c| join(&mut s, c)).collect();

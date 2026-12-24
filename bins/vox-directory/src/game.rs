@@ -1480,21 +1480,21 @@ pub(crate) async fn rules(State(d): State<Directory>, h: HeaderMap, Path(world):
             Some(entry)
         })
         .collect();
-    // Raid parties with two or more members, so a world can let them talk to each other. The
-    // caps keep one large or spammed table from making this response unbounded. Newest first
-    // (`c.id DESC`), so when there are more than the cap the newest parties are the ones kept.
-    // Finished parties are not filtered out: a finished party can still talk.
+    // Raid parties with two or more members, so a world can let them talk to each other. Capped,
+    // newest kept, so a spammed table stays bounded; finished parties stay (they can still talk).
+    // A world keeps the first party that lists an account, so an instance's own party goes first,
+    // inside the cap too: else a member also in an older party loses kill credit and boss loot.
     let mut st = db
         .prepare(
             "SELECT m.crew, m.account FROM crew_members m WHERE m.crew IN (
                  SELECT c.id FROM crews c JOIN crew_members n ON n.crew = c.id
-                 WHERE c.kind = 'party' GROUP BY c.id HAVING COUNT(*) >= 2 ORDER BY c.id DESC LIMIT ?1)
-             ORDER BY m.crew, m.joined, m.account",
+                 WHERE c.kind = 'party' GROUP BY c.id HAVING COUNT(*) >= 2 ORDER BY c.id IS (SELECT party FROM instances WHERE id = ?2) DESC, c.id DESC LIMIT ?1)
+             ORDER BY m.crew IS (SELECT party FROM instances WHERE id = ?2) DESC, m.crew, m.joined, m.account",
         )
         .map_err(oops)?;
     let mut parties: Vec<Vec<i64>> = Vec::new();
     let mut last = None;
-    for row in st.query_map(params![PARTIES_MAX as i64], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))).map_err(oops)?.flatten() {
+    for row in st.query_map(params![PARTIES_MAX as i64, world], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))).map_err(oops)?.flatten() {
         if last != Some(row.0) {
             parties.push(Vec::new());
             last = Some(row.0);

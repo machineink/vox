@@ -227,6 +227,8 @@ with no `combat` block.
 
 ### Limits
 
+- A hit on its way to a player who leaves (a wind-up, a shot) misses them: they are not there when it
+  lands. Leaving heals nothing ([health.md](health.md), **Leaving and coming back**).
 - Damage is in half-hearts, as in [health.md](health.md); a player has 20.
 - PvP is off: `pvp_allowed` returns false.
 - Combat runs only where damage is on: the world's settings say `"damage": true`, and it is not Limbo.

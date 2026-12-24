@@ -193,8 +193,11 @@ third). These take points away:
 
 You heal slowly. After 10 seconds without damage, you gain a point every 4 seconds.
 
-At zero health you go to Limbo. You wait there, then you come back at full health. Going through
-a doorway also gives you full health. There is no other penalty.
+At zero health you go to Limbo. You wait there, then you come back at full health. There is no
+other penalty.
+
+Going through a doorway gives you full health in the next world. If you come back to a world within
+a minute of leaving it, you have the health you left it with.
 
 You cannot fly in a world with health. Nobody hurts anyone else.
 

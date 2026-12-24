@@ -66,6 +66,7 @@ mod persist;
 mod entities_sync;
 mod join;
 mod health;
+pub(crate) use self::health::Vitals;
 pub(crate) mod combat;
 mod sim_tick;
 mod entity_edits;
@@ -287,15 +288,9 @@ impl WorldState {
                         let changes = self.reconcile_portals(&portals);
                         self.broadcast_entities(changes);
                     }
-                    // rebuilt whole, so a party the directory dropped stops applying. Parties come
-                    // from the directory's rules, fetched every `rules_every` (default 30 s), so a
-                    // new party can take up to that long to be able to talk.
-                    self.party_of.clear();
-                    for (i, party) in parties.iter().enumerate() {
-                        for &account in party {
-                            self.party_of.entry(account).or_insert(i as u32);
-                        }
-                    }
+                    // Parties come from the directory's rules, fetched every `rules_every` (default
+                    // 30 s), so a new party can take up to that long to be able to talk.
+                    self.set_parties(&parties);
                 }
                 Event::Ticket { conn, url, ticket, arrive, motion, frame, door, refused } => self.ticket_answered(conn, (url, ticket, arrive, motion, frame), door, refused),
                 Event::Editor { conn, account, editor } => self.editor_answer(conn, account, editor),
@@ -396,6 +391,18 @@ impl WorldState {
         }
         for conn in gone {
             self.leave(conn);
+        }
+    }
+
+    /// Who is in which raid party, from the directory's list: rebuilt whole, so a party it dropped
+    /// stops applying. An account listed twice is in the first party that lists it, which is why
+    /// the directory lists an instance's own party first.
+    pub(crate) fn set_parties(&mut self, parties: &[Vec<u64>]) {
+        self.party_of.clear();
+        for (i, party) in parties.iter().enumerate() {
+            for &account in party {
+                self.party_of.entry(account).or_insert(i as u32);
+            }
         }
     }
 
@@ -519,6 +526,8 @@ impl WorldState {
         self.ghosts.leave(conn);
         self.laws_forget(conn);
         if let Some(mut p) = self.players.remove(&conn) {
+            // their health and cooldowns wait a moment for them (before the agents forget those)
+            self.keep_vitals(&p);
             // what they were told of the agents is forgotten (`agent_send`)
             self.agents.forget_player(p.id);
             // their quest book's last changes go out, and the book is dropped here (quests.rs)

@@ -325,13 +325,14 @@ impl WorldState {
     /// `ToServer::DropItem`: takes up to `count` of the bag's `item` out and lays it at the sender's
     /// feet, theirs alone for two seconds. They do not take it back by walking over it until they
     /// have stepped out of its reach once (`Pickup` still does). Judged as the other item messages
-    /// are: a signed-in player within their edit rate, a well formed item. The item leaves the bag
+    /// are: a signed-in player (not a witness, who takes none either) within their edit rate, a well
+    /// formed item. The item leaves the bag
     /// only if the drop can be made (a finite spot, room on the floor). The sender is sent their
     /// bag whatever came of it.
     pub(crate) fn drop_item(&mut self, conn: u64, now: f64, item: String, count: u16) {
         let Some(p) = self.players.get_mut(&conn) else { return };
         let Some(account) = p.account else { return };
-        if !wire::sane_drop_item(&item, count) || p.dead || !p.bucket.take(now) {
+        if !wire::sane_drop_item(&item, count) || p.dead || p.witness || !p.bucket.take(now) {
             return;
         }
         let (at, tx) = (p.at, p.tx.clone());
@@ -427,6 +428,20 @@ mod tests {
     /// A spot `blocks` east of the player.
     fn east(blocks: f32) -> [f32; 3] {
         [AT[0] + blocks, AT[1], AT[2]]
+    }
+
+    /// `message_at` drops a witness's `DropItem` before it gets here; this is the function's own
+    /// refusal, as `take_drop` has one.
+    #[test]
+    fn drops_kept_in_the_bag_of_a_witnesss_account() {
+        let mut s = open("witness-drop");
+        let mut rx = join(&mut s, 1, Some(ACCOUNT));
+        give(&s, "apple", 3);
+        s.players.get_mut(&1).unwrap().witness = true;
+        received(&mut rx);
+        s.drop_item(1, 1.0, "apple".into(), 3);
+        assert_eq!((bag(&s).count("apple"), s.drops.len()), (3, 0));
+        assert!(received(&mut rx).is_empty(), "no bag is sent to a witness");
     }
 
     #[test]

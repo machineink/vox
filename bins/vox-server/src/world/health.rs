@@ -2,7 +2,64 @@
 
 use super::*;
 
+/// How long (s) what a player had is kept after they leave a world alive: long enough for a dropped
+/// link, a restarted client or a step through a doorway and back, so none of those heals; short
+/// enough that someone who really went away comes back fresh.
+pub(crate) const KEPT_VITALS_S: f64 = 60.0;
+
+/// The most accounts kept at once; past it the one that left longest ago is forgotten.
+pub(crate) const MAX_KEPT_VITALS: usize = 4096;
+
+/// What a signed-in player had when they left. Its times are this world's own clocks, so the
+/// combat cooldowns and stamina go on by themselves while the player is away.
+pub(crate) struct Vitals {
+    /// when they left, seconds on the server's clock
+    pub(super) left: f64,
+    health: vox_core::health::Health,
+    pub(super) breath: vox_core::health::Breath,
+    combat: Option<combat::PlayerCombat>,
+}
+
+impl Vitals {
+    pub(super) fn health(&self) -> vox_core::health::Health {
+        self.health
+    }
+
+    pub(super) fn into_combat(self) -> Option<combat::PlayerCombat> {
+        self.combat
+    }
+}
+
 impl WorldState {
+    /// Keeps what a leaving player had, so leaving and coming back heals nothing (health.md,
+    /// "Leaving and coming back"). Only a signed-in player alive in a world with damage on: a guest
+    /// has no account to know them by, a witness takes no damage, and the dead keep nothing (their
+    /// death has had its way with them, and a kept 0 would hold them dead).
+    pub(super) fn keep_vitals(&mut self, p: &Player) {
+        let (Some(account), false) = (p.account, p.witness) else { return };
+        let now = self.started.elapsed().as_secs_f64();
+        self.kept_vitals.retain(|_, v| now - v.left <= KEPT_VITALS_S);
+        let Some(health) = p.health.filter(|h| !p.dead && h.hp() > 0 && self.damage_here()) else {
+            self.kept_vitals.remove(&account);
+            return;
+        };
+        if self.kept_vitals.len() >= MAX_KEPT_VITALS
+            && !self.kept_vitals.contains_key(&account)
+            && let Some(oldest) = self.kept_vitals.iter().min_by(|a, b| a.1.left.total_cmp(&b.1.left)).map(|(a, _)| *a)
+        {
+            self.kept_vitals.remove(&oldest);
+        }
+        let combat = self.agents.combat.players.remove(&p.id);
+        self.kept_vitals.insert(account, Vitals { left: now, health, breath: p.breath, combat });
+    }
+
+    /// What `account` had when it left, if that was within [`KEPT_VITALS_S`]. It is taken: a join
+    /// gets it once.
+    pub(super) fn take_vitals(&mut self, account: u64) -> Option<Vitals> {
+        let now = self.started.elapsed().as_secs_f64();
+        self.kept_vitals.remove(&account).filter(|v| now - v.left <= KEPT_VITALS_S)
+    }
+
     /// Send `conn` on to Limbo (`cfg.limbo`), arriving at its floor: a respawn from elsewhere, or a
     /// fall out of the world. Nothing when this world has no Limbo.
     pub(super) fn to_limbo(&self, conn: u64, account: Option<u64>, tx: &mpsc::Sender<Message>) {

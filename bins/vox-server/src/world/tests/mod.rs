@@ -3,6 +3,7 @@
 
 mod idem;
 mod kept;
+mod kept_vitals;
 mod build_queue;
 mod borrowed;
 mod border;
