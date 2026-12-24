@@ -540,9 +540,28 @@ fn dungeon_open_top_opens_every_room_and_corridor_to_the_sky() {
                     }
                 }
             }
-            // the walls stay: the outer shell is rock all round, and the floors are laid
+            // the walls stay: round every room and corridor the rock stands over the floor, higher
+            // than a jump off an altar and no higher than the walls of a floor beside it
             let [sw, sd] = p.size;
-            for y in 0..p.top {
+            let air = p.air();
+            let inside = |x: i32, z: i32| air.iter().any(|b| (b.min[0]..b.max[0]).contains(&x) && (b.min[2]..b.max[2]).contains(&z));
+            let jump = 1.0 + crate::in_blocks(crate::movement::JUMP_HEIGHT);
+            for b in &air {
+                for x in b.min[0] - 1..=b.max[0] {
+                    for z in b.min[2] - 1..=b.max[2] {
+                        if inside(x, z) {
+                            continue;
+                        }
+                        let high = (b.min[1]..p.top).take_while(|y| w.get([x, *y, z]) != 0).count() as i32;
+                        assert!(high as f32 > jump, "{layout:?} seed {seed}: a wall {high} high at {x},{z}");
+                        let near = |lo: i32, hi: i32, v: i32| (lo - OPEN_RING..hi + OPEN_RING).contains(&v);
+                        let beside = air.iter().filter(|o| near(o.min[0], o.max[0], x) && near(o.min[2], o.max[2], z)).map(|o| o.min[1]).max().unwrap();
+                        assert_eq!(b.min[1] + high, beside + OPEN_WALL, "{layout:?} seed {seed}: the wall at {x},{z}");
+                    }
+                }
+            }
+            // the outer shell is rock all round, and the floors are laid
+            for y in 0..plan::BASE_FLOOR + OPEN_WALL {
                 for i in 0..sw.max(sd) {
                     for [x, z] in [[i.min(sw - 1), 0], [i.min(sw - 1), sd - 1], [0, i.min(sd - 1)], [sw - 1, i.min(sd - 1)]] {
                         assert_ne!(w.get([x, y, z]), 0, "{layout:?} seed {seed}: the shell has a hole at {x},{y},{z}");
@@ -562,6 +581,20 @@ fn dungeon_open_top_opens_every_room_and_corridor_to_the_sky() {
             }
         }
     }
+}
+
+/// [`OPEN_WALL`] and [`OPEN_RING`] against the movement's own numbers: a jump off a lantern on an altar
+/// is lower than the walls, and past the ring a running jump off the highest floor comes down below the
+/// rock round the lowest.
+#[test]
+fn dungeon_rock_is_out_of_a_running_jumps_reach() {
+    use crate::movement::{JUMP_HEIGHT, RUN};
+    assert!(OPEN_WALL as f32 > 2.0 + crate::in_blocks(JUMP_HEIGHT));
+    let g = crate::moves::GRAVITY;
+    let up = (2.0 * g * JUMP_HEIGHT).sqrt();
+    let t = (OPEN_RING as f32 - 2.0 * crate::body::PLAYER_HALF.ceil()) * crate::BLOCK_M / RUN;
+    let lands = plan::MAX_RISE as f32 + crate::in_blocks(up * t - 0.5 * g * t * t);
+    assert!(lands < OPEN_WALL as f32, "a jump lands {lands} over the lowest floor");
 }
 
 fn with_exit(seed: u64, layout: Layout) -> Dungeon {

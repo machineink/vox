@@ -451,7 +451,7 @@ impl WorldState {
         let resumed = self.accept_resume(protocol, account, witness, resume);
         let (arrive, motion) = match &resumed {
             Some(r) => (Some(r.at), Some(r.motion)),
-            None => (arrive, motion),
+            None => (self.arrival(arrive), motion),
         };
         self.replace_older(protocol, &name, account, witness);
         self.join_as(conn, tx, protocol, name, avatar, account, arrive, view, witness);
@@ -474,6 +474,7 @@ impl WorldState {
             return;
         }
         self.replace_older(protocol, &name, account, witness);
+        let arrive = self.arrival(arrive);
         self.promote(conn, protocol, name, avatar, account, arrive, motion, witness);
         self.issue_resume(conn);
     }

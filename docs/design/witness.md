@@ -426,6 +426,7 @@ Play conditions, from the client's quest log, dialogue, agents and bag:
 - `quest <id> step <step>`: the quest is on the step with that id; `quest <id> done`: it is finished.
 - `dialogue <text>`: the open dialogue's line contains `<text>` (case matters).
 - `agent <name> within <n>`: an agent with that name is within `n` blocks.
+- `portal <name> within <n>`: a doorway with that name is within `n` blocks.
 - `bag <item> <n>`: the bag holds at least `n` of the item (`coin_copper` is the purse).
 - `bag gained <item> <n>`: it holds at least `n` more than when the first inventory arrived. Use this for
   coins: a new account starts with 100, so the plain form passes at once.

@@ -488,6 +488,8 @@ pub struct Facts<'a> {
     pub dialogue: Option<(u32, &'a str)>,
     /// the agents in view: id, name and position in blocks
     pub agents: &'a [(u32, &'a str, [f32; 3])],
+    /// the portals of the world: 0, name and position in blocks
+    pub portals: &'a [(u32, &'a str, [f32; 3])],
     /// the ids of the agents the world said can be talked to
     pub talkable: &'a [u32],
     /// the bag, once the server has sent it (`None` counts 0 of everything)
@@ -882,6 +884,7 @@ pub fn run(
         .map(|v| v.drawn_blocks(w.block_size()).into_iter().map(|(id, at)| (id, v.name(id).unwrap_or_default().to_string(), at)).collect())
         .unwrap_or_default();
     let agents: Vec<(u32, &str, [f32; 3])> = named.iter().map(|(id, n, at)| (*id, n.as_str(), *at)).collect();
+    let portals = play::portals(&entities);
     // read before this frame's commands run: a `goto` or `through` logs the state from before it
     let facts = Facts {
         ready: w.ready,
@@ -893,6 +896,7 @@ pub fn run(
         quests: &quests,
         dialogue: dialogue.as_ref().map(|(agent, line)| (*agent, line.as_str())),
         agents: &agents,
+        portals: &portals,
         talkable: &talkable,
         bag: inventory.as_ref(),
         bag_base: &bag_base,
@@ -1051,7 +1055,6 @@ pub fn run(
         }
         Step::Fail { text } => Progress::Failed(text.clone()),
         Step::Play(p) => {
-            let portals = play::portals(&entities);
             let cx = play::Ctx { now, line, facts: &facts, block_m: w.block_size(), portals: &portals, drops: &drops };
             play::run_step(&mut runner, &mut w.cmds, p, &cx)
         }

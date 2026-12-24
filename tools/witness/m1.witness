@@ -26,6 +26,8 @@ until world generated- 120
 until ready 60
 expect not travelling
 expect status In
+# at the copy's own entrance (its `exit` doorway is there), not where Home's doorway guessed
+until portal exit within 8 5
 until quest crypt_heart step boss 10
 camera diablo
 shot m1-crypt

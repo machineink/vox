@@ -138,6 +138,28 @@ fn a_generated_dungeon_world_is_made_with_its_spawn_and_objective() {
     assert_eq!(open("gen-a", false).arrival(Some([1.0, 2.0, 3.0])), Some([1.0, 2.0, 3.0]), "not an instance: as given");
     assert_ne!(a.world.get([at[0] as i32, at[1] as i32 - 1, at[2] as i32]), 0, "the spawn stands on a floor");
     assert_eq!(a.world.get([at[0] as i32, at[1] as i32, at[2] as i32]), 0);
+    // the client is told, before it may send a pose: it stands where the doorway's ticket said until then
+    let (mut a, mut plain) = (a, open("gen-a", false));
+    let join = |s: &mut WorldState, conn: u64, resume: Option<vox_core::resume::ResumeBody>| {
+        let (tx, mut rx) = mpsc::channel(65_536);
+        s.admit(conn, tx, PROTOCOL, "Sam".into(), vec![], Some(conn), Some([1.0, 2.0, 3.0]), None, None, false, resume);
+        let mut got = Vec::new();
+        while let Ok(Message::Binary(m)) = rx.try_recv() {
+            match wire::decode(&m).unwrap() {
+                ToClient::Arrived { at, .. } => got.push(Some(at)),
+                ToClient::Ready => got.push(None),
+                _ => {}
+            }
+        }
+        (got, s.players[&conn].at)
+    };
+    assert_eq!(join(&mut a, 1, None), (vec![Some(at), None], Some(at)));
+    assert_eq!(join(&mut plain, 1, None), (vec![None], Some([1.0, 2.0, 3.0])), "not a copy: as the ticket said");
+    // a player who dropped comes back to where they were, not to the entrance
+    let there = [at[0] + 3.0, at[1], at[2]];
+    let motion = vox_core::travel::Motion::still(0.0);
+    let resume = vox_core::resume::ResumeBody { world: "gen-a".into(), account: 2, name: "Sam".into(), at: there, motion, issued: 0, nonce: 1 };
+    assert_eq!(join(&mut a, 2, Some(resume)), (vec![None], Some(there)));
     // the same instance is the same dungeon; another instance is another
     assert_eq!(spawn(&a), spawn(&c));
     assert_eq!(a.world.count(), c.world.count());
