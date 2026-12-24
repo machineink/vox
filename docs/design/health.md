@@ -1,5 +1,7 @@
 # Design: health and damage (0.5.0)
 
+See also: [combat.md](combat.md) for abilities, hits and agents' health.
+
 - **Status:** built (0.5.0). The owner's answers are under "Decisions taken for 0.5.0"; the work
   was split into the beads below.
 - **Builds on:** [controls-and-hud.md](controls-and-hud.md) ("Inventory and health: who decides",

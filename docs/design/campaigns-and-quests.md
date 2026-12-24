@@ -1,6 +1,6 @@
 # Raid campaigns and quests (proposed)
 
-Status: proposed, 2026-12-19. Nothing here is built. Related: [ADR 0023](../decisions/0023-engine-realms-and-identity.md)
+Status: proposed, 2026-12-19. Its first slice is built in M1 ([m1-plan.md](m1-plan.md)): the quest runtime, one quest (`data/quests.json`), items, loot and the bag; the rest is not. Related: [ADR 0023](../decisions/0023-engine-realms-and-identity.md)
 (progression is per realm), [planet-scale.md](planet-scale.md) (placed and generated content),
 [world-generators.md](world-generators.md) (the dungeon generator as built), [combat.md](combat.md).
 
