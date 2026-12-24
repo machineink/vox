@@ -24,8 +24,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
 /// Version of the dungeon's output. 2: the straight-line fallback's entrance room is 11 wide (room
-/// for the exit), so fallback seeds lay out differently.
-pub const DUNGEON_VERSION: u32 = 2;
+/// for the exit), so fallback seeds lay out differently. 3: with `open_top` the rock stands
+/// [`OPEN_WALL`] over the floors, not up to the plan's top (without it, as in 2).
+pub const DUNGEON_VERSION: u32 = 3;
 
 /// How the rooms are laid out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -87,7 +88,8 @@ pub struct DungeonParams {
     /// Plans tried before the straight line, 1 to 64.
     pub attempts: u32,
     /// Whether every carved box is also cleared up to the top of the rock, so rooms and corridors
-    /// are open to the sky for a camera looking down. The walls stay rock. Off by default.
+    /// are open to the sky for a camera looking down. The walls stay rock, [`OPEN_WALL`] high over the
+    /// floors beside them, so they hide little from a camera that looks down at a slant. Off by default.
     pub open_top: bool,
     /// A doorway out, in the entrance room (none by default).
     pub exit: Option<ExitSpec>,
@@ -355,6 +357,32 @@ impl Blocks {
     }
 }
 
+/// With `open_top`: how high the rock stands over the floors beside it, in blocks. More than a jump
+/// from an altar with a lantern on it (3.6 blocks from 2 up), so nobody climbs out; less than a player is tall.
+pub const OPEN_WALL: i32 = 6;
+/// How far from a room or corridor the rock keeps that height, in blocks: as far as a running jump off its
+/// floor comes down on the rock round the lowest floor (17 blocks to the same height, with 4 for the body's
+/// width at both ends; `dungeon_rock_is_out_of_a_running_jumps_reach` holds it against the constants).
+/// With 2, one layout in four had a way out: back through a doorway from a corridor that climbs.
+const OPEN_RING: i32 = 22;
+
+/// With `open_top`: the height of the rock in each column (`z * size + x`), never over the plan's top.
+/// Near floors of different heights the highest one's walls count.
+fn open_tops(plan: &Plan, air: &[AirBox]) -> Vec<i32> {
+    let [w, d] = plan.size;
+    let mut tops = vec![(plan::BASE_FLOOR + OPEN_WALL).min(plan.top); (w * d) as usize];
+    for b in air {
+        let top = (b.min[1] + OPEN_WALL).min(plan.top);
+        for z in (b.min[2] - OPEN_RING).max(0)..(b.max[2] + OPEN_RING).min(d) {
+            for x in (b.min[0] - OPEN_RING).max(0)..(b.max[0] + OPEN_RING).min(w) {
+                let t = &mut tops[(z * w + x) as usize];
+                *t = top.max(*t);
+            }
+        }
+    }
+    tops
+}
+
 struct Ground {
     plan: Arc<Plan>,
     blocks: Blocks,
@@ -362,6 +390,16 @@ struct Ground {
     /// With `open_top`: the column over each air box, from its roof to the top of the rock. Empty
     /// otherwise, so the output is what it was.
     sky: Vec<AirBox>,
+    /// With `open_top`: the rock's height in each column ([`open_tops`]). Empty otherwise: the rock
+    /// goes up to the plan's top everywhere.
+    tops: Vec<i32>,
+}
+
+impl Ground {
+    /// The height of the rock in column `(x, z)`, inside the plan.
+    fn rock_top(&self, x: i32, z: i32) -> i32 {
+        self.tops.get((z * self.plan.size[0] + x) as usize).copied().unwrap_or(self.plan.top)
+    }
 }
 
 fn chunk_box(key: ChunkKey) -> ([i32; 3], [i32; 3]) {
@@ -400,14 +438,17 @@ impl Layer for Ground {
         let (x0, x1) = (lo[0].max(0), hi[0].min(w));
         let (z0, z1) = (lo[2].max(0), hi[2].min(d));
         let (y0, y1) = (lo[1].max(0), hi[1].min(self.plan.top));
-        if (x0, x1, z0, z1, y0, y1) == (lo[0], hi[0], lo[2], hi[2], lo[1], hi[1]) && !self.air.iter().chain(&self.sky).any(|b| overlaps(b.min, b.max, lo, hi)) {
+        let full = (z0..z1).all(|z| (x0..x1).all(|x| self.rock_top(x, z) >= y1));
+        if full && (x0, x1, z0, z1, y0, y1) == (lo[0], hi[0], lo[2], hi[2], lo[1], hi[1]) && !self.air.iter().chain(&self.sky).any(|b| overlaps(b.min, b.max, lo, hi)) {
             *chunk = Chunk::filled(self.blocks.rock);
             return;
         }
         for y in y0..y1 {
             for z in z0..z1 {
                 for x in x0..x1 {
-                    chunk.set([cell(x, 0), cell(y, 1), cell(z, 2)], self.blocks.rock);
+                    if full || y < self.rock_top(x, z) {
+                        chunk.set([cell(x, 0), cell(y, 1), cell(z, 2)], self.blocks.rock);
+                    }
                 }
             }
         }
@@ -460,9 +501,31 @@ fn overlaps(min: [i32; 3], max: [i32; 3], lo: [i32; 3], hi: [i32; 3]) -> bool {
 
 /// With `open_top`: takes the roof off each room a template made. A template's top layer is its
 /// roof, the last block of the room's height; the sky above it is cleared by [`Ground`], so this
-/// takes the roof itself, over the room's footprint, once the templates are stamped.
+/// takes the roof itself, over the room's footprint, once the templates are stamped. A template's walls
+/// end under its roof, lower than the rock beside them: they are raised to it, or the ledge between would
+/// be a way up onto the rock ([`Roofs::walls`]).
 struct Roofs {
     cut: Vec<AirBox>,
+    /// one column each: rock on top of a template's outer wall, up to the rock's height there
+    raise: Vec<AirBox>,
+    rock: u16,
+}
+
+impl Roofs {
+    /// The columns that raise `r`'s outer walls: over each cell of the room's edge that is solid just
+    /// under the roof (a doorway is not). `tops` is [`open_tops`]: a higher corridor passing by counts too.
+    fn walls(r: &plan::Room, tops: &[i32], width: i32) -> Vec<AirBox> {
+        let Some(p) = &r.placement else { return Vec::new() };
+        let (roof, max) = (r.floor + r.height - 1, r.max());
+        let edge = |x: i32, z: i32| x == r.min[0] || z == r.min[1] || x == max[0] - 1 || z == max[1] - 1;
+        p.template
+            .cells()
+            .into_iter()
+            .map(|(c, _)| p.world_cell(c).map(|v| v as i32))
+            .filter(|c| c[1] == roof - 1 && edge(c[0], c[2]))
+            .map(|[x, _, z]| AirBox { min: [x, roof, z], max: [x + 1, tops[(z * width + x) as usize], z + 1] })
+            .collect()
+    }
 }
 
 impl Layer for Roofs {
@@ -481,6 +544,11 @@ impl Layer for Roofs {
                         chunk.set([x - lo[0], y - lo[1], z - lo[2]], 0);
                     }
                 }
+            }
+        }
+        for b in self.raise.iter().filter(|b| overlaps(b.min, b.max, lo, hi)) {
+            for y in b.min[1].max(lo[1])..b.max[1].min(hi[1]) {
+                chunk.set([b.min[0] - lo[0], y - lo[1], b.min[2] - lo[2]], self.rock);
             }
         }
     }
@@ -540,7 +608,8 @@ impl Generator for Dungeon {
         } else {
             Vec::new()
         };
-        let mut stack: Vec<Box<dyn Layer>> = vec![Box::new(Ground { plan: plan.clone(), blocks, air, sky })];
+        let tops = if self.params.open_top { open_tops(&plan, &air) } else { Vec::new() };
+        let mut stack: Vec<Box<dyn Layer>> = vec![Box::new(Ground { plan: plan.clone(), blocks, air, sky, tops: tops.clone() })];
         if !placements.is_empty() {
             stack.push(Box::new(TemplatePlacements::new(&placements, palette, [0, 0])));
         }
@@ -552,7 +621,8 @@ impl Generator for Dungeon {
                 .map(|r| AirBox { min: [r.min[0], r.floor + r.height - 1, r.min[1]], max: [r.max()[0], plan.top.max(r.floor + r.height), r.max()[1]] })
                 .collect();
             if !cut.is_empty() {
-                stack.push(Box::new(Roofs { cut }));
+                let raise = plan.rooms.iter().flat_map(|r| Roofs::walls(r, &tops, plan.size[0])).collect();
+                stack.push(Box::new(Roofs { cut, raise, rock: blocks.rock }));
             }
         }
         stack.push(Box::new(Dress { plan, blocks }));

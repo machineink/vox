@@ -906,6 +906,67 @@ fn level_the_generated_crypt_is_open_topped_with_an_exit_at_quarter_scale() {
     assert_eq!((exit.url.as_str(), exit.level.as_str(), exit.arrive), ("/w/atlas-home-39-154/ws", "", [200.0, 20.0, 4.0]));
 }
 
+/// Nobody climbs out of the open-topped crypt: from the spawn, over every place a body could stand (a
+/// floor, an altar and its lantern, a wall), jumping as high and farther than a player can, the top of
+/// the rock is never reached. With the real pools, whose walls and altars are the templates' own.
+#[test]
+fn level_the_generated_crypt_has_no_way_up_onto_the_rock() {
+    use vox_core::movement::{JUMP_HEIGHT, RUN};
+    let g = vox_core::moves::GRAVITY;
+    let peak = vox_core::in_blocks(JUMP_HEIGHT);
+    // how far a running jump goes, in blocks, to land `rise` over where it left (under it, less than 0)
+    let reach = |rise: i32| {
+        let down = ((peak - rise as f32) * vox_core::BLOCK_M).max(0.0);
+        let t = (2.0 * JUMP_HEIGHT / g).sqrt() + (2.0 * down / g).sqrt();
+        vox_core::in_blocks(RUN * t)
+    };
+    // the body is a box: its width at both ends is more reach along each axis
+    let wide = 2 * vox_core::body::PLAYER_HALF.ceil() as i32;
+    let rise = peak.floor() as i32;
+    // the farthest any jump in the crypt goes: from the rock by its highest floor (6 up) to its lowest
+    let far = reach(-12).ceil() as i32 + wide;
+    for seed in 0..24 {
+        let (d, _, w) = real_crypt(seed);
+        let p = d.plan();
+        let [sw, sd] = p.size;
+        // the highest solid block's top in each column: the crypt is open, so that is where one stands
+        // (or, over a crossing, the upper of two floors)
+        let top: Vec<i32> = (0..sw * sd).map(|i| (0..p.top + 2).rev().find(|y| w.get([i % sw, *y, i / sw]) != 0).map_or(0, |y| y + 1)).collect();
+        let at = |x: i32, z: i32| top[(z * sw + x) as usize];
+        let air = p.air();
+        let inside = |x: i32, z: i32| air.iter().any(|b| (b.min[0]..b.max[0]).contains(&x) && (b.min[2]..b.max[2]).contains(&z));
+        let spawn = p.markers.iter().find(|m| m.kind == vox_core::generator::MarkerKind::Spawn).unwrap().at;
+        let start = [spawn[0] as i32, spawn[2] as i32];
+        let mut seen = std::collections::BTreeSet::from([start]);
+        let mut queue = std::collections::VecDeque::from([start]);
+        while let Some([x, z]) = queue.pop_front() {
+            let from = at(x, z);
+            for dx in -far..=far {
+                for dz in -far..=far {
+                    let (tx, tz) = (x + dx, z + dz);
+                    if tx < 0 || tz < 0 || tx >= sw || tz >= sd || seen.contains(&[tx, tz]) || at(tx, tz) > from + rise {
+                        continue;
+                    }
+                    if (((dx.abs() - wide).max(0) as f32).hypot((dz.abs() - wide).max(0) as f32)) > reach(at(tx, tz) - from) {
+                        continue;
+                    }
+                    // nothing on the way stands higher than the jump
+                    let n = dx.abs().max(dz.abs()).max(1);
+                    let clear = (1..n).all(|i| at(x + (dx * i) / n, z + (dz * i) / n) <= from + rise);
+                    if clear {
+                        assert!(inside(tx, tz), "seed {seed}: from {x},{z} (standing at {from}) up onto the rock at {tx},{tz} ({})", at(tx, tz));
+                        seen.insert([tx, tz]);
+                        queue.push_back([tx, tz]);
+                    }
+                }
+            }
+        }
+        // the search did walk the crypt: it got to the goal
+        let goal = p.markers.iter().find(|m| m.kind == vox_core::generator::MarkerKind::Goal).unwrap().at;
+        assert!(seen.contains(&[goal[0] as i32, goal[2] as i32]), "seed {seed}: the goal was not reached");
+    }
+}
+
 /// With the real pools (every room a template), every air cell of a room or corridor has air above
 /// it to the top of the rock: the roofs of the templates are left out, not only the rock over them.
 #[test]

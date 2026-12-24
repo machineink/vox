@@ -47,6 +47,12 @@ impl WorldState {
                 ok &= Self::send_to(tx, &ToClient::Packs { required });
             }
         }
+        // the client stands where its doorway's ticket said, which a party's copy of a generated world could
+        // not have told it: it is put at the entrance before `Ready`, so no pose comes from anywhere else
+        if names && self.entrance_is_its_own() && from == self.spawn {
+            let yaw = self.entities.map.values().find_map(|(_, c)| if let Component::Spawn(s) = c { Some(s.yaw) } else { None });
+            ok &= Self::send_to(tx, &ToClient::Arrived { at: from, yaw: yaw.unwrap_or(0.0) });
+        }
         // a client that streams gets the nearest chunks now and the rest paced (`stream_chunks`): a
         // whole view (a planet tile at 16 chunks is about 9,000 chunks, each with its light) would not
         // fit the connection's queue, and a client on a slow link was dropped as fallen behind
@@ -159,7 +165,6 @@ impl WorldState {
     /// It is set before anything else reads the player, so no one sees it come in as a player.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn join_as(&mut self, conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, view: Option<View>, witness: bool) {
-        let arrive = self.arrival(arrive);
         self.join_with(conn, tx, protocol, name, avatar, account, arrive, view, witness, None, None);
     }
 
@@ -174,7 +179,6 @@ impl WorldState {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn promote(&mut self, conn: u64, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, motion: Option<Motion>, witness: bool) {
         let Some(tx) = self.watchers.remove(&conn) else { return };
-        let arrive = self.arrival(arrive);
         let mut interest = self.watcher_interest.remove(&conn);
         let mut far = self.watcher_far.remove(&conn);
         let from = arrive.unwrap_or(self.spawn);
@@ -209,10 +213,15 @@ impl WorldState {
 
     /// Where a ticket's arrival point puts a player: as given, except in a party's copy of a generated
     /// world, whose layout is its own (the doorway that led here could not know it): there a traveller
-    /// starts at the world's spawn, where its generator put the entrance.
+    /// starts at the world's spawn, where its generator put the entrance (`send_world` tells the client).
+    /// Not for a resume, whose place is one the player had here.
     pub(crate) fn arrival(&self, arrive: Option<[f32; 3]>) -> Option<[f32; 3]> {
-        let generated = self.cfg.instance && self.cfg.seed_world.as_ref().is_some_and(|l| l.is_generated());
-        arrive.map(|a| if generated { self.spawn } else { a })
+        arrive.map(|a| if self.entrance_is_its_own() { self.spawn } else { a })
+    }
+
+    /// Whether this is a party's copy of a generated world: see [`Self::arrival`].
+    fn entrance_is_its_own(&self) -> bool {
+        self.cfg.instance && self.cfg.seed_world.as_ref().is_some_and(|l| l.is_generated())
     }
 
     /// `join_as`, with the interests a watcher already had (`promote`) in place of new ones.

@@ -26,7 +26,7 @@ use super::{Facts, MAX_WAIT_S, Progress, Runner, event_line, goto_command, look_
 pub const MAX_NAME: usize = super::MAX_SHOT_NAME;
 /// The most a `choose` may pick: a dialogue's list is short.
 pub const MAX_CHOICE: u32 = 99;
-/// The most an `agent ... within` may reach, in blocks (a block is 0.25 m).
+/// The most an `agent ... within` or a `portal ... within` may reach, in blocks (a block is 0.25 m).
 pub const MAX_WITHIN: f32 = 10_000.0;
 /// The most a `bag` may ask for.
 pub const MAX_BAG: u32 = 999;
@@ -70,6 +70,8 @@ pub enum PlayCond {
     Dialogue(String),
     /// `agent <name> within <n>`: an agent of this name is within `within` blocks.
     Agent { name: String, within: f32 },
+    /// `portal <name> within <n>`: a doorway of this name is within `within` blocks.
+    Portal { name: String, within: f32 },
     /// `bag <item> <n>` holds when the bag has at least `n` of the item; `bag gained <item> <n>`
     /// (`gained`) when it has gained at least `n` since the script started.
     Bag { item: String, n: u32, gained: bool },
@@ -95,7 +97,8 @@ pub fn parse_play_cond(name: &str, rest: &str) -> Option<Result<PlayCond, String
     Some(match name {
         "quest" => quest(name, rest),
         "dialogue" => name_text(name, rest, "a text").map(PlayCond::Dialogue),
-        "agent" => agent(name, rest),
+        "agent" => named_within(name, rest, "an agent's name").map(|(name, within)| PlayCond::Agent { name, within }),
+        "portal" => named_within(name, rest, "a portal's name").map(|(name, within)| PlayCond::Portal { name, within }),
         "bag" => bag(name, rest),
         _ => return None,
     })
@@ -122,6 +125,7 @@ pub fn describe_cond(cond: &PlayCond) -> String {
         PlayCond::Quest { id, state: QuestState::Step(step) } => format!("quest {id} step {step}"),
         PlayCond::Dialogue(text) => format!("dialogue {text}"),
         PlayCond::Agent { name, within } => format!("agent {name} within {within}"),
+        PlayCond::Portal { name, within } => format!("portal {name} within {within}"),
         PlayCond::Bag { item, n, gained: false } => format!("bag {item} {n}"),
         PlayCond::Bag { item, n, gained: true } => format!("bag gained {item} {n}"),
     }
@@ -215,17 +219,17 @@ fn quest(cmd: &str, rest: &str) -> Result<PlayCond, String> {
 }
 
 /// `<name> within <n>`: a name with spaces, `within`, then a distance in blocks.
-fn agent(cmd: &str, rest: &str) -> Result<PlayCond, String> {
-    let (head, word) = split_last(cmd, rest, "an agent's name, `within` and a distance in blocks")?;
+fn named_within(cmd: &str, rest: &str, what: &str) -> Result<(String, f32), String> {
+    let (head, word) = split_last(cmd, rest, &format!("{what}, `within` and a distance in blocks"))?;
     let Some(name) = head.strip_suffix("within").filter(|n| n.ends_with(char::is_whitespace)) else {
         return Err(format!(
-            "`{cmd}` takes a name, `within` and a distance in blocks, as in `agent Warden within 80`"
+            "`{cmd}` takes a name, `within` and a distance in blocks, as in `{cmd} Warden within 80`"
         ));
     };
-    let name = name_text(cmd, name, "an agent's name")?;
+    let name = name_text(cmd, name, what)?;
     let within = number(word)?;
     if within > 0.0 && within <= MAX_WITHIN {
-        Ok(PlayCond::Agent { name, within })
+        Ok((name, within))
     } else {
         Err(format!("`{cmd}` distance must be above 0 and at most {MAX_WITHIN} blocks: `{word}`"))
     }
@@ -312,6 +316,7 @@ pub fn holds(cond: &PlayCond, f: &Facts) -> bool {
         }),
         PlayCond::Dialogue(text) => f.dialogue.is_some_and(|(_, line)| line.contains(text.as_str())),
         PlayCond::Agent { name, within } => f.agents.iter().any(|(_, n, at)| name_matches(n, name) && distance(f.pos, *at) <= *within),
+        PlayCond::Portal { name, within } => f.portals.iter().any(|(_, n, at)| name_matches(n, name) && distance(f.pos, *at) <= *within),
         PlayCond::Bag { item, n, gained: false } => count(f.bag, item) >= *n,
         PlayCond::Bag { item, n, gained: true } => count(f.bag, item).saturating_sub(base_count(f.bag_base, item)) >= *n,
     }
@@ -723,6 +728,10 @@ mod tests {
         assert!(holds(&cond("agent crypt lord within 10"), &f), "name in any case, 10 blocks away");
         assert!(!holds(&cond("agent Crypt Lord within 9"), &f));
         assert!(!holds(&cond("agent Warden within 50"), &f));
+        let doors = [(0, "exit", [0.0, 3.0, 4.0]), (0, "crypt", [90.0, 0.0, 0.0])];
+        let f = Facts { portals: &doors, ..f };
+        assert!(holds(&cond("portal exit within 5"), &f) && !holds(&cond("portal exit within 4"), &f));
+        assert!(!holds(&cond("portal crypt within 50"), &f) && !holds(&cond("portal Warden within 200"), &f), "not an agent");
     }
 
     #[test]

@@ -607,6 +607,15 @@ not changed (the planet's identity ignores entrances; the map seen from orbit ha
 A party's copy of a generated dungeon has a layout of its own, so no fixed `arrive` could be right. A
 party's instance of a generated world now starts its travellers at its own spawn, where the generator put
 the entrance (`WorldState::arrival`), and `spawn` (what respawns and joins without a ticket use) is that
-point too; the row's `arrive` is a placeholder. Hand-built dungeons and every other world are as before.
+point too; the row's `arrive` is a placeholder. The client is told with `ToClient::Arrived` before `Ready`
+(`send_world`): until then it stands where the ticket said, which was outside the dungeon. A player who
+comes back with a resume token stays where they were. Hand-built dungeons and every other world are as before.
+
+With `open_top` the rock stands 6 blocks over the floors beside it (`OPEN_WALL`), not up to the plan's top:
+from above, a taller near wall hid whoever stood behind it. It keeps that height as far as a running
+jump reaches (`OPEN_RING`), and templates' walls are raised to it, so there is no way up onto the rock
+(`level_the_generated_crypt_has_no_way_up_onto_the_rock` searches for one). The world is lit as a late afternoon
+(`"sky": "earth", "time": 16.5`; a set time holds): at midnight, as the roofed Crypt is, nothing could be seen.
+
 Tests: `home_has_a_doorway_to_the_generated_crypt_beside_the_crypt_gate` and, in
 `a_generated_dungeon_world_is_made_with_its_spawn_and_objective`, the spawn and the arrival.
