@@ -1,6 +1,6 @@
 # M1: the first playable slice (plan)
 
-Status: proposed, 2026-12-19; revised the same day after the opus plan review (decisions L1 to L14 in section 3) and again after its re-review (decisions RR1 to RR9, also in section 3). Nothing here is built. Epic: `vox-1eg.16`. Plan review: `vox-1eg.16.90`.
+Status: proposed, 2026-12-19; revised the same day after the opus plan review (decisions L1 to L14 in section 3) and again after its re-review (decisions RR1 to RR9, also in section 3). Built by 2026-12-24, with one gate not passed: `--authoritative-moves` stays off (section 9, risk 2). Epic: `vox-1eg.16`. Plan review: `vox-1eg.16.90`.
 Related: [ADR 0023](../decisions/0023-engine-realms-and-identity.md) (realms and rulesets),
 [ADR 0024](../decisions/0024-planet-scale.md) (planet scale), [combat.md](combat.md),
 [campaigns-and-quests.md](campaigns-and-quests.md), [audit-2026-12-19-engine-rendering.md](audit-2026-12-19-engine-rendering.md).
