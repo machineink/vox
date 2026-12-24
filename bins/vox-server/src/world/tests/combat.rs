@@ -854,6 +854,21 @@ fn death_credits_the_killer_alone_or_with_their_party_here() {
     assert_eq!(s.agents.combat.died_log.len(), 1);
 }
 
+/// The directory lists an instance's own party first (game.rs, `rules`), and the world keeps the
+/// first it sees for an account: a member of an older party too is still credited with their own.
+#[test]
+fn party_listed_first_counts_for_an_account_in_two() {
+    let (mut s, id) = arena("death-two-parties", true, "dummy", 20.0);
+    let _a = join(&mut s, 1, NEAR);
+    let _b = join(&mut s, 2, NEAR);
+    tick(&mut s, 2);
+    // 1 is in this instance's party with 2, and in an older one with 500, listed after
+    s.set_parties(&[vec![account(1), account(2)], vec![account(1), 500]]);
+    let died = |conn: u64| AgentDied { agent: id.0, def: "dummy".into(), at: HOME, killer: Some(Who::Player(s.players[&conn].id)), nearby_conns: Vec::new() };
+    assert_eq!(s.kill_credit(&died(1)), [account(1), account(2)]);
+    assert_eq!(s.kill_credit(&died(2)), [account(1), account(2)]);
+}
+
 /// The real path, from a blow to loot on the floor: `apply_hit`, `on_agent_died`, `drop_loot_for`.
 #[test]
 fn loot_a_boss_killed_by_a_hit_lays_its_drops() {

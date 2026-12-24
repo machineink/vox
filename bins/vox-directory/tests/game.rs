@@ -23,9 +23,13 @@ async fn serve() -> (Directory, String) {
 }
 
 async fn serve_with(instance_host: Option<String>) -> (Directory, String) {
+    serve_at(instance_host, PathBuf::from(":memory:")).await
+}
+
+async fn serve_at(instance_host: Option<String>, db: PathBuf) -> (Directory, String) {
     let w = |id: &str, name: &str, port: u16| WorldInfo { id: id.into(), name: name.into(), url: format!("/w/{port}/ws"), about: String::new() };
     let cfg = Config {
-        db: ":memory:".into(),
+        db,
         key: auth::key_from_seed([7; 32]),
         web: root().join("web"),
         assets: root().join("assets"),
@@ -355,6 +359,58 @@ async fn raid_parties_in_rules() {
     let mut want = vec![vec![ann.id, bob.id], vec![cy.id, dan.id]];
     want.sort();
     assert_eq!(parties, want);
+}
+
+/// A world keeps the first party that lists an account, so an instance's rules list its own party
+/// first, and inside the cap, however many newer parties there are.
+#[tokio::test]
+async fn party_of_an_instance_is_listed_first_in_its_rules() {
+    let db = std::env::temp_dir().join(format!("vox-directory-party-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&db);
+    let (_d, base) = serve_at(Some(solo_host().await), db.clone()).await;
+    let ann = P::new(&base, "Ann").await;
+    let bob = P::new(&base, "Bob").await;
+    let cy = P::new(&base, "Cyd").await;
+    for (asker, who, asker_name, who_name) in [(&ann, &bob, "Ann", "Bob"), (&cy, &ann, "Cyd", "Ann")] {
+        asker.post("/api/friends", json!({"name": who_name})).await;
+        assert_eq!(who.post("/api/friends/answer", json!({"name": asker_name, "accept": true})).await.0, 200);
+    }
+    // Ann is in an old party (hers, with Bob) and a newer one (Cy's)
+    for (leader, member, name) in [(&ann, &bob, "Bob"), (&cy, &ann, "Ann")] {
+        let (_, p) = leader.post("/api/crews", json!({"kind": "party", "name": format!("With {name}")})).await;
+        assert_eq!(leader.post("/api/crews/invite", json!({"crew": p["id"], "name": name})).await.0, 200);
+        assert_eq!(member.post("/api/crews/answer", json!({"crew": p["id"], "accept": true})).await.0, 200);
+    }
+    // Cy, in the newer one only, opens its dungeon
+    let (st, v) = travel(&base, SECRET, json!({ "world": "void", "account": cy.id, "to": "dungeon:crypt", "arrive": [0.0, 0.0, 4.0] })).await;
+    assert_eq!(st, 200, "{v}");
+    let instance = v["world"].as_str().unwrap().to_string();
+    let parties = |r: Value| -> Vec<Vec<u64>> { serde_json::from_value(r["parties"].clone()).unwrap() };
+    let sorted = |mut p: Vec<u64>| {
+        p.sort();
+        p
+    };
+    let got = parties(rules(&base, &instance).await);
+    assert_eq!(got.len(), 2);
+    assert_eq!(sorted(got[0].clone()), sorted(vec![ann.id, cy.id]), "the instance's own party first: {got:?}");
+    // any other world keeps the oldest first
+    let got = parties(rules(&base, "void").await);
+    assert_eq!(sorted(got[0].clone()), sorted(vec![ann.id, bob.id]), "{got:?}");
+    // 500 newer parties fill the cap: the instance's own is still listed, and still first
+    let raw = rusqlite::Connection::open(&db).unwrap();
+    for n in 0..500i64 {
+        let id = 1000 + n;
+        raw.execute("INSERT INTO crews (id, kind, name, leader, created) VALUES (?1, 'party', 'Crowd', 0, 0)", [id]).unwrap();
+        for account in [100_000 + 2 * n, 100_001 + 2 * n] {
+            raw.execute("INSERT INTO crew_members (crew, account, joined) VALUES (?1, ?2, 0)", [id, account]).unwrap();
+        }
+    }
+    let got = parties(rules(&base, &instance).await);
+    assert_eq!(got.len(), 500);
+    assert_eq!(sorted(got[0].clone()), sorted(vec![ann.id, cy.id]));
+    let got = parties(rules(&base, "void").await);
+    assert!(got.len() == 500 && !got.iter().any(|p| p.contains(&cy.id)), "elsewhere the cap keeps the newest");
+    let _ = std::fs::remove_file(&db);
 }
 
 /// A world's rules request with the doorway addresses it asks about (the `urls` query: a JSON array).

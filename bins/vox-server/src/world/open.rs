@@ -698,6 +698,7 @@ impl WorldState {
             held: Vec::new(),
             doors_at: Instant::now(),
             resumes: ResumeBook::default(),
+            kept_vitals: HashMap::new(),
             resume_at: Instant::now(),
             limbo_at: Instant::now(),
             health_at: Instant::now(),

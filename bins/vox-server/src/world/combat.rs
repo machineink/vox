@@ -6,7 +6,8 @@
 //!
 //! The state lives in [`CombatWorld`], held inside `AgentWorld` (its own clock, one tick per 100 ms
 //! `agent_step`, so it runs in a world with no agents too) and keyed by player id, so a player
-//! who leaves is forgotten with `AgentWorld::forget_player`. `combat_step` runs on the fast tick
+//! who leaves is forgotten with `AgentWorld::forget_player` (a signed-in player in a world with damage
+//! has theirs kept by account for a minute first: `WorldState::keep_vitals`). `combat_step` runs on the fast tick
 //! (`fast_step`): wind-ups, agents' attacks and shots are resolved there (and a wind-up already due
 //! before a player's next use, so the two land in the order they were begun). What happened goes out as
 //! `ToClient::Combat`, queued by `emit_*` and sent together by `combat_flush`: to players within
@@ -338,6 +339,23 @@ impl WorldState {
         let secs_x10 = (def.time.cooldown * 10.0).round().clamp(0.0, f32::from(u16::MAX)) as u16;
         self.emit_to(conn, CombatEvent::Cooldown { id: id.clone(), secs_x10 });
         self.begin_use(caster, &id, aim, Some(conn), t, &bodies);
+        self.combat_flush();
+    }
+
+    /// Gives a returning player the stamina, cooldowns and swing they left with (`keep_vitals`):
+    /// stamina is brought up to now, as if they had stood here, and the client is told it and each
+    /// cooldown still running.
+    pub(super) fn restore_combat(&mut self, conn: u64, pid: u32, mut pc: PlayerCombat) {
+        let now = self.agents.combat.now_s();
+        pc.stamina.regen_to(now);
+        pc.cd.prune(now);
+        pc.told_stamina = pc.stamina.cur.floor() as u16;
+        self.emit_to(conn, CombatEvent::Resources { stamina: pc.told_stamina, max: pc.stamina.max as u16 });
+        for def in ability::builtin().iter().filter(|d| !pc.cd.ready(&d.id, now)) {
+            let secs_x10 = (pc.cd.left(&def.id, now) * 10.0).round().clamp(0.0, f64::from(u16::MAX)) as u16;
+            self.emit_to(conn, CombatEvent::Cooldown { id: def.id.clone(), secs_x10 });
+        }
+        self.agents.combat.players.insert(pid, pc);
         self.combat_flush();
     }
 

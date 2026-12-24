@@ -906,6 +906,8 @@ struct WorldState {
     /// the newest resume token each account was given, and when tokens were last sent (resume.rs)
     resumes: ResumeBook,
     resume_at: Instant,
+    /// what each signed-in account had when it last left alive (`keep_vitals`, world/health.rs)
+    kept_vitals: HashMap<u64, Vitals>,
     /// when a Limbo last looked for players whose automatic respawn is due (once a second)
     limbo_at: Instant,
     /// when player health last regenerated (once a second, `health_step`)

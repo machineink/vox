@@ -260,9 +260,13 @@ impl WorldState {
         if !ok {
             return;
         }
-        // a player in a damage world starts at full health, and is told before anyone hears of them
-        // (health.md section g); a witness takes no damage (health.md, decisions for 0.5.0)
-        let health = (!witness && self.damage_here()).then(|| vox_core::health::Health::full(self.started.elapsed().as_secs_f64()));
+        // a player in a damage world starts at full health, or with what they had if they left it
+        // alive a moment ago (`keep_vitals`), and is told before anyone hears of them (health.md
+        // section g); a witness takes no damage (health.md, decisions for 0.5.0)
+        let damaged = !witness && self.damage_here();
+        let vitals = account.filter(|_| damaged).and_then(|a| self.take_vitals(a));
+        let health = damaged.then(|| vitals.as_ref().map_or_else(|| vox_core::health::Health::full(self.started.elapsed().as_secs_f64()), Vitals::health));
+        let breath = vitals.as_ref().map_or_else(vox_core::health::Breath::full, |v| v.breath);
         if let Some(h) = health {
             let _ = Self::send_to(&tx, &ToClient::Health { hp: h.hp(), max: vox_core::health::MAX_HP });
         }
@@ -320,7 +324,11 @@ impl WorldState {
         {
             self.wake_on_host(&url);
         }
-        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), audit: None, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, clipboard: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new(), health, health_told, fall: vox_core::health::Fall::default(), fly: Default::default(), dead: false, breath: vox_core::health::Breath::full(), blob: Vec::new(), pose_n: 0, found, walk: start.filter(|_| owned || self.cfg.shadow_walk).map(|at| walk::Walk::new(at, self.cfg.scale()).owned_by_server(owned)), history: Default::default() });
+        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), audit: None, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, clipboard: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new(), health, health_told, fall: vox_core::health::Fall::default(), fly: Default::default(), dead: false, breath, blob: Vec::new(), pose_n: 0, found, walk: start.filter(|_| owned || self.cfg.shadow_walk).map(|at| walk::Walk::new(at, self.cfg.scale()).owned_by_server(owned)), history: Default::default() });
+        // after `Welcome`: the stamina and cooldowns they left with
+        if let Some(pc) = vitals.and_then(Vitals::into_combat) {
+            self.restore_combat(conn, id, pc);
+        }
         // a signed-in account that joins here for real is no ghost here any more (ghosts.rs): a crossing
         // does not show the same account twice
         if let Some(a) = account {
