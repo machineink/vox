@@ -192,3 +192,59 @@ fn the_book_remembers_a_bounded_number_of_accounts_and_forgets_the_oldest() {
     book.take(4999);
     assert!(book.admits(4999, 1));
 }
+
+/// `open`, with damage on, and somewhere the dead are sent if `limbo`.
+fn open_damage(name: &str, limbo: bool) -> WorldState {
+    let mut s = open(name);
+    s.cfg.limbo = limbo.then(|| "/w/limbo/ws".into());
+    s.seq += 1;
+    let settings = Component::Settings(Settings { json: r#"{"damage": true}"#.into() });
+    s.entities.put(s.seq, 0, "unit".into(), None, None, settings).expect("settings");
+    s.refresh_from_entities();
+    s
+}
+
+#[test]
+fn a_death_makes_older_tokens_stale_even_when_the_link_is_already_gone() {
+    for link_gone in [false, true] {
+        let mut s = open_damage(if link_gone { "death-link-gone" } else { "death" }, true);
+        // from where a token puts them, so they stand somewhere and are given one
+        let mut rx = join(&mut s, 1, 7, Some(body(7, 1)));
+        let held = tokens(&received(&mut rx));
+        assert_eq!(held.len(), 1);
+        assert!(s.accept_resume(PROTOCOL, Some(7), false, Some(held[0].clone())).is_some(), "good while they live");
+        if link_gone {
+            // the flush that tells them of the 0 finds the link closed and drops them
+            drop(rx);
+        }
+        s.hurt(1, vox_core::health::MAX_HP);
+        assert_eq!(s.players.contains_key(&1), !link_gone, "the flush drops a closed link");
+        s.leave(1);
+        assert!(s.accept_resume(PROTOCOL, Some(7), false, Some(held[0].clone())).is_none(), "stale once they died (link gone: {link_gone})");
+        // and they are not locked out: they join as anyone does
+        let _rx = join(&mut s, 2, 7, Some(held[0].clone()));
+        assert!(s.players.contains_key(&2));
+        assert_ne!(at_of(&s, 2), Some(THERE), "not back where they died");
+    }
+}
+
+#[test]
+fn a_respawn_in_place_gives_a_token_that_names_the_spawn() {
+    // by a death, and by asking
+    for asked in [false, true] {
+        let mut s = open_damage(if asked { "respawn-asked" } else { "respawn-death" }, false);
+        s.spawn = [3.5, 1.0, 3.5];
+        let mut rx = join(&mut s, 1, 7, Some(body(7, 1)));
+        let before = tokens(&received(&mut rx));
+        if asked {
+            s.message(1, ToServer::Respawn);
+        } else {
+            s.hurt(1, vox_core::health::MAX_HP);
+        }
+        let after = tokens(&received(&mut rx));
+        assert_eq!(after.len(), 1, "asked: {asked}");
+        assert_eq!(after[0].at, s.spawn);
+        assert!(s.accept_resume(PROTOCOL, Some(7), false, Some(after[0].clone())).is_some());
+        assert!(s.accept_resume(PROTOCOL, Some(7), false, Some(before[0].clone())).is_none(), "the one from the fight is stale");
+    }
+}
