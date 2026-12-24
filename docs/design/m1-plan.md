@@ -230,33 +230,47 @@ error bar.
 | `vox-p2k.7` | zoom 13, GPU main opaque | 2.59 ms | 2.20 ms |
 | `vox-p2k.7` | zoom 45, frame median | 7.77 ms | 10.00 ms (worse; noted, not fixed here) |
 
-### The M1 performance gate, measured 2026-12-23
+### The M1 performance gate, measured 2026-12-23 and 24
 
 **Passed, against the proposed target** (median frame 16.7 ms or less at zoom 13, default tier, and
 no far rings, on the Home tile and the generated dungeon; the owner sets the real target).
 
 `tools/dev/topdown_bench.sh`, 600 frames a run after an 8 s warm-up (45 s in runs 4 and 5), vsync
 off, on the same AMD Radeon 890M laptop with nothing else building. The code is `m1/integration`
-with bead `vox-1eg.16.138`; what merged after it does not draw anything. `diablo13_default`:
+with bead `vox-1eg.16.138`; what merged after it changes nothing Home draws. `diablo13_default`:
 
-| Run | Home: median / p95 ms | Dungeon: median / p95 ms | `far_rings` max |
-| --- | --- | --- | --- |
-| 1 | 15.88 / 23.14 | 3.78 / 4.05 | 0 |
-| 2 | 15.01 / 18.93 | 4.39 / 4.75 | 0 |
-| 3 | 8.61 / 10.76 | 4.35 / 4.62 | 0 |
-| 4 (45 s warm-up) | 8.94 / 10.91 | not run | 0 |
-| 5 (45 s warm-up) | 9.08 / 11.36 | not run | 0 |
+| Run | Home: median / p95 ms | `far_rings` max |
+| --- | --- | --- |
+| 1 | 15.88 / 23.14 | 0 |
+| 2 | 15.01 / 18.93 | 0 |
+| 3 | 8.61 / 10.76 | 0 |
+| 4 (45 s warm-up) | 8.94 / 10.91 | 0 |
+| 5 (45 s warm-up) | 9.08 / 11.36 | 0 |
+
+The generated dungeon, measured on 2026-12-24 with `vox-1eg.16.141` (its new light and lower rock),
+standing in the boss room:
+
+| Run | Dungeon: median / p95 ms | `far_rings` max |
+| --- | --- | --- |
+| 1 | 5.35 / 6.07 | 0 |
+| 2 | 5.74 / 6.44 | 0 |
+| 3 | 5.58 / 6.14 | 0 |
+
+**The dungeon's figures before 2026-12-24 (3.8 to 4.4 ms here, and any earlier `dungeon` row) are not
+valid:** the bench stood at the crypt's outer corner, where a plain world starts a player, looking at
+little but sky. It now goes to the boss room. No monster is in view: they come only in a party's own copy.
+
 
 - **Home is about 9 ms, with slow runs near 16 ms.** In run 1 only `diablo13_default` was slow; its
   variants took 5.8 to 8.9 ms. In run 2 `diablo13_farOff` (16.60 ms) and `diablo13_noCloudSh`
-  (12.64 ms) were slow too. A slow run also turned up once in each of `dungeon.diablo13_low` (run 1,
-  16.46 ms against 3.2 ms in runs 2 and 3) and `home.diablo45_default` (run 4, 16.63 ms). The cause
+  (12.64 ms) were slow too. A slow run also turned up once in
+  `home.diablo45_default` (run 4, 16.63 ms). The cause
   is not known. Two guesses: the desktop pacing the window near the display's 60 Hz, or the host
   still making the tile's ground (Home's default is the first view a fresh host serves, and it was
   not slow after the 45 s warm-up). In the slow default runs 255 and 171 of the 600 frames took
   over 16.7 ms.
 - **Zoom 45 on Home** is 8.64 to 9.39 ms in four runs and 16.63 ms in one.
-- The generated dungeon is far inside the target.
+- The generated dungeon is about 5.5 ms at zoom 13 and 4.9 ms at zoom 45, well inside the target.
 
 ## 5. Order
 

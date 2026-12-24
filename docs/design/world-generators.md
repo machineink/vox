@@ -572,8 +572,8 @@ edit, so the route is as public as the world's name and the edge passes it with 
 (and `host.shard.args`, `vox-host.service`, `play-local.sh`, `shards.sh`) and `town=Generated Town=/w/7787/ws`
 in the directory's args, so it shows in the world list the client and the launcher read. It starts on its
 first visit and stops when idle like the other worlds. The generated crypt (`dungeon:generated`) is already
-an instance template under `data/worlds/dungeons`; no doorway in a shipped world leads to it yet (a planet
-`entrances` row in Home would change Home's ground, which is a design call, so none is added). The shrine
+an instance template under `data/worlds/dungeons`; Home has a doorway to it
+([below](#homes-doorway-to-the-generated-crypt-as-built)). The shrine
 is a template placed by `sites`, not a world, so it has no list entry.
 
 ## Planet templates without a restart as built
