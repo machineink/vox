@@ -146,7 +146,8 @@ fi
 code=0
 # WITNESS_CLIENT_FLAGS: extra client flags, as for witness.sh (e.g. `--quality low`)
 # shellcheck disable=SC2086
-env -u VOX_WORLD_SECRET VOX_PLAY_PASSWORD="$password" ./target/release/vox-client --play-login hero --directory "$dir_url" \
+# (the password in the environment, not among `env`'s arguments, which a process list shows)
+VOX_PLAY_PASSWORD="$password" env -u VOX_WORLD_SECRET ./target/release/vox-client --play-login hero --directory "$dir_url" \
   ${WITNESS_CLIENT_FLAGS:-} --data-dir "$run/home" \
   --world "ws://127.0.0.1:$HOST_PORT/w/atlas-home-39-154/ws" --script "$script" --out "$out" > "$run/client.log" 2>&1 || code=$?
 echo "witness.log: $out/witness.log"
