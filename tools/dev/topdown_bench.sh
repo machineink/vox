@@ -85,7 +85,10 @@ views=(
   "yard|level:yard|"
   "home|host:home@7981|"
   "town|host:town@7987|"
-  "dungeon|host:dungeon=data/worlds/dungeons/generated@7988|"
+  # the boss room of the sample's own seed (1), 3 blocks south of its goal marker ([42, 3, 59], from the
+  # generator's `markers`). As a plain world the crypt starts a player
+  # at its corner, outside, where there is next to nothing to draw
+  "dungeon|host:dungeon=data/worlds/dungeons/generated@7988|goto:42.5:3:62.5"
 )
 # label | commands after the view's own | environment | client arguments
 configs=(
