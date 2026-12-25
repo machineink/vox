@@ -440,6 +440,7 @@ pub fn app(start: Start, assets: String) -> App {
     // the agents the server moves (ai-navigation.md section 6): a call of its own, the tuple above is full
     .add_plugins(vox_world::agents::AgentsPlugin)
     .add_plugins(vox_world::looks::LooksPlugin)
+    .add_plugins(vox_world::spell_fx::SpellFxPlugin)
     .add_plugins(vox_world::talk::TalkPlugin)
     // ground cover from the biome table (docs/design/procgen.md, pgn.19); its own call, the tuple above is at its limit
     .add_plugins(vox_world::cover::CoverPlugin)
@@ -768,6 +769,9 @@ fn setup(
         // intro's, which draws over the world while the game starts)
         bevy::ui::IsDefaultUiCamera,
         Tonemapping::TonyMcMapface,
+        // the frame the fire volumes bend (heat haze) is read from a copy of the picture made before
+        // they are drawn, and only when one is on screen (`fire_volume.rs`)
+        bevy::pbr::ScreenSpaceTransmission { steps: 1, ..default() },
         // the exposure and the grade follow the sky (`outdoors::update`); the exposure is a number
         // on the camera, so every level has it
         Exposure::default(),

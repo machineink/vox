@@ -14,8 +14,10 @@ use bevy::prelude::*;
 use vox_core::state::{ChunkStates, Kind};
 use vox_core::world::{Cell, ChunkKey};
 
-use crate::blocks::{Blocks, MeshData, MeshPart, PartMaterials, Palette, flame_quads, insert_part};
+use crate::blocks::{Blocks, MeshData, MeshPart, PartMaterials, Palette, flame_cell, flame_neighbours, insert_part};
 use crate::client::WorldClient;
+use crate::fire_volume::{FireVolumeMaterial, build_field, field_image, volume_box};
+use bevy::light::{NotShadowCaster, NotShadowReceiver};
 
 /// Most chunks' flame meshes rebuilt in a frame; the rest wait for the next.
 const REBUILDS_PER_FRAME: usize = 4;
@@ -41,12 +43,20 @@ pub fn flame_cells(cells: &[Cell], solid: impl Fn(Cell) -> bool) -> Vec<Cell> {
     cells.iter().map(|c| [c[0], c[1] + 1, c[2]]).filter(|above| !solid(*above)).collect()
 }
 
-/// The flame mesh over some flame cells (from [`flame_cells`]), at `size` world units a block (the
-/// palette's), in world positions (as the chunk meshes are).
-pub fn flame_mesh(cells: &[Cell], size: f32) -> MeshData {
+/// How many of its eight neighbours on its level are flame too, for each of some flame cells (from
+/// [`flame_cells`]); `has` says whether a cell anywhere holds flame, so a chunk's flames follow the
+/// fire next door.
+pub fn flame_reach(cells: &[Cell], has: impl Fn(Cell) -> bool) -> Vec<u8> {
+    cells.iter().map(|c| flame_neighbours(IVec3::from(*c), |p| has(p.to_array()))).collect()
+}
+
+/// The flame mesh over some flame cells (from [`flame_cells`], with their [`flame_reach`]), at
+/// `size` world units a block (the palette's), in world positions (as the chunk meshes are). A cell
+/// with fire beside it reaches into the next and stands taller (`blocks::flame_cell`).
+pub fn flame_mesh(cells: &[Cell], reach: &[u8], size: f32) -> MeshData {
     let mut out = MeshData::default();
-    for c in cells {
-        flame_quads(&mut out, IVec3::from(*c), size);
+    for (c, n) in cells.iter().zip(reach) {
+        flame_cell(&mut out, IVec3::from(*c), *n, size);
     }
     out
 }
@@ -64,14 +74,42 @@ impl FireDirty {
     }
 }
 
+/// How fire is drawn: as a volume a ray is marched through (`fire_volume`), or as the crossed quads
+/// of `blocks::flame_cell`, which cost a few quads a block and no marching. The handhelds and the
+/// low preset take the quads; `VOX_FIRE=quads` or `VOX_FIRE=volume` chooses.
+#[derive(Resource, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FireStyle {
+    Volume,
+    Quads,
+}
+
+impl Default for FireStyle {
+    fn default() -> Self {
+        match std::env::var("VOX_FIRE").as_deref() {
+            Ok("quads") => Self::Quads,
+            Ok("volume") => Self::Volume,
+            // the ray march is GPU-bound: the Deck and the browser keep the crossed quads
+            _ if cfg!(target_arch = "wasm32") || crate::detail::is_steam_deck(std::env::var("SteamDeck").ok().as_deref()) => Self::Quads,
+            _ => Self::Volume,
+        }
+    }
+}
+
 /// The flame meshes on screen, by chunk: each one's entity and the flame cells it shows.
 #[derive(Resource, Default)]
 pub struct FireDraw {
     /// the world these are for: a new world drops them all
     world: Option<String>,
-    chunks: HashMap<ChunkKey, (Entity, Vec<Cell>)>,
+    chunks: HashMap<ChunkKey, (Entity, Vec<(Cell, u8)>)>,
     /// the [`FireDirty`] count the last full scan saw (none: scan)
     seen: Option<u64>,
+    /// the box every volume is a scaled copy of
+    cube: Option<Handle<Mesh>>,
+    /// the style the entities on screen were made in: a change drops them all
+    style: Option<FireStyle>,
+    /// how many chunks the world held at the last scan: with the volume, a chunk that arrives may
+    /// hold fire blocks, which no state message announces
+    chunk_count: usize,
 }
 
 /// Every frame: a flame mesh for each chunk whose burning cells changed, a few a frame, and none
@@ -82,10 +120,14 @@ pub fn draw_fire(
     w: Res<WorldClient>,
     blocks: Option<Res<Blocks>>,
     mut meshes: ResMut<Assets<Mesh>>,
+    style: Res<FireStyle>,
+    mut images: ResMut<Assets<Image>>,
+    mut volumes: ResMut<Assets<FireVolumeMaterial>>,
     mut commands: Commands,
 ) {
     let here = (w.active() && w.ready).then(|| w.world.clone());
-    if fire.world != here {
+    if fire.world != here || fire.style != Some(*style) {
+        fire.style = Some(*style);
         for (_, (e, _)) in fire.chunks.drain() {
             commands.entity(e).try_despawn();
         }
@@ -100,30 +142,74 @@ pub fn draw_fire(
     let confirmed = &w.view.confirmed;
     // a chunk that is no longer held (its states went with it) loses its flames now, every frame
     fire.chunks.retain(|k, (e, _)| {
-        let keep = confirmed.states(*k).is_some();
+        let keep = confirmed.states(*k).is_some() || confirmed.chunk(*k).is_some();
         if !keep {
             commands.entity(*e).try_despawn();
         }
         keep
     });
-    if fire.seen == Some(dirty.0) {
+    let held = confirmed.chunk_count();
+    let arrived = *style == FireStyle::Volume && fire.chunk_count != held;
+    if fire.seen == Some(dirty.0) && !arrived {
         return;
     }
+    fire.chunk_count = held;
     let mats = PartMaterials::of(&blocks);
     let mut live = HashSet::new();
     let mut rebuilt = 0;
+    // fire blocks placed in the world, by chunk: with the volume they are drawn here, with the
+    // burning cells (the mesher leaves their quads out), so the two merge into one fire
+    let mut block_cells: HashMap<ChunkKey, Vec<Cell>> = HashMap::new();
+    if *style == FireStyle::Volume {
+        for k in confirmed.chunk_keys() {
+            let Some(chunk) = confirmed.chunk(k) else { continue };
+            if !chunk.palette().any(|id| pal.def(id).is_some_and(|d| d.flame)) {
+                continue;
+            }
+            let o = k.origin();
+            let n = vox_core::CHUNK;
+            let mut found = Vec::new();
+            for y in 0..n {
+                for z in 0..n {
+                    for x in 0..n {
+                        if pal.def(chunk.get([x, y, z])).is_some_and(|d| d.flame) {
+                            found.push([o[0] + x, o[1] + y, o[2] + z]);
+                        }
+                    }
+                }
+            }
+            if !found.is_empty() {
+                block_cells.insert(k, found);
+            }
+        }
+    }
+    let block_at = |c: Cell| block_cells.get(&ChunkKey([c[0].div_euclid(vox_core::CHUNK), c[1].div_euclid(vox_core::CHUNK), c[2].div_euclid(vox_core::CHUNK)])).is_some_and(|v| v.contains(&c));
+    let mut keys: Vec<ChunkKey> = confirmed.state_chunks();
+    for k in block_cells.keys() {
+        if !keys.contains(k) {
+            keys.push(*k);
+        }
+    }
     // a chunk left for the next frame (the budget was spent) keeps the scan due
     let mut deferred = false;
-    for k in confirmed.state_chunks() {
+    for k in keys {
         let burning = confirmed.states(k).map(|s| burning_cells(k, s)).unwrap_or_default();
         // the flames are compared, not the burning cells, so a block set above a flame (which
         // hides it) rebuilds the mesh too; a chunk whose flames are all covered has none
-        let cells = flame_cells(&burning, |c| confirmed.solid(c));
+        let mut cells = flame_cells(&burning, |c| confirmed.solid(c));
+        if let Some(b) = block_cells.get(&k) {
+            cells.extend(b.iter().copied());
+        }
         if cells.is_empty() {
             continue;
         }
         live.insert(k);
-        if fire.chunks.get(&k).is_some_and(|(_, shown)| *shown == cells) {
+        // a cell's flame follows the fire round it, across chunk edges too: a flame cell is the cell
+        // above a burning one, with no block in it
+        let has = |c: Cell| (confirmed.state([c[0], c[1] - 1, c[2]], Kind::Burning) > 0 && !confirmed.solid(c)) || block_at(c);
+        let reach = flame_reach(&cells, has);
+        let shown_now: Vec<(Cell, u8)> = cells.iter().copied().zip(reach.iter().copied()).collect();
+        if fire.chunks.get(&k).is_some_and(|(_, shown)| *shown == shown_now) {
             continue;
         }
         if rebuilt == REBUILDS_PER_FRAME {
@@ -131,11 +217,29 @@ pub fn draw_fire(
             continue;
         }
         rebuilt += 1;
-        let mesh = flame_mesh(&cells, pal.size);
-        let mut e = commands.spawn(Name::new(format!("fire {:?}", k.0)));
-        insert_part(&mut e, &mats, &mut meshes, MeshPart::Flame, mesh);
-        let e = e.id();
-        if let Some((old, _)) = fire.chunks.insert(k, (e, cells)) {
+        let e = if *style == FireStyle::Volume {
+            let Some(field) = build_field(&cells, &has) else { continue };
+            let cube = fire.cube.get_or_insert_with(|| meshes.add(Cuboid::new(1.0, 1.0, 1.0))).clone();
+            let (lo, hi) = volume_box(&field);
+            let material = volumes.add(FireVolumeMaterial::new(&field, images.add(field_image(&field)), k.origin(), pal.size, true));
+            commands
+                .spawn((
+                    Name::new(format!("fire volume {:?}", k.0)),
+                    Mesh3d(cube),
+                    MeshMaterial3d(material),
+                    Transform::from_translation((lo + hi) * 0.5 * pal.size).with_scale((hi - lo) * pal.size),
+                    NotShadowCaster,
+                    NotShadowReceiver,
+                    crate::NoBevel,
+                ))
+                .id()
+        } else {
+            let mesh = flame_mesh(&cells, &reach, pal.size);
+            let mut e = commands.spawn(Name::new(format!("fire {:?}", k.0)));
+            insert_part(&mut e, &mats, &mut meshes, MeshPart::Flame, mesh);
+            e.id()
+        };
+        if let Some((old, _)) = fire.chunks.insert(k, (e, shown_now)) {
             commands.entity(old).try_despawn();
         }
     }
@@ -327,6 +431,9 @@ pub struct FirePlugin;
 
 impl Plugin for FirePlugin {
     fn build(&self, app: &mut App) {
+        app.add_plugins(MaterialPlugin::<FireVolumeMaterial>::default()).init_resource::<FireStyle>();
+        let volume = *app.world().resource::<FireStyle>() == FireStyle::Volume;
+        crate::blocks::FIRE_BLOCKS_AS_VOLUME.store(volume, std::sync::atomic::Ordering::Relaxed);
         app.init_resource::<FireDraw>().init_resource::<FireDirty>().init_resource::<Steam>().add_systems(Update, (draw_fire, draw_steam));
     }
 }
@@ -358,9 +465,63 @@ mod tests {
 
     #[test]
     fn each_burning_cell_is_four_flame_quads() {
-        let m = flame_mesh(&[[0, 0, 0], [3, 1, 2]], 0.25);
+        let m = mesh_of(&[[0, 0, 0], [3, 1, 2]], 0.25);
         assert_eq!(m.faces(), 8);
         assert!(m.pos.iter().all(|p| p.iter().all(|v| v.is_finite())));
+    }
+
+    /// The flame mesh of some flame cells, each one's reach read from the same cells.
+    fn mesh_of(cells: &[Cell], size: f32) -> MeshData {
+        let reach = flame_reach(cells, |c| cells.contains(&c));
+        flame_mesh(cells, &reach, size)
+    }
+
+    fn top_of(m: &MeshData) -> f32 {
+        m.pos.iter().map(|p| p[1]).fold(f32::MIN, f32::max)
+    }
+
+    #[test]
+    fn a_lone_flame_is_the_crossed_pair_and_a_flame_with_fire_beside_it_reaches_out() {
+        let one = mesh_of(&[[0, 0, 0]], 1.0);
+        assert_eq!(one.faces(), 4);
+        assert!((top_of(&one) - 1.45).abs() < 1e-5);
+        let (lo, hi) = (one.pos.iter().map(|p| p[0]).fold(f32::MAX, f32::min), one.pos.iter().map(|p| p[0]).fold(f32::MIN, f32::max));
+        assert!((lo - 0.1).abs() < 1e-5 && (hi - 0.9).abs() < 1e-5);
+        // with fire beside it, the quads run out past the cell's own edge, into the next one's
+        let row = mesh_of(&[[0, 0, 0], [1, 0, 0], [2, 0, 0]], 1.0);
+        assert!(row.pos.iter().any(|p| p[0] < 0.0) && row.pos.iter().any(|p| p[0] > 3.0));
+        // cells that only touch at a corner count as beside; cells on another level do not
+        assert!(top_of(&mesh_of(&[[0, 0, 0], [1, 0, 1]], 1.0)) > 1.45);
+        assert!((top_of(&mesh_of(&[[0, 0, 0], [0, 1, 0]], 1.0)) - 2.45).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_patch_is_highest_in_the_middle_and_hides_the_cost_of_its_inside() {
+        let cells: Vec<Cell> = (0..7).flat_map(|x| (0..7).map(move |z| [x, 0, z])).collect();
+        let reach = flame_reach(&cells, |c| cells.contains(&c));
+        let height = |c: Cell| {
+            let i = cells.iter().position(|d| *d == c).unwrap();
+            top_of(&flame_mesh(&cells[i..=i], &reach[i..=i], 1.0))
+        };
+        // corner < edge < middle
+        assert!(height([0, 0, 0]) < height([3, 0, 0]) && height([3, 0, 0]) < height([3, 0, 3]));
+        // a cell with fire all round draws half the quads (one pair), so a patch of 49 costs well
+        // under 49 lone fires' 196 quads
+        let m = flame_mesh(&cells, &reach, 1.0);
+        assert!(m.faces() < 49 * 4 - 25 * 2 + 1);
+    }
+
+    #[test]
+    fn the_flame_does_not_depend_on_where_chunks_are_cut() {
+        // the same fire seen from two chunks: each cell's reach is read from the world, so the
+        // cells on either side of the line agree with a mesh made in one piece
+        let cells: Vec<Cell> = (30..35).map(|x| [x, 4, 0]).collect();
+        let reach = flame_reach(&cells, |c| cells.contains(&c));
+        let whole = flame_mesh(&cells, &reach, 1.0);
+        let left = flame_mesh(&cells[..2], &reach[..2], 1.0);
+        let right = flame_mesh(&cells[2..], &reach[2..], 1.0);
+        assert_eq!(whole.pos.len(), left.pos.len() + right.pos.len());
+        assert_eq!(reach, vec![1, 2, 2, 2, 1]);
     }
 
     #[test]
@@ -369,7 +530,7 @@ mod tests {
         let cells = flame_cells(&[[4, 9, 4], [5, 9, 4]], |c| c == [5, 10, 4]);
         assert_eq!(cells, vec![[4, 10, 4]]);
         // the flame's quads start at the top of the block (its cell's top, y + 1)
-        let m = flame_mesh(&cells, 0.25);
+        let m = mesh_of(&cells, 0.25);
         let lowest = m.pos.iter().map(|p| p[1]).fold(f32::INFINITY, f32::min);
         assert_eq!(lowest, 10.0 * 0.25);
     }
