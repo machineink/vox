@@ -228,6 +228,9 @@ impl WorldState {
                         h.heal(vox_core::health::MAX_HP);
                     }
                     self.correct(conn, self.spawn);
+                    // and a token that names the spawn: the one before names the fight they left, and a
+                    // dropped link would take this full health back to it
+                    self.issue_resume(conn);
                 }
             }
             // where they are and how far they see: what comes into view is queued, nearest first;

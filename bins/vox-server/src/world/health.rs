@@ -136,6 +136,12 @@ impl WorldState {
     /// A player at 0 half-hearts goes the way a fall out of the world goes: to Limbo where this
     /// world has one (health.md d.2), or back to the spawn where it has none, at full health (d.3).
     pub(super) fn health_died(&mut self, conn: u64) {
+        // a resume token from before the death would put them back where they died, at full health and
+        // without the trip: it is no longer the newest. First of all, since the flush below drops a
+        // player whose link is gone
+        if let Some(account) = self.players.get(&conn).and_then(|p| p.account) {
+            self.resumes.revoke(account);
+        }
         // the 0 goes out first, so the client shows it before the trip or the respawn (d.1)
         self.health_flush();
         if self.cfg.limbo.is_some() {
@@ -159,6 +165,8 @@ impl WorldState {
         self.correct(conn, spawn);
         // back at full health: sent now, not at the next tick
         self.health_flush();
+        // and a token that names the spawn, for a link that drops now
+        self.issue_resume(conn);
     }
 
     /// Gives `n` half-hearts back to a player, up to full. Nothing when damage is off here or they

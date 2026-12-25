@@ -51,7 +51,8 @@ A join by the same account in that time, a promoted watcher's too, gets it back 
   is not told of that one.
 
 Later, a join is full as before. The dead keep nothing: they come back the way a death sends
-them. Guests (no account) and witnesses (no damage) are as before. It is in memory
+them, and a death makes their older resume tokens stale, so a dropped link is no way back to the
+place they died. Guests (no account) and witnesses (no damage) are as before. It is in memory
 only (at most 4,096 accounts), so a world that restarts has forgotten. A fall in progress is not
 kept.
 

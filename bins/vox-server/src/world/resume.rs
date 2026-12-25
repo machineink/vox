@@ -47,6 +47,12 @@ impl ResumeBook {
         self.newest.get(&account).is_none_or(|(newest, _)| *newest == nonce)
     }
 
+    /// Makes every token `account` holds stale, until it is given a new one. (Forgetting the nonce
+    /// would admit any of them.) A token's nonce is random, so 0 is in effect no token's.
+    pub(crate) fn revoke(&mut self, account: u64) {
+        self.issue(account, 0);
+    }
+
     /// Forget `account`'s newest nonce: its token was used.
     pub(crate) fn take(&mut self, account: u64) {
         if let Some((_, was)) = self.newest.remove(&account) {
@@ -74,8 +80,8 @@ impl WorldState {
 
     /// Send the player on `conn` a fresh resume token, and remember its nonce as the account's
     /// newest. Nothing for a witness, a guest, a player not yet placed, a dead player (the
-    /// account's newest nonce stays as it was), a world with no secret, a Limbo, or a world joined
-    /// only by ticket.
+    /// account's newest nonce stays as it was; the death itself made its tokens stale,
+    /// `health_died`), a world with no secret, a Limbo, or a world joined only by ticket.
     pub(super) fn issue_resume(&mut self, conn: u64) {
         let Some(secret) = self.cfg.world_secret.as_deref() else { return };
         if self.cfg.tickets_only || is_limbo(&self.applied) {
