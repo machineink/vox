@@ -109,7 +109,8 @@
 //!   from the new place, about a round trip's worth of walking.
 //! - The other bodies are where the client is taken to have seen them: the players
 //!   [`PLAYER_LAG_S`] ago and the agents [`AGENT_LAG_S`] ago, from the position history. The lags
-//!   are fixed, so on a slow link the push can differ a little.
+//!   are fixed, so on a slow link the push can differ a little. A still player who has sent no pose
+//!   for 2 s still pushes here and no longer does on the client.
 //!
 //! A block's boxes are the client's (`vox_core::walk_shape`): its shape from the palette's table
 //! (`walk_blocks`), a fence, wall, pane, wire or stair also reading its four neighbours.
@@ -120,7 +121,7 @@
 //! allocated; the colliding props near the body are read once (from the props' columns, not cell
 //! by cell) and so are the plants whose boxes the body's reach touches (their trunk cells, and a
 //! note of each for its crown and cover); a step then probes two small sets, and the cells the body
-//! overlaps in each plant whose box holds them. The biome's rules are looked up once: on a planet
+//! overlaps in each plant whose box holds them. The biome's rules are looked up again each time the body enters a new cell (once a step at most): on a planet
 //! tile that works out the ground column twice (its height, then its biome). A plant's cells are
 //! grown once for its species, variant and turn and kept for the thread (about 2,000 cells each to
 //! work out). No measurement under load yet;
@@ -724,10 +725,9 @@ impl WorldState {
         // where the client that sends these commands saw them, not where they are now: a player's
         // newest pose is a flush and the wire old, and an agent is drawn behind that again
         // (vox-1eg.18)
-        let mut bodies: Vec<(u32, [f32; 3])> = self.rewound(clock - PLAYER_LAG_S).into_iter().filter_map(|(who, at)| match who {
-            Who::Player(id) => Some((id, at)),
-            Who::Agent(_) => None,
-        }).collect();
+        let seen = clock - PLAYER_LAG_S;
+        let mut bodies: Vec<(u32, [f32; 3])> =
+            self.players.values().filter(|o| !o.witness && !o.dead).filter_map(|o| Some((o.id, o.history.at(seen).or(o.at)?))).collect();
         bodies.extend(self.agents.agents.views().map(|a| {
             let seen = self.agent_history.get(&a.id.0).and_then(|r| r.at(clock - AGENT_LAG_S));
             (push_id(a.id.0), seen.unwrap_or(a.at))
