@@ -148,16 +148,16 @@ pub fn wind_system(
     last.1 = u;
     // `get` first: asking for the mutable asset marks it changed, and the material is rebuilt
     for h in [&mats.solid, &mats.glow] {
-        if solid.get(h).is_some_and(|m| m.extension.wind != u) {
-            if let Some(mut m) = solid.get_mut(h) {
-                m.extension.wind = u;
-            }
-        }
-    }
-    if cards.get(&mats.card).is_some_and(|m| m.extension.wind != u) {
-        if let Some(mut m) = cards.get_mut(&mats.card) {
+        if solid.get(h).is_some_and(|m| m.extension.wind != u)
+            && let Some(mut m) = solid.get_mut(h)
+        {
             m.extension.wind = u;
         }
+    }
+    if cards.get(&mats.card).is_some_and(|m| m.extension.wind != u)
+        && let Some(mut m) = cards.get_mut(&mats.card)
+    {
+        m.extension.wind = u;
     }
 }
 
