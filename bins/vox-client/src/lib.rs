@@ -768,6 +768,9 @@ fn setup(
         // intro's, which draws over the world while the game starts)
         bevy::ui::IsDefaultUiCamera,
         Tonemapping::TonyMcMapface,
+        // the frame the fire volumes bend (heat haze) is read from a copy of the picture made before
+        // they are drawn, and only when one is on screen (`fire_volume.rs`)
+        bevy::pbr::ScreenSpaceTransmission { steps: 1, ..default() },
         // the exposure and the grade follow the sky (`outdoors::update`); the exposure is a number
         // on the camera, so every level has it
         Exposure::default(),

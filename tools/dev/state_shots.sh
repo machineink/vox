@@ -216,6 +216,13 @@ if scene == "burning":
     top.sort(key=lambda c: (d2(c, (20.5, 18, -17.5)), c))
     for c in top[:40]:
         put(c, BURNING, end, ["leaves"])
+elif scene == "burnfields":
+    # burning leaves laid on the grass by level_copy, for the fire pictures: one cell, a row of four, a 10 by 6 patch and a 7 by 4 patch
+    # over the chunk edge at x 32. Each burning cell's flame stands on the air above it (fire_draw.rs)
+    end = (sim_tick + 3000) % 65536 or 1
+    spots = [(3, 2)] + [(x, 2) for x in range(11, 15)] + [(x, z) for x in range(18, 28) for z in range(-9, -3)] + [(x, z) for x in range(29, 36) for z in range(-9, -5)]
+    for x, z in spots:
+        put((x, 0, z), BURNING, end, ["leaves"])
 elif scene == "burnt":
     # a 5 by 5 patch of the grass top (the grass is at y -2 and -1; the sand pit is near the
     # origin, so the patch is at x 6 to 10, z -5 to -1), charred to 200
@@ -302,6 +309,10 @@ if scene == "shapes":
     cells.append([26, 0, -4, "planks_gate_n_shut"])
     cells += [[x, 0, -1, "dirt_path"] for x in range(27, 30)]
     d.setdefault("blocks", []).extend(cells)
+if scene.startswith("vfire"):
+    # the leaves the fire pictures' fires burn on (see seed_states), on the grass (its top is y -1)
+    spots = [(3, 2)] + [(x, 2) for x in range(11, 15)] + [(x, z) for x in range(18, 28) for z in range(-9, -3)] + [(x, z) for x in range(29, 36) for z in range(-9, -5)]
+    d.setdefault("blocks", []).extend([x, 0, z, "leaves"] for x, z in spots)
 if scene.startswith("fires"):
     # fire blocks on the grass (its top is y -1), at y 0: one alone, a row of four, a 10 by 6 patch
     # (bigger than the 8 a flame merges to), and a 7 by 4 patch over the chunk edge at x 32
@@ -361,7 +372,11 @@ run_scene() {
   # far_burnt: the full-detail radius must be 16 m, so the patch's chunks are outside it and drawn by the rings
   local view_env=()
   if [[ "$name" == far_burnt ]]; then view_env=(VOX_FAR_VIEW_M=16); fi
-  if ! env "${view_env[@]}" VOX_SCREENSHOT="$out/state_$name.png" VOX_SCREENSHOT_AFTER="$after" VOX_SCREENSHOT_DO="$cmds" \
+  # FIRE_MEASURE=<label>: time the frames at the scene's camera instead of taking the picture
+  if [[ -n "${FIRE_MEASURE:-}" ]]; then
+    view_env+=(VOX_FRAME_LOG="$out/frames_${name}_$FIRE_MEASURE.csv" VOX_FRAME_LABEL="${name}_$FIRE_MEASURE" VOX_MEASURE_DO="$cmds" VOX_FRAME_FRAMES=400)
+    env "${view_env[@]}" timeout 900 ./target/release/vox-client --world "ws://127.0.0.1:$port/ws" --name Visitor >"$scratch/$name.client.log" 2>&1 || true
+  elif ! env "${view_env[@]}" VOX_SCREENSHOT="$out/state_$name.png" VOX_SCREENSHOT_AFTER="$after" VOX_SCREENSHOT_DO="$cmds" \
     VOX_SCREENSHOT_CLEAN=1 VOX_SCREENSHOT_SIZE=960x540 \
     timeout 900 ./target/release/vox-client --world "ws://127.0.0.1:$port/ws" --name Visitor >"$scratch/$name.client.log" 2>&1; then
     echo "  the client failed; its last lines:" >&2

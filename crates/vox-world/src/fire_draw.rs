@@ -16,6 +16,8 @@ use vox_core::world::{Cell, ChunkKey};
 
 use crate::blocks::{Blocks, MeshData, MeshPart, PartMaterials, Palette, flame_cell, flame_neighbours, insert_part};
 use crate::client::WorldClient;
+use crate::fire_volume::{FireVolumeMaterial, build_field, field_image, volume_box};
+use bevy::light::{NotShadowCaster, NotShadowReceiver};
 
 /// Most chunks' flame meshes rebuilt in a frame; the rest wait for the next.
 const REBUILDS_PER_FRAME: usize = 4;
@@ -72,6 +74,27 @@ impl FireDirty {
     }
 }
 
+/// How fire is drawn: as a volume a ray is marched through (`fire_volume`), or as the crossed quads
+/// of `blocks::flame_cell`, which cost a few quads a block and no marching. The handhelds and the
+/// low preset take the quads; `VOX_FIRE=quads` or `VOX_FIRE=volume` chooses.
+#[derive(Resource, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FireStyle {
+    Volume,
+    Quads,
+}
+
+impl Default for FireStyle {
+    fn default() -> Self {
+        match std::env::var("VOX_FIRE").as_deref() {
+            Ok("quads") => Self::Quads,
+            Ok("volume") => Self::Volume,
+            // the ray march is GPU-bound: the Deck and the browser keep the crossed quads
+            _ if cfg!(target_arch = "wasm32") || crate::detail::is_steam_deck(std::env::var("SteamDeck").ok().as_deref()) => Self::Quads,
+            _ => Self::Volume,
+        }
+    }
+}
+
 /// The flame meshes on screen, by chunk: each one's entity and the flame cells it shows.
 #[derive(Resource, Default)]
 pub struct FireDraw {
@@ -80,6 +103,10 @@ pub struct FireDraw {
     chunks: HashMap<ChunkKey, (Entity, Vec<(Cell, u8)>)>,
     /// the [`FireDirty`] count the last full scan saw (none: scan)
     seen: Option<u64>,
+    /// the box every volume is a scaled copy of
+    cube: Option<Handle<Mesh>>,
+    /// the style the entities on screen were made in: a change drops them all
+    style: Option<FireStyle>,
 }
 
 /// Every frame: a flame mesh for each chunk whose burning cells changed, a few a frame, and none
@@ -90,10 +117,14 @@ pub fn draw_fire(
     w: Res<WorldClient>,
     blocks: Option<Res<Blocks>>,
     mut meshes: ResMut<Assets<Mesh>>,
+    style: Res<FireStyle>,
+    mut images: ResMut<Assets<Image>>,
+    mut volumes: ResMut<Assets<FireVolumeMaterial>>,
     mut commands: Commands,
 ) {
     let here = (w.active() && w.ready).then(|| w.world.clone());
-    if fire.world != here {
+    if fire.world != here || fire.style != Some(*style) {
+        fire.style = Some(*style);
         for (_, (e, _)) in fire.chunks.drain() {
             commands.entity(e).try_despawn();
         }
@@ -144,10 +175,28 @@ pub fn draw_fire(
             continue;
         }
         rebuilt += 1;
-        let mesh = flame_mesh(&cells, &reach, pal.size);
-        let mut e = commands.spawn(Name::new(format!("fire {:?}", k.0)));
-        insert_part(&mut e, &mats, &mut meshes, MeshPart::Flame, mesh);
-        let e = e.id();
+        let e = if *style == FireStyle::Volume {
+            let Some(field) = build_field(&cells, &has) else { continue };
+            let cube = fire.cube.get_or_insert_with(|| meshes.add(Cuboid::new(1.0, 1.0, 1.0))).clone();
+            let (lo, hi) = volume_box(&field);
+            let material = volumes.add(FireVolumeMaterial::new(&field, images.add(field_image(&field)), k.origin(), pal.size, true));
+            commands
+                .spawn((
+                    Name::new(format!("fire volume {:?}", k.0)),
+                    Mesh3d(cube),
+                    MeshMaterial3d(material),
+                    Transform::from_translation((lo + hi) * 0.5 * pal.size).with_scale((hi - lo) * pal.size),
+                    NotShadowCaster,
+                    NotShadowReceiver,
+                    crate::NoBevel,
+                ))
+                .id()
+        } else {
+            let mesh = flame_mesh(&cells, &reach, pal.size);
+            let mut e = commands.spawn(Name::new(format!("fire {:?}", k.0)));
+            insert_part(&mut e, &mats, &mut meshes, MeshPart::Flame, mesh);
+            e.id()
+        };
         if let Some((old, _)) = fire.chunks.insert(k, (e, shown_now)) {
             commands.entity(old).try_despawn();
         }
@@ -340,7 +389,7 @@ pub struct FirePlugin;
 
 impl Plugin for FirePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<FireDraw>().init_resource::<FireDirty>().init_resource::<Steam>().add_systems(Update, (draw_fire, draw_steam));
+        app.add_plugins(MaterialPlugin::<FireVolumeMaterial>::default()).init_resource::<FireStyle>().init_resource::<FireDraw>().init_resource::<FireDirty>().init_resource::<Steam>().add_systems(Update, (draw_fire, draw_steam));
     }
 }
 
