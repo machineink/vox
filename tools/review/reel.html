@@ -1,0 +1,48 @@
+<!doctype html>
+<!-- One avatar frame by frame, for the review reel (render_reel.mjs): ?model=<url>. The page offers
+     window.frame({clip, t, yaw, dist, look, h, title, sub}) and sets the title to "ready". -->
+<html><head><meta charset="utf-8"><style>
+body{margin:0;background:#20242c;overflow:hidden}
+#stage{position:relative;width:1280px;height:720px}
+#cap{position:absolute;left:0;right:0;bottom:0;padding:18px 28px;background:linear-gradient(transparent,#0009);font:600 34px sans-serif;color:#f2f4f8;text-shadow:0 2px 4px #000a}
+#cap small{display:block;font:500 20px sans-serif;color:#c3cad6;margin-top:4px}
+#top{position:absolute;left:28px;top:18px;font:600 22px sans-serif;color:#e8ecf2;text-shadow:0 2px 4px #000a}
+</style>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script></head>
+<body><div id="stage"><div id="top"></div><div id="cap"></div></div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const P = new URLSearchParams(location.search);
+const W = 1280, H = 720;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H); renderer.setClearColor(0x2c3342);
+document.getElementById('stage').prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x2c3342, 7, 16);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.8); sun.position.set(2, 4, 3); scene.add(sun);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(2.2, 64), new THREE.MeshStandardMaterial({ color: 0x566075 }));
+ground.rotation.x = -Math.PI / 2; scene.add(ground);
+const gltf = await new GLTFLoader().loadAsync(P.get('model'));
+scene.add(gltf.scene);
+gltf.scene.traverse(o => { if (o.isMesh) { o.material.metalness = 0; o.material.roughness = 1; } });
+const mixer = new THREE.AnimationMixer(gltf.scene);
+const cam = new THREE.PerspectiveCamera(30, W / H, 0.05, 50);
+let lastClip = null, act = null;
+window.frame = s => {
+  if (s.clip !== lastClip) {
+    mixer.stopAllAction();
+    const clip = gltf.animations.find(a => a.name === s.clip);
+    if (!clip) throw new Error('no clip ' + s.clip);
+    act = mixer.clipAction(clip); act.reset(); act.play(); lastClip = s.clip;
+  }
+  mixer.setTime(s.t);
+  const yaw = (s.yaw ?? 25) * Math.PI / 180, d = s.dist ?? 5, h = s.h ?? 1.0;
+  cam.position.set(Math.sin(yaw) * d, h + 0.3, Math.cos(yaw) * d); cam.lookAt(0, s.look ?? 0.95, 0);
+  renderer.render(scene, cam);
+  document.getElementById('top').textContent = s.top ?? '';
+  document.getElementById('cap').innerHTML = `${s.title ?? ''}<small>${s.sub ?? ''}</small>`;
+};
+document.title = 'ready';
+</script></body></html>

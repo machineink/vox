@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const P = new URLSearchParams(location.search);
 const shots = JSON.parse(P.get('shots'));
-const cell = 360, cols = +P.get('cols') || 4, rows = Math.ceil(shots.length / cols);
+const cell = +P.get('cell') || 360, cols = +P.get('cols') || 4, rows = Math.ceil(shots.length / cols);
 const sheet = document.getElementById('sheet'); sheet.width = cols * cell; sheet.height = rows * (cell + 34);
 const g = sheet.getContext('2d'); g.fillStyle = '#20242c'; g.fillRect(0, 0, sheet.width, sheet.height);
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
