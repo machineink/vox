@@ -2043,7 +2043,7 @@ fn draw_with(
         extension: WaterExt {
             waves: Vec4::new(1.0, 1.0, 0.0, 0.0),
             swell: Vec4::new(0.0, 1.0, 0.0, pal.size),
-            swell_fade: Vec2::ZERO,
+            swell_fade: Vec4::ZERO,
             shallow,
             deep,
             // `outdoors::update` sets the app's own level each frame; this is the default's
@@ -2289,9 +2289,10 @@ pub struct WaterExt {
     #[uniform(101)]
     pub swell: Vec4,
     /// where the swell fades out, as metres from the camera: x starts, y is gone (`outdoors`,
-    /// `swell_fade_for`); y <= x: no fade
+    /// `swell_fade_for`); y <= x: no fade. z: the world's own swell height (m), which sets the
+    /// waves' lengths: they stay put as the wind raises and lowers the height (x of `swell`)
     #[uniform(102)]
-    pub swell_fade: Vec2,
+    pub swell_fade: Vec4,
     /// the colour water is at no depth (the world's tint), and the colour it turns to deep down
     /// (`water_colours`)
     #[uniform(103)]

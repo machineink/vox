@@ -750,3 +750,15 @@ fn the_water_shader_knows_where_the_sea_is() {
     let v: f32 = line.trim_start_matches("const SEA_SURFACE: f32 = ").trim_end_matches(';').parse().unwrap();
     assert_eq!(v, SEA as f32 + 0.88);
 }
+
+#[test]
+fn the_swell_follows_the_wind_and_eases_in() {
+    assert_eq!(swell_for_wind(1.5, 0.0), 0.375);
+    assert_eq!(swell_for_wind(1.5, 12.0), 1.5);
+    assert_eq!(swell_for_wind(1.5, 30.0), 1.5);
+    assert!(swell_for_wind(1.5, 8.0) > swell_for_wind(1.5, 6.0));
+    assert_eq!(ease_swell(-1.0, 1.0, 0.25), 1.0);
+    let step = ease_swell(0.4, 1.4, 0.25);
+    assert!(step > 0.4 && step < 0.42, "{step}");
+    assert!((ease_swell(0.4, 1.4, 200.0) - 1.4).abs() < 1e-3);
+}

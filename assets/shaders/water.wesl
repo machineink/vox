@@ -34,8 +34,9 @@ import bevy_pbr::render::{
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var<uniform> swell: vec4<f32>;
 // x, y: where the swell starts to fade and where it is gone, as horizontal distance (m) from the
 // camera. Flat ring water (the far field) starts where full-detail water ends, so the swell must
-// be gone there or the surface steps. y <= x: no fade.
-@group(constants::MATERIAL_BIND_GROUP) @binding(102) var<uniform> swell_fade: vec2<f32>;
+// be gone there or the surface steps. y <= x: no fade. z: the world's own swell height (m): the
+// waves' lengths come from it, not from the wind's height, so they hold still as the wind changes.
+@group(constants::MATERIAL_BIND_GROUP) @binding(102) var<uniform> swell_fade: vec4<f32>;
 // The colour at no depth (the world's tint) and at depth (a deeper blue), as rgb.
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var<uniform> shallow_tint: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var<uniform> deep_tint: vec4<f32>;
@@ -96,8 +97,9 @@ fn swell_at(p: vec2<f32>, t: f32) -> vec3<f32> {
         return vec3(0.0);
     }
     // direction, wavelength (m), share of the height: long and slow, all roughly downwind.
-    // Bigger seas are longer seas too: a 1.5 m swell rolls in waves half again as long.
-    let long = 1.0 + 0.33 * swell.x;
+    // Bigger seas are longer seas too: a 1.5 m swell rolls in waves half again as long. The size
+    // is the world's own, so the wind changes the height and not where the crests are.
+    let long = 1.0 + 0.33 * swell_fade.z;
     let w = array<vec4<f32>, 4>(
         vec4(0.8, 0.6, 31.0, 0.38),
         vec4(0.97, 0.24, 19.0, 0.28),
@@ -354,7 +356,10 @@ fn fragment(vertex_output: VertexOutput, @builtin(front_facing) is_front: bool) 
             let stripe = select(1.0, 0.5 + 0.5 * sin(across * 4.1 + 1.7 * sin(along * 0.35) + sin(across * 1.3)), streaks);
             // whitecaps on the crests; in a gale (wave height over 2) thin streaks everywhere
             let lanes = select(0.0, gale * 0.3 * smoothstep(0.75, 0.98, stripe) * (0.5 + 0.5 * sin(along * 0.11 + across * 0.07)), streaks);
-            crest = clamp(high * (0.5 + 0.5 * steep) * (0.55 + 0.45 * stripe) + lanes, 0.0, 1.0) * swell.y;
+            // whitecaps come with the wind: a quarter on a calm day, all of them from a fresh
+            // breeze (wave height 1.7, about 6 m/s) up
+            let caps = 0.25 + 0.75 * smoothstep(1.1, 1.7, waves.x);
+            crest = clamp(high * caps * (0.5 + 0.5 * steep) * (0.55 + 0.45 * stripe) + lanes, 0.0, 1.0) * swell.y;
         }
         // shore foam: streaks drifting with the wind where the water is a film (its width is
         // water_numbers.z); flow foam on fast water, and white on a foot (bit 8)
