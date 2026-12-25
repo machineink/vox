@@ -161,15 +161,17 @@ fn nova(q: vec3<f32>, t: f32, seed: f32) -> Sample {
     let wall = band * smoothstep(0.0, 0.04, hgt) * exp(-hgt * (3.5 + 3.0 * phase)) * (0.6 + 0.9 * n) * (1.0 - phase * 0.8);
     // the flash of the cast at the middle, and the ring of runes it leaves, which stay a while
     let flash = exp(-r * 3.5) * exp(-hgt * 9.0) * (1.0 - smoothstep(0.0, 0.5, phase));
-    let rune_r = 0.52;
-    let rune = exp(-pow((r - rune_r) / 0.012, 2.0)) * (0.5 + 0.5 * sin(ang * 14.0 + t * 0.8)) * smoothstep(0.0, 0.02, hgt) * exp(-max(hgt, 0.0) * 60.0) * (1.0 - smoothstep(0.55, 1.0, phase));
-    let rune2 = exp(-pow((r - 0.3) / 0.01, 2.0)) * smoothstep(-0.2, 0.4, sin(ang * 6.0 - t * 0.6)) * smoothstep(0.0, 0.02, hgt) * exp(-max(hgt, 0.0) * 60.0) * (1.0 - smoothstep(0.55, 1.0, phase));
+    let rune_r = 0.62;
+    let rune = exp(-pow((r - rune_r) / 0.02, 2.0)) * (0.5 + 0.5 * sin(ang * 18.0 + t * 0.8)) * smoothstep(0.0, 0.02, hgt) * exp(-max(hgt, 0.0) * 35.0) * (0.75 + 0.25 * sin(t * 3.0));
+    let rune2 = exp(-pow((r - 0.36) / 0.016, 2.0)) * smoothstep(-0.2, 0.4, sin(ang * 6.0 - t * 0.6)) * smoothstep(0.0, 0.02, hgt) * exp(-max(hgt, 0.0) * 35.0) * (0.75 + 0.25 * sin(t * 3.0 + 1.0));
     // motes lifted off the ground behind the ring
     let mp = vec3(q.x * 13.0, q.y * 11.0 - t * 2.0, q.z * 13.0);
     let mote = dots(mp, 0.93, 0.99) * smoothstep(0.0, 0.3, rf - r) * step(0.0, hgt) * exp(-hgt * 1.5);
+    // a pillar of light where it was cast, which is what keeps it readable in daylight
+    let pillar = exp(-pow(r / 0.05, 2.0)) * smoothstep(0.0, 0.04, hgt) * (1.0 - smoothstep(0.3, 1.5, hgt)) * (0.8 + 0.2 * sin(t * 6.0));
     s.sigma = wall * 0.35;
-    s.glow = arcane(clamp(wall * 0.6 + flash * 0.3, 0.0, 1.0)) * (wall * 1.4 + flash * 1.0);
-    s.halo = vec3(1.2, 0.4, 2.0) * (rune * 1.4 + rune2 * 1.0) + vec3(2.0, 1.4, 3.0) * mote * 0.6;
+    s.glow = arcane(clamp(wall * 0.6 + flash * 0.3, 0.0, 1.0)) * (wall * 4.0 + flash * 2.0);
+    s.halo = vec3(1.2, 0.4, 2.0) * (rune * 4.5 + rune2 * 3.4) + vec3(2.0, 1.4, 3.0) * mote * 0.6 + vec3(1.6, 0.8, 2.6) * pillar * 1.6;
     return s;
 }
 
