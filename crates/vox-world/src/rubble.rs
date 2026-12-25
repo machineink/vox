@@ -238,8 +238,7 @@ mod tests {
 
     #[test]
     fn the_queue_is_capped_and_air_throws_nothing() {
-        let mut r = Rubble::default();
-        r.on = true;
+        let mut r = Rubble { on: true, ..Rubble::default() };
         r.note([0; 3], 0);
         assert!(r.queue.is_empty(), "air was not a block");
         for i in 0..QUEUE_MAX + 50 {
