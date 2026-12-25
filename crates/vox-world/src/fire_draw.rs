@@ -107,6 +107,9 @@ pub struct FireDraw {
     cube: Option<Handle<Mesh>>,
     /// the style the entities on screen were made in: a change drops them all
     style: Option<FireStyle>,
+    /// how many chunks the world held at the last scan: with the volume, a chunk that arrives may
+    /// hold fire blocks, which no state message announces
+    chunk_count: usize,
 }
 
 /// Every frame: a flame mesh for each chunk whose burning cells changed, a few a frame, and none
@@ -139,32 +142,71 @@ pub fn draw_fire(
     let confirmed = &w.view.confirmed;
     // a chunk that is no longer held (its states went with it) loses its flames now, every frame
     fire.chunks.retain(|k, (e, _)| {
-        let keep = confirmed.states(*k).is_some();
+        let keep = confirmed.states(*k).is_some() || confirmed.chunk(*k).is_some();
         if !keep {
             commands.entity(*e).try_despawn();
         }
         keep
     });
-    if fire.seen == Some(dirty.0) {
+    let held = confirmed.chunk_count();
+    let arrived = *style == FireStyle::Volume && fire.chunk_count != held;
+    if fire.seen == Some(dirty.0) && !arrived {
         return;
     }
+    fire.chunk_count = held;
     let mats = PartMaterials::of(&blocks);
     let mut live = HashSet::new();
     let mut rebuilt = 0;
+    // fire blocks placed in the world, by chunk: with the volume they are drawn here, with the
+    // burning cells (the mesher leaves their quads out), so the two merge into one fire
+    let mut block_cells: HashMap<ChunkKey, Vec<Cell>> = HashMap::new();
+    if *style == FireStyle::Volume {
+        for k in confirmed.chunk_keys() {
+            let Some(chunk) = confirmed.chunk(k) else { continue };
+            if !chunk.palette().any(|id| pal.def(id).is_some_and(|d| d.flame)) {
+                continue;
+            }
+            let o = k.origin();
+            let n = vox_core::CHUNK;
+            let mut found = Vec::new();
+            for y in 0..n {
+                for z in 0..n {
+                    for x in 0..n {
+                        if pal.def(chunk.get([x, y, z])).is_some_and(|d| d.flame) {
+                            found.push([o[0] + x, o[1] + y, o[2] + z]);
+                        }
+                    }
+                }
+            }
+            if !found.is_empty() {
+                block_cells.insert(k, found);
+            }
+        }
+    }
+    let block_at = |c: Cell| block_cells.get(&ChunkKey([c[0].div_euclid(vox_core::CHUNK), c[1].div_euclid(vox_core::CHUNK), c[2].div_euclid(vox_core::CHUNK)])).is_some_and(|v| v.contains(&c));
+    let mut keys: Vec<ChunkKey> = confirmed.state_chunks();
+    for k in block_cells.keys() {
+        if !keys.contains(k) {
+            keys.push(*k);
+        }
+    }
     // a chunk left for the next frame (the budget was spent) keeps the scan due
     let mut deferred = false;
-    for k in confirmed.state_chunks() {
+    for k in keys {
         let burning = confirmed.states(k).map(|s| burning_cells(k, s)).unwrap_or_default();
         // the flames are compared, not the burning cells, so a block set above a flame (which
         // hides it) rebuilds the mesh too; a chunk whose flames are all covered has none
-        let cells = flame_cells(&burning, |c| confirmed.solid(c));
+        let mut cells = flame_cells(&burning, |c| confirmed.solid(c));
+        if let Some(b) = block_cells.get(&k) {
+            cells.extend(b.iter().copied());
+        }
         if cells.is_empty() {
             continue;
         }
         live.insert(k);
         // a cell's flame follows the fire round it, across chunk edges too: a flame cell is the cell
         // above a burning one, with no block in it
-        let has = |c: Cell| confirmed.state([c[0], c[1] - 1, c[2]], Kind::Burning) > 0 && !confirmed.solid(c);
+        let has = |c: Cell| (confirmed.state([c[0], c[1] - 1, c[2]], Kind::Burning) > 0 && !confirmed.solid(c)) || block_at(c);
         let reach = flame_reach(&cells, has);
         let shown_now: Vec<(Cell, u8)> = cells.iter().copied().zip(reach.iter().copied()).collect();
         if fire.chunks.get(&k).is_some_and(|(_, shown)| *shown == shown_now) {
@@ -389,7 +431,10 @@ pub struct FirePlugin;
 
 impl Plugin for FirePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<FireVolumeMaterial>::default()).init_resource::<FireStyle>().init_resource::<FireDraw>().init_resource::<FireDirty>().init_resource::<Steam>().add_systems(Update, (draw_fire, draw_steam));
+        app.add_plugins(MaterialPlugin::<FireVolumeMaterial>::default()).init_resource::<FireStyle>();
+        let volume = *app.world().resource::<FireStyle>() == FireStyle::Volume;
+        crate::blocks::FIRE_BLOCKS_AS_VOLUME.store(volume, std::sync::atomic::Ordering::Relaxed);
+        app.init_resource::<FireDraw>().init_resource::<FireDirty>().init_resource::<Steam>().add_systems(Update, (draw_fire, draw_steam));
     }
 }
 

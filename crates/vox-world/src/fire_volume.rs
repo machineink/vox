@@ -20,7 +20,7 @@ const PAD: i32 = 2;
 /// How many cells above its top flame cell the box reaches (the flame stands up to 2.5 cells).
 const HEADROOM: f32 = 3.2;
 /// Steps along a ray through the box.
-pub const STEPS: f32 = 26.0;
+pub const STEPS: f32 = 20.0;
 
 /// What one volume is drawn from: the box, and the cell field.
 pub struct Field {
@@ -137,7 +137,7 @@ impl Material for FireVolumeMaterial {
         "shaders/fire_volume.wesl".into()
     }
     fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Opaque
+        AlphaMode::Premultiplied
     }
     // the frame as it stood before the fire is what the haze bends
     fn reads_view_transmission_texture(&self) -> bool {

@@ -989,10 +989,19 @@ pub(crate) fn flame_neighbours(p: IVec3, has: impl Fn(IVec3) -> bool) -> u8 {
 /// `has` says whether a cell holds flame, whatever chunk it is in, so the result does not depend
 /// on where chunks are cut.
 pub(crate) fn flame_patches(out: &mut MeshData, cells: &[IVec3], has: impl Fn(IVec3) -> bool, s: f32) {
+    if FIRE_BLOCKS_AS_VOLUME.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
     for &p in cells {
         flame_cell(out, p, flame_neighbours(p, &has), s);
     }
 }
+
+/// Set by the fire plugin when fire is drawn as a volume (`fire_draw::FireStyle::Volume`): fire
+/// blocks then get their flame from `fire_draw` too (one volume over the burning cells and the
+/// blocks together), so the chunk meshes leave their crossed quads out. Fixed at start-up, before
+/// any chunk is meshed.
+pub static FIRE_BLOCKS_AS_VOLUME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The flame of one cell with `n` of its eight neighbours burning (see [`flame_patches`]).
 pub(crate) fn flame_cell(out: &mut MeshData, p: IVec3, n: u8, s: f32) {

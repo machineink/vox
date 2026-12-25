@@ -129,7 +129,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> @locatio
         discard;
     }
 
-    let steps = i32(fire.look.z);
+    // fewer steps the further away the fire is (it covers fewer pixels and shows less detail), and
+    // never more than about six a cell along the ray
+    let far_m = length(eye - 0.5 * (fire.lo.xyz + fire.hi.xyz)) * s;
+    let want = mix(fire.look.z, 10.0, smoothstep(6.0, 28.0, far_m));
+    let steps = max(4, i32(min(want, (hit.y - hit.x) * 6.0)));
     let dt = (hit.y - hit.x) / f32(steps);
     var t = hit.x + dt * hash31(vec3(in.position.xy, globals.time * 7.0));
     let time = globals.time;
@@ -150,22 +154,33 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> @locatio
         // the flames that stand on this layer and on the one or two below it: each makes its own
         // density, and the thickest wins (no seam where the layers meet)
         // (stretched upwards, so the tongues are tall and thin)
-        let turb = turbulence(vec3(pos.x * 2.6 + seed, pos.y * 0.8, pos.z * 2.6 + seed * 0.7), time * 1.6);
+        let l0 = layer(cell_y, 0.0, pos, fy);
+        let l1 = layer(cell_y, 1.0, pos, fy);
+        let l2 = layer(cell_y, 2.0, pos, fy);
         var density = 0.0;
         var heat = 0.0;
-        var plume = 0.0;
-        for (var k = 0; k < 3; k++) {
-            let l = layer(cell_y, f32(k), pos, fy);
-            plume = max(plume, l.w);
-            if l.x > 0.001 && l.z < 1.0 {
-                // the flame narrows as it rises, and the noise tears it into tongues, more so higher up
-                let up = l.z;
-                let q = l.x * (1.05 - 0.8 * pow(up, 0.9)) + (turb - 0.5) * (0.3 + 0.7 * up);
-                let d = smoothstep(0.3, 0.62, q) * smoothstep(0.0, 0.05, up) * (1.0 - smoothstep(0.78, 1.0, up));
-                if d > density {
-                    density = d;
-                    // the hottest part is the middle low down, cooler to the edges and the tips
-                    heat = clamp((1.0 - up * 1.05) * (0.25 + 0.75 * l.x) * (0.45 + 1.1 * turb) + (turb - 0.5) * 0.5 - up * 0.12, 0.0, 1.0);
+        var plume = max(l0.w, max(l1.w, l2.w));
+        // the noise is the dear part: only where some flame could be (the stretched noise makes the
+        // tongues tall and thin)
+        if max(l0.x, max(l1.x, l2.x)) > 0.001 {
+            let turb = turbulence(vec3(pos.x * 2.6 + seed, pos.y * 0.8, pos.z * 2.6 + seed * 0.7), time * 1.6);
+            for (var k = 0; k < 3; k++) {
+                var l = l0;
+                if k == 1 {
+                    l = l1;
+                } else if k == 2 {
+                    l = l2;
+                }
+                if l.x > 0.001 && l.z < 1.0 {
+                    // the flame narrows as it rises, and the noise tears it into tongues, more so higher up
+                    let up = l.z;
+                    let q = l.x * (1.05 - 0.8 * pow(up, 0.9)) + (turb - 0.5) * (0.3 + 0.7 * up);
+                    let d = smoothstep(0.3, 0.62, q) * smoothstep(0.0, 0.05, up) * (1.0 - smoothstep(0.78, 1.0, up));
+                    if d > density {
+                        density = d;
+                        // the hottest part is the middle low down, cooler to the edges and the tips
+                        heat = clamp((1.0 - up * 0.8) * (0.2 + 0.6 * l.x) * (0.5 + 0.9 * turb) + (turb - 0.5) * 0.4 + 0.18 * smoothstep(0.7, 1.0, d) * l.x - up * 0.12, 0.0, 1.0);
+                    }
                 }
             }
         }
@@ -203,5 +218,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> @locatio
     let uv = clamp(screen_uv + bend, vec2(0.002), vec2(0.998));
     let behind = textureSampleLevel(view_transmission_texture, view_transmission_sampler, uv, 0.0).rgb;
 
-    return vec4(behind * transmittance + glow * fire.dims.w, 1.0);
+    // premultiplied over what is already drawn (the other chunk's volume included), so two volumes
+    // overlapping at a chunk edge add up: the pixel becomes glow + transmittance * (the world, bent)
+    let straight = textureSampleLevel(view_transmission_texture, view_transmission_sampler, clamp(screen_uv, vec2(0.002), vec2(0.998)), 0.0).rgb;
+    return vec4(glow * fire.dims.w + transmittance * (behind - straight), 1.0 - transmittance);
 }
