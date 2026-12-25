@@ -12,7 +12,7 @@ use crate::world::Cell;
 use crate::{CHUNK, in_blocks};
 
 /// Half a chip's width, metres.
-const HALF_M: f32 = 0.07;
+const HALF_M: f32 = 0.055;
 /// Gravity, m/s² (the same as a player's, `moves::GRAVITY`).
 const GRAVITY_M: f32 = 22.0;
 /// The fastest a chip falls, m/s.

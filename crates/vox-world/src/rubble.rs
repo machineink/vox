@@ -17,9 +17,12 @@ use crate::blocks::{Blocks, block_colours_from};
 use crate::client::WorldClient;
 use crate::detail::{Detail, Profile};
 
-/// Bursts started in one frame; the rest of the queue is dropped (a big carve or fill would
-/// otherwise make a storm of chips nobody can tell apart).
+/// Bursts started in one frame; the rest wait for the next frames.
 const BURSTS_PER_FRAME: usize = 12;
+/// The most breaks kept waiting: a bigger queue (a carve or a fill) is thinned to every few-th break,
+/// spread over the whole edit, so it throws chips from all over it and not a storm nobody can tell
+/// apart.
+const WAITING_MAX: usize = BURSTS_PER_FRAME * 4;
 /// The most breaks waiting for a frame; a flood beyond it is dropped.
 const QUEUE_MAX: usize = 256;
 /// A break farther than this from you (metres) throws no chips.
@@ -81,6 +84,20 @@ impl Rubble {
     }
 }
 
+/// Keeps `keep` of the breaks in `queue` at most: every few-th one, so what is left is spread over
+/// the whole list and its order is kept.
+fn thin(queue: &mut Vec<(Cell, u16)>, keep: usize) {
+    if keep == 0 || queue.len() <= keep {
+        return;
+    }
+    let stride = queue.len().div_ceil(keep);
+    let mut i = 0;
+    queue.retain(|_| {
+        i += 1;
+        (i - 1) % stride == 0
+    });
+}
+
 /// Every frame: start the chips of the queued breaks near you, step the chips, and put one cube
 /// where each is.
 #[allow(clippy::too_many_arguments)]
@@ -115,8 +132,10 @@ pub fn draw_rubble(
     let size = pal.size;
     let near = vox_core::in_blocks(NEAR_M);
     let me = w.body.pos;
-    let queued = std::mem::take(&mut r.queue);
-    for (cell, id) in queued.into_iter().take(BURSTS_PER_FRAME) {
+    thin(&mut r.queue, WAITING_MAX);
+    let now = r.queue.len().min(BURSTS_PER_FRAME);
+    let queued: Vec<(Cell, u16)> = r.queue.drain(..now).collect();
+    for (cell, id) in queued {
         let d2: f32 = (0..3).map(|i| (cell[i] as f32 + 0.5 - me[i]).powi(2)).sum();
         let local = w.local_id(id);
         // water and the like throw nothing
@@ -203,6 +222,18 @@ mod tests {
             assert!(budget(p).0 < desktop, "{p:?}");
         }
         assert!(budget(Profile::Mobile).0 < budget(Profile::Deck).0);
+    }
+
+    #[test]
+    fn a_big_queue_is_thinned_evenly_and_a_small_one_is_left() {
+        let mut q: Vec<(Cell, u16)> = (0..300).map(|i| ([i, 0, 0], 1)).collect();
+        thin(&mut q, 48);
+        assert!(q.len() <= 48 && q.len() >= 40, "{}", q.len());
+        assert_eq!(q[0].0[0], 0);
+        assert!(q.last().is_some_and(|c| c.0[0] > 250), "reaches the far end of the edit");
+        let mut small: Vec<(Cell, u16)> = (0..10).map(|i| ([i, 0, 0], 1)).collect();
+        thin(&mut small, 48);
+        assert_eq!(small.len(), 10);
     }
 
     #[test]
