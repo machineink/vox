@@ -357,6 +357,11 @@ comes round with the map, so nothing changes at a tile's edge. The colour is a f
 own. A world's `regions` setting (0 to 1, default 1) says how strong they are. The fields are noise:
 they do not know where the bays or the currents are.
 
+**A planet's water.** A planet's `water` setting (its `world.ron`) reaches the tiles saved before it
+was set or changed, at their next open (`with_planet_water`, `bins/vox-server/src/world/open_helpers.rs`).
+A tile remembers what it last took (`look_water` in its meta) and takes a new one only while its own
+`water` is still that: one its owner set stands. No other setting and no block is touched.
+
 **Edge fade and foam.**
 
 - The shore fades by itself (`a` is 0 at depth 0). Shore foam: `smoothstep(0.5, 0.0, d) * streak(p, t)`, a moving stripe of noise (reuse `vnoise`,

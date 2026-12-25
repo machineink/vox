@@ -448,6 +448,7 @@ impl WorldState {
                 level_hash = Some(hash);
             }
         }
+        let mut look_water: Option<String> = None;
         // a planet's tile puts its `planet` and `atlas` keys into its Settings entity on every open
         // (a stored one may be from an older planet). The change is an edit like any other: it takes
         // the next edit number and is logged, so the next flush writes it.
@@ -460,7 +461,12 @@ impl WorldState {
                 Some((id, json)) => (Some(id), json),
                 None => (None, "{}".to_string()),
             };
-            if let Some(json) = with_tile_keys(&json, t) {
+            // and the planet's water, where the owner has not set their own
+            let took = meta("look_water");
+            let (watered, mark) = t.planet.as_ref().map_or((None, None), |p| with_planet_water(&json, p, took.as_deref()));
+            look_water = mark;
+            let keyed = with_tile_keys(watered.as_deref().unwrap_or(&json), t);
+            if let Some(json) = keyed.or(watered) {
                 let next = seq + 1;
                 if ents.put(next, now, "settings".into(), None, id, Component::Settings(Settings { json })).is_some() {
                     seq = next;
@@ -775,8 +781,8 @@ impl WorldState {
         // the entities are the source of truth: where the stored settings differ from them, the
         // world takes the entities' (a change made while it was closed)
         s.refresh_from_entities();
-        if !place_marks.is_empty() || level_hash.is_some() {
-            s.write_place_marks(&place_marks, level_hash.as_deref())?;
+        if !place_marks.is_empty() || level_hash.is_some() || look_water.is_some() {
+            s.write_place_marks(&place_marks, level_hash.as_deref(), look_water.as_deref())?;
         }
         if fresh || s.settings_unsaved || !s.state_dirty.is_empty() || s.scripts.changed() {
             s.flush()?;
