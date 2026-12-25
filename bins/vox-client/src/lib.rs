@@ -440,6 +440,7 @@ pub fn app(start: Start, assets: String) -> App {
     // the agents the server moves (ai-navigation.md section 6): a call of its own, the tuple above is full
     .add_plugins(vox_world::agents::AgentsPlugin)
     .add_plugins(vox_world::looks::LooksPlugin)
+    .add_plugins(vox_world::spell_fx::SpellFxPlugin)
     .add_plugins(vox_world::talk::TalkPlugin)
     // ground cover from the biome table (docs/design/procgen.md, pgn.19); its own call, the tuple above is at its limit
     .add_plugins(vox_world::cover::CoverPlugin)
