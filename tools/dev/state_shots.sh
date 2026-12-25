@@ -302,6 +302,14 @@ if scene == "shapes":
     cells.append([26, 0, -4, "planks_gate_n_shut"])
     cells += [[x, 0, -1, "dirt_path"] for x in range(27, 30)]
     d.setdefault("blocks", []).extend(cells)
+if scene.startswith("fires"):
+    # fire blocks on the grass (its top is y -1), at y 0: one alone, a row of four, a 10 by 6 patch
+    # (bigger than the 8 a flame merges to), and a 7 by 4 patch over the chunk edge at x 32
+    cells = [[8, 0, -3, "fire"]]
+    cells += [[x, 0, -3, "fire"] for x in range(11, 15)]
+    cells += [[x, 0, z, "fire"] for x in range(18, 28) for z in range(-9, -3)]
+    cells += [[x, 0, z, "fire"] for x in range(29, 36) for z in range(-9, -5)]
+    d.setdefault("blocks", []).extend(cells)
 if scene == "charged":
     # a circuit on the grass (its top is y -1), in the open at x 18 to 23, z -4 to -2. The lever is ON
     # and stands on the stone under it, so its variant is `u` (the top of the block below, shape.rs).

@@ -1000,7 +1000,7 @@ pub(crate) fn flame_quads(out: &mut MeshData, p: IVec3, s: f32) {
 }
 
 /// The most blocks a merged flame spans across (and along): a bigger patch of fire is several.
-const FLAME_MERGE_MAX: i32 = 4;
+const FLAME_MERGE_MAX: i32 = 8;
 
 /// Flames over some fire cells, neighbours merged: a patch of fire cells side by side on one level is
 /// cut into rectangles (at most [`FLAME_MERGE_MAX`] a side), and each rectangle burns as one flame,
@@ -1042,8 +1042,9 @@ pub(crate) fn flame_patches(out: &mut MeshData, cells: &[IVec3], s: f32) {
 
 /// One flame over a `w` x `d` rectangle of cells whose lowest corner cell is `p`: a plane along x
 /// through the middle of each row of cells, and one along z through each column, so the fire stands
-/// over the whole patch. The colour's green is how many blocks a plane spans (`shaders/flame.wesl`
-/// draws a tongue to each block); a bigger patch burns a little higher.
+/// over the whole patch. The colour's green is how many blocks a plane
+/// spans (`shaders/flame.wesl` draws a wall of fire, tongues along its top, for more than one); a
+/// bigger patch burns a little higher.
 fn flame_rect(out: &mut MeshData, p: IVec3, w: i32, d: i32, s: f32) {
     let seed = {
         let h = (p.x as u32).wrapping_mul(73856093) ^ (p.y as u32).wrapping_mul(19349663) ^ (p.z as u32).wrapping_mul(83492791);
@@ -1053,7 +1054,8 @@ fn flame_rect(out: &mut MeshData, p: IVec3, w: i32, d: i32, s: f32) {
     let grow = 1.0 + 0.12 * (((w * d) as f32).sqrt() - 1.0);
     let (y0, y1) = (o.y, o.y + 1.45 * grow * s);
     let inset = 0.1;
-    // (start, end) of each plane, in world units, and the blocks it spans
+    // (start, end) of each plane, in world units, and the blocks it spans: one along x through the
+    // middle of each row of cells, one along z through each column
     let mut planes = Vec::new();
     for k in 0..d {
         let z = o.z + (k as f32 + 0.5) * s;

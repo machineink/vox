@@ -83,7 +83,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // (a plane along x or z, in a merged flame, shows the noise a plane crossing it does not)
     let plane = select(step(0.0, tx * tz), step(abs(tx), abs(tz)), abs(tx * tz) < 0.1) * 13.7;
     // noise streaming upwards, faster near the top
-    let p = vec2(uv.x * 2.6 + seed + plane + tile * 5.7, uv.y * 1.8 - t * rise);
+    // (over several blocks the noise runs on across them, with no seam where one block ends)
+    let across_x = select(uv.x * 2.6, in.uv.x * span * 2.6, span > 1.0);
+    let p = vec2(across_x + seed + plane, uv.y * 1.8 - t * rise);
     let n = fbm(p);
     let n2 = fbm(p * 2.3 + vec2(5.2, 1.3) - vec2(0.0, t * rise * 0.53));
     // the flame leans and licks: its middle wanders with height
@@ -94,8 +96,14 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let lean = clamp(along * 0.09, -0.7, 0.7) * pow(clamp(uv.y, 0.0, 1.0), 1.5);
     let x = (uv.x - 0.5) * 2.0 / wide + (n - 0.5) * 0.9 * uv.y + sin(t * (sway + abs(along) * 0.4) + uv.y * 3.0 + plane) * 0.08 * uv.y - lean * 2.0;
     let width = mix(0.8, 0.04, pow(clamp(uv.y, 0.0, 1.0), 0.75));
-    let body = 1.0 - smoothstep(width * 0.45, width, abs(x));
-    let top = 1.0 - smoothstep(0.35 + 0.45 * n2, 0.98, uv.y);
+    // one block: a tongue. Several: a wall of fire whose top is a ragged line of tongues, high and
+    // low as the noise goes along it, filled in all the way across, fading at its two ends
+    let fade = 0.2 / span;
+    let wall = smoothstep(0.0, fade, in.uv.x) * (1.0 - smoothstep(1.0 - fade, 1.0, in.uv.x));
+    let tongues = 0.65 * noise(vec2(in.uv.x * span * 2.3 + seed + plane, t * 0.9)) + 0.35 * noise(vec2(in.uv.x * span * 5.1 + seed * 2.0 + plane, t * 1.7));
+    let reach = mix(0.5, 1.1, pow(tongues, 1.2));
+    let body = select(1.0 - smoothstep(width * 0.45, width, abs(x)), wall, span > 1.0);
+    let top = select(1.0 - smoothstep(0.35 + 0.45 * n2, 0.98, uv.y), 1.0 - smoothstep(reach * (0.45 + 0.3 * n2), reach, uv.y), span > 1.0);
     let root = smoothstep(0.0, 0.07, uv.y);
     let a = clamp(body * top * root * (0.55 + 0.9 * n), 0.0, 1.0);
     // heat: most in the low middle

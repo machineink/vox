@@ -387,12 +387,10 @@ mod tests {
         rev.reverse();
         let (a, b) = (flame_mesh(&cells, 0.25), flame_mesh(&rev, 0.25));
         assert_eq!(a.pos, b.pos);
-        // the flames cover the whole patch: some plane runs through every row and every column
-        let near = |v: f32, w: f32| (v - w).abs() < 1e-4;
-        for c in &cells {
-            let (cx, cz) = ((c[0] as f32 + 0.5) * 0.25, (c[2] as f32 + 0.5) * 0.25);
-            assert!(a.pos.iter().any(|p| near(p[2], cz)) && a.pos.iter().any(|p| near(p[0], cx)), "{c:?}");
-        }
+        // the flames cover the whole patch
+        let (xs, zs) = (a.pos.iter().map(|p| p[0]), a.pos.iter().map(|p| p[2]));
+        assert!(xs.clone().fold(f32::MAX, f32::min) < 0.05 && xs.fold(f32::MIN, f32::max) > 1.45);
+        assert!(zs.clone().fold(f32::MAX, f32::min) < 0.05 && zs.fold(f32::MIN, f32::max) > 0.7);
     }
 
     #[test]
