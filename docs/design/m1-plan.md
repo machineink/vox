@@ -1,6 +1,6 @@
 # M1: the first playable slice (plan)
 
-Status: proposed, 2026-12-19; revised the same day after the opus plan review (decisions L1 to L14 in section 3) and again after its re-review (decisions RR1 to RR9, also in section 3). Built by 2026-12-24, with one gate not passed: `--authoritative-moves` stays off (section 9, risk 2). Epic: `vox-1eg.16`. Plan review: `vox-1eg.16.90`.
+Status: proposed, 2026-12-19; revised the same day after the opus plan review (decisions L1 to L14 in section 3) and again after its re-review (decisions RR1 to RR9, also in section 3). Built by 2026-12-24, and its last gate, the real-client walk, passed on 2026-12-25: `--authoritative-moves` is on by default (section 9, risk 2). Epic: `vox-1eg.16`. Plan review: `vox-1eg.16.90`.
 Related: [ADR 0023](../decisions/0023-engine-realms-and-identity.md) (realms and rulesets),
 [ADR 0024](../decisions/0024-planet-scale.md) (planet scale), [combat.md](combat.md),
 [campaigns-and-quests.md](campaigns-and-quests.md), [audit-2026-12-19-engine-rendering.md](audit-2026-12-19-engine-rendering.md).
@@ -27,10 +27,11 @@ existing `vox-p2k.*` beads. A writer bead closes after its own review passes (se
 
 What `m1.witness` proves, and what it does not. It plays the quest as a player, with loot (at least 40
 more coins in the bag after the boss than at the start) and the hand-in. It does not exercise
-authoritative movement: the rig runs `--trust-moves` (the script's `world:goto` needs it, `commands.rs:20-25`) and `--authoritative-moves`
-is off by default. Authoritative movement has A11 to A13's own tests and A16's load table
-for its cost, and its gate with a real client is **not passed** (`tools/dev/walk_gate.sh`,
-docs/design/load-test-2026-12-20.md, `vox-1eg.22`), so it stays off (section 9, risk 2).
+authoritative movement: the rig runs `--trust-moves` (the script's `world:goto` needs it, `commands.rs:20-25`) so no player in it
+is owned by the server. Authoritative movement has A11 to A13's own tests, A16's load table
+for its cost, and its gate with a real client (`tools/dev/walk_gate.sh`,
+docs/design/load-test-2026-12-20.md, `vox-1eg.22`), passed on 2026-12-25; it is on by default
+(section 9, risk 2).
 
 ## 3. Decisions the plan makes
 
@@ -404,13 +405,12 @@ it into `BodyView::bodies(at_time)`, so the rewind is wired in M1. It is asked o
    and cover slowdown, plant trunks, push from others. With the flag on, reconciliation will show visible corrections
    until A11's divergence numbers are near zero (with it off, the server sends no `Moved`). A11 and A13 are the riskiest beads. A cheaper first
    step: ship A1 to A6, A14 and A15 first. They carry the scaling gain and change no wire.
-2. **Player motion is client-claimed, and the acceptance does not test authority.** Until A13 is on,
-   a modified client can stand anywhere. Hits are server-decided, but attacker and target positions
-   are only budget-checked. B12 is safe for instances, not for open play. The M1 rig runs
-   `--trust-moves` and leaves `--authoritative-moves` off, so `m1.witness` never exercises
-   authoritative movement: A11 to A13's own tests cover it and A16's load table gives its cost. The
-   gate (`walk_diverge_max_m` below 0.05 m) needs a real client, not the bots, and was not passed on
-   2026-12-23: up to 2.9 m (`vox-1eg.22`). The flag stays off.
+2. **The acceptance does not test authority.** The M1 rig runs `--trust-moves`, so `m1.witness` never
+   exercises authoritative movement: A11 to A13's own tests cover it, A16's load table gives its cost,
+   and the real-client gate (`walk_diverge_max_m` below 0.05 m) passed on 2026-12-25, after a failed
+   reading on 2026-12-23 (`vox-1eg.22`). The flag is on by default. Still open: a modified client can
+   walk unseen by sending junk poses (`vox-1eg.17`), and two client moves the server does not learn of
+   pull the player back (`vox-1eg.20`).
 3. **Decals on `BlockMaterial` are unverified.** B18 starts with a 30-minute spike. The fallback is a
    ground-draped mesh, which may look noisy on uneven terrain.
 4. **Quest and reward races.** D4 saves each book change as it happens (a step change is rare) and

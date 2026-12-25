@@ -35,11 +35,11 @@
 //! still stands. A player who sends no commands does not move; one whose poses stop moves
 //! on for up to that long.
 //!
-//! A13 gates: the flag is off by default, is the owner's to turn on, and must not be recommended
-//! on until all of these hold.
-//! - `walk_diverge_max_m` in shadow mode (`--authoritative-moves` off, `--shadow-walk on`, a real client
-//!   sending `Input`; `tools/dev/walk_gate.sh`) stays below 0.05 m on a walk through trees and stairs
-//!   (the bots' figure is a load number, not this gate). A16 read up to 2.9 m on 2026-12-23: vox-1eg.22.
+//! The flag is on by default (vox-1eg.22; `off` goes back to the poses). The gate for it:
+//! `walk_diverge_max_m` in shadow mode (`--authoritative-moves off`, `--shadow-walk on`, a real client
+//! sending `Input`; `tools/dev/walk_gate.sh`) stays below 0.05 m on a walk through trees and stairs
+//! (the bots' figure is a load number, not this gate). It passed on 2026-12-25
+//! (docs/design/load-test-2026-12-20.md). Still open with it on:
 //! - A pose's blob is not decoded here. Junk, or a blob that repeats one old tick, counts as showing
 //!   the player though no other client can draw it (vox-1eg.17).
 //! - The client sends no pose until its avatar has loaded, so until then a walking player is pulled

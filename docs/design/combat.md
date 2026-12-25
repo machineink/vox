@@ -100,7 +100,7 @@ Turn-based needs none of this.
   them (`crates/vox-world/src/client/predict_move.rs`). The server can step the same commands with the
   shared walk step (`vox-core::movement`) in `bins/vox-server/src/world/walk.rs`, and answers with
   `ToClient::Moved`. `--shadow-walk on` only measures how far the two bodies part.
-  `--authoritative-moves on` makes the server's body the truth. Both are off by default.
+  `--authoritative-moves` (on by default) makes the server's body the truth; `--shadow-walk` is off by default.
 - **Replication by interest.** `bins/vox-server/src/world/replicate.rs` finds who is near with a
   spatial hash. A receiver gets every pose from senders within 32 m, one in three out to its view
   radius, one in six from a raid party member beyond that, and none from others. A client that sends
@@ -116,12 +116,13 @@ Turn-based needs none of this.
   past time. A knock-back goes into the server's walk, so it moves a player only with
   `--authoritative-moves on`.
 
-**The owner's gate for `--authoritative-moves`.** Leave it off until a real client, in shadow mode
+**The owner's gate for `--authoritative-moves`.** A real client, in shadow mode
 (`--authoritative-moves off --shadow-walk on`, `tools/dev/walk_gate.sh`), keeps
 `walk_diverge_max_m` below 0.05 m, with no reseed, on a walk through trees and up and down stairs.
-The reading of 2026-12-23 did **not pass** (worst 2.93 m;
-[load test, "Real-client gate"](load-test-2026-12-20.md#real-client-gate), `vox-1eg.22`). The load
-bots' figure is not the gate. The other conditions are at the top of `world/walk.rs`.
+It did not on 2026-12-23 and did on 2026-12-25
+([load test, "Real-client gate"](load-test-2026-12-20.md#real-client-gate), `vox-1eg.22`), so the flag
+is on by default. The load bots' figure is not the gate. What is still open with it on is at the top of
+`world/walk.rs`.
 
 ## 6. NPCs
 
