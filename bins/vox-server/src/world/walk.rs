@@ -38,8 +38,8 @@
 //! The flag is on by default (vox-1eg.22; `off` goes back to the poses). The gate for it:
 //! `walk_diverge_max_m` in shadow mode (`--authoritative-moves off`, `--shadow-walk on`, a real client
 //! sending `Input`; `tools/dev/walk_gate.sh`) stays below 0.05 m on a walk through trees and stairs
-//! (the bots' figure is a load number, not this gate). It passed on 2026-12-25
-//! (docs/design/load-test-2026-12-20.md). Still open with it on:
+//! (the bots' figure is a load number, not this gate). On 2026-12-25 it passed 13 runs of
+//! 16 (docs/design/load-test-2026-12-20.md). Still open with it on:
 //! - A pose's blob is not decoded here. Junk, or a blob that repeats one old tick, counts as showing
 //!   the player though no other client can draw it (vox-1eg.17).
 //! - The client sends no pose until its avatar has loaded, so until then a walking player is pulled

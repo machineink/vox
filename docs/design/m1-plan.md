@@ -1,6 +1,6 @@
 # M1: the first playable slice (plan)
 
-Status: proposed, 2026-12-19; revised the same day after the opus plan review (decisions L1 to L14 in section 3) and again after its re-review (decisions RR1 to RR9, also in section 3). Built by 2026-12-24, and its last gate, the real-client walk, passed on 2026-12-25: `--authoritative-moves` is on by default (section 9, risk 2). Epic: `vox-1eg.16`. Plan review: `vox-1eg.16.90`.
+Status: proposed, 2026-12-19; revised the same day after the opus plan review (decisions L1 to L14 in section 3) and again after its re-review (decisions RR1 to RR9, also in section 3). Built by 2026-12-24, and its last gate, the real-client walk, passes most runs since 2026-12-25 (not every one): `--authoritative-moves` is on by default (section 9, risk 2). Epic: `vox-1eg.16`. Plan review: `vox-1eg.16.90`.
 Related: [ADR 0023](../decisions/0023-engine-realms-and-identity.md) (realms and rulesets),
 [ADR 0024](../decisions/0024-planet-scale.md) (planet scale), [combat.md](combat.md),
 [campaigns-and-quests.md](campaigns-and-quests.md), [audit-2026-12-19-engine-rendering.md](audit-2026-12-19-engine-rendering.md).
@@ -30,7 +30,7 @@ more coins in the bag after the boss than at the start) and the hand-in. It does
 authoritative movement: the rig runs `--trust-moves` (the script's `world:goto` needs it, `commands.rs:20-25`) so no player in it
 is owned by the server. Authoritative movement has A11 to A13's own tests, A16's load table
 for its cost, and its gate with a real client (`tools/dev/walk_gate.sh`,
-docs/design/load-test-2026-12-20.md, `vox-1eg.22`), passed on 2026-12-25; it is on by default
+docs/design/load-test-2026-12-20.md, `vox-1eg.22`), passes 13 runs of 16 since 2026-12-25; it is on by default
 (section 9, risk 2).
 
 ## 3. Decisions the plan makes
@@ -407,8 +407,8 @@ it into `BodyView::bodies(at_time)`, so the rewind is wired in M1. It is asked o
    step: ship A1 to A6, A14 and A15 first. They carry the scaling gain and change no wire.
 2. **The acceptance does not test authority.** The M1 rig runs `--trust-moves`, so `m1.witness` never
    exercises authoritative movement: A11 to A13's own tests cover it, A16's load table gives its cost,
-   and the real-client gate (`walk_diverge_max_m` below 0.05 m) passed on 2026-12-25, after a failed
-   reading on 2026-12-23 (`vox-1eg.22`). The flag is on by default. Still open: a modified client can
+   and the real-client gate (`walk_diverge_max_m` below 0.05 m) passed 13 runs of 16 on 2026-12-25 (the
+   others read 0.054 m), after a failed reading on 2026-12-23 (`vox-1eg.22`). The flag is on by default. Still open: a modified client can
    walk unseen by sending junk poses (`vox-1eg.17`), and two client moves the server does not learn of
    pull the player back (`vox-1eg.20`).
 3. **Decals on `BlockMaterial` are unverified.** B18 starts with a 30-minute spike. The fallback is a

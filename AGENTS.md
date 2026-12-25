@@ -449,7 +449,7 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
 - [one-world.md](docs/design/one-world.md) (proposed, ADR 0020, nothing built): one connected world: areas as a graph with host-free addresses, portal kinds (linked, one-way, edge, fall, instanced, summoned), instancing as a policy on a template, seamlessness in three steps, and the first slice (the owner's choice: orbital drop anywhere recommended, socket promotion next).
 - [m1-plan.md](docs/design/m1-plan.md) (the plan for M1, the first playable slice): built from it: the Warden's
   quest, a generated dungeon, melee and ranged fighting, loot. `--authoritative-moves` is on by default (its real-client gate
-  passed on 2026-12-25).
+  passes most runs, not every one: docs/design/load-test-2026-12-20.md).
 - [combat.md](docs/design/combat.md) (the combat core built in M1; magic, turn-based, stealth and PvP proposed):
   abilities as data, hits decided by the server, the fast tick, the server's walk, what rewind does so far.
 - [campaigns-and-quests.md](docs/design/campaigns-and-quests.md) (partly built in M1: quests as data, progress
