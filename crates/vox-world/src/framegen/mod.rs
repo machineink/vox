@@ -404,6 +404,7 @@ fn pace_time(state: Res<State>, mut time: ResMut<Time<Virtual>>, mut count: ResM
 /// frame after (`curr.png`) as the pass made them (no HUD), then quits. For looking at the
 /// interpolation's quality.
 #[derive(Default)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // only the native dump uses them
 pub struct Dump {
     asked: bool,
     folder: Option<std::path::PathBuf>,

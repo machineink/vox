@@ -5,18 +5,24 @@
 //! [`crate::level::Level`]. Folders are untrusted input: sizes are capped, zone files must be
 //! regular files named for their key, and the template is checked as it is built.
 
-use crate::zone::{MAX_DATA, Zone, ZoneKey, zone_of};
-use crate::{Error, level};
+use crate::Error;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::{level, zone::MAX_DATA};
+use crate::zone::{Zone, ZoneKey, zone_of};
 use std::collections::BTreeMap;
 use vox_core::generator::{Template, TemplateSpec};
 use vox_core::{Chunk, ChunkKey};
 
 /// The description's file name.
 pub const TEMPLATE_FILE: &str = "template.ron";
+#[cfg(not(target_arch = "wasm32"))]
 const ZONES_DIR: &str = "zones";
+#[cfg(not(target_arch = "wasm32"))]
 const BLOCKS_EXT: &str = ".blocks";
 /// A template is at most 128 blocks a side: four chunks, so at most four zone files.
+#[cfg(not(target_arch = "wasm32"))]
 const MAX_ZONE_FILES: usize = 16;
+#[cfg(not(target_arch = "wasm32"))]
 const MAX_SPEC_BYTES: u64 = 64 << 10;
 
 /// A template made from its description and zones, checked. Works in wasm too.
