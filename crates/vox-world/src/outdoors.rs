@@ -2443,8 +2443,9 @@ pub fn weather_look(
         let dir = if speed > 0.05 { wind / speed } else { Vec2::new(0.8, 0.6) };
         let wp = Vec4::new((0.5 + speed / 5.0).clamp(0.4, 2.5), 1.0, dir.x, dir.y);
         // the swell follows the wind (Pierson-Moskowitz: height goes with wind speed squared),
-        // easing towards it: the shader's wavelength follows the height, so a jump would jerk
-        // every crest sideways
+        // easing towards it so a change of weather rolls in. Only the height moves: the waves'
+        // lengths come from the world's own swell (`swell_fade.z`), because a length that moved
+        // would turn every crest's phase by an amount that grows with the distance from the origin
         let target = swell_for_wind(out.water.swell, speed);
         let dt = if out.last_bake.is_finite() { (now - out.last_bake).clamp(0.0, 1.0) } else { 0.0 };
         out.swell_now = ease_swell(out.swell_now, target, dt);
@@ -2457,7 +2458,8 @@ pub fn weather_look(
         // the swell fades out where full-detail water ends: the reach of the view, in metres (a
         // metre's change is too small to see, so the material is not touched for less)
         let view = w.view_now();
-        let fade = Vec2::from(swell_fade_for(f32::from(view.radius) * vox_core::CHUNK as f32 * vox_core::BLOCK_M, view.rings > 0));
+        let [f0, f1] = swell_fade_for(f32::from(view.radius) * vox_core::CHUNK as f32 * vox_core::BLOCK_M, view.rings > 0);
+        let fade = Vec4::new(f0, f1, out.water.swell, 0.0);
         // the tide (docs/design/moons.md; the water shader lowers the sea at `SEA_SURFACE`, which
         // is `terrain::SEA` plus a source cell's 0.88): a millimetre's change is not worth a touch
         let tide = out.tide_m();
