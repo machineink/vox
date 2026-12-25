@@ -296,11 +296,11 @@ fn water_deep_colour_is_the_tint_times_the_deep_tint() {
 fn a_worlds_water() {
     use serde_json::json;
     assert_eq!(water_look(None), WaterLook::default());
-    let dark = json!({"colour": [0.07, 0.11, 0.13], "swell": 0.75, "opacity": 0.93});
-    assert_eq!(water_look(Some(&dark)), WaterLook { tint: [0.07, 0.11, 0.13], swell: 0.75, opacity: 0.93 });
+    let dark = json!({"colour": [0.07, 0.11, 0.13], "swell": 0.75, "opacity": 0.93, "regions": 0.5});
+    assert_eq!(water_look(Some(&dark)), WaterLook { tint: [0.07, 0.11, 0.13], swell: 0.75, opacity: 0.93, regions: 0.5 });
     // nonsense is clamped or ignored, never passed to the shader
-    let silly = json!({"colour": [4, -1, 0.5], "swell": 900, "opacity": -2});
-    assert_eq!(water_look(Some(&silly)), WaterLook { tint: [1.0, 0.0, 0.5], swell: 3.0, opacity: 0.0 });
+    let silly = json!({"colour": [4, -1, 0.5], "swell": 900, "opacity": -2, "regions": 7});
+    assert_eq!(water_look(Some(&silly)), WaterLook { tint: [1.0, 0.0, 0.5], swell: 3.0, opacity: 0.0, regions: 1.0 });
     let short = json!({"colour": [0.1, 0.2], "swell": "high"});
     assert_eq!(water_look(Some(&short)), WaterLook::default());
 }

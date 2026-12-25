@@ -26,8 +26,9 @@
 //! the same ground across the crossing. Worlds without either are unchanged.
 //!
 //! A world can also set how its water looks (`"water": {"colour": [r, g, b], "swell": metres,
-//! "opacity": 0-1}`): the colour it's tinted, how high its swell rolls, and how much it hides
-//! what's under it (see `shaders/water.wesl`).
+//! "opacity": 0-1, "regions": 0-1}`): the colour it's tinted, how high its swell rolls, how much it
+//! hides what's under it, and how much one stretch of sea differs from the next in roughness and
+//! colour ([`crate::water::water_region`]; see `shaders/water.wesl`).
 //!
 //! Either way the same sky (without its small detail) is drawn into an environment map, so the
 //! whole sky lights the world softly and shows in glass, metal and water; haze takes the
@@ -1548,11 +1549,13 @@ pub struct WaterLook {
     pub swell: f32,
     /// how much it hides what's under it at 1 m deep (0-1)
     pub opacity: f32,
+    /// how much one stretch of sea differs from the next in roughness and colour (0-1)
+    pub regions: f32,
 }
 
 impl Default for WaterLook {
     fn default() -> Self {
-        WaterLook { tint: crate::blocks::WATER_TINT, swell: 0.0, opacity: crate::blocks::WATER_OPACITY }
+        WaterLook { tint: crate::blocks::WATER_TINT, swell: 0.0, opacity: crate::blocks::WATER_OPACITY, regions: 1.0 }
     }
 }
 
@@ -1597,6 +1600,9 @@ pub fn water_look(v: Option<&serde_json::Value>) -> WaterLook {
     }
     if let Some(o) = num("opacity") {
         look.opacity = o.clamp(0.0, 1.0);
+    }
+    if let Some(r) = num("regions") {
+        look.regions = r.clamp(0.0, 1.0);
     }
     look
 }
@@ -2563,6 +2569,7 @@ pub fn weather_look(
         // the tide (docs/design/moons.md; the water shader lowers the sea at `SEA_SURFACE`, which
         // is `terrain::SEA` plus a source cell's 0.88): a millimetre's change is not worth a touch
         let tide = out.tide_m();
+        let region = crate::water::water_region(w.biomes.source.as_ref(), size, out.water.regions);
         let changed = waters.get(&blocks.water).is_some_and(|m| {
             (m.extension.swell.z - tide).abs() > 0.001
                 || m.extension.waves != wp
@@ -2570,6 +2577,7 @@ pub fn weather_look(
                 || m.extension.shallow != shallow
                 || m.extension.deep != deep
                 || m.extension.numbers != numbers
+                || m.extension.region != region
                 || m.base.base_color != tint
                 || (m.extension.swell_fade - fade).abs().max_element() > 1.0
         });
@@ -2580,6 +2588,7 @@ pub fn weather_look(
             m.extension.shallow = shallow;
             m.extension.deep = deep;
             m.extension.numbers = numbers;
+            m.extension.region = region;
             m.extension.swell.z = tide;
             m.base.base_color = tint;
         }

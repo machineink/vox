@@ -4,15 +4,19 @@ use super::*;
 
 impl WorldState {
     /// Writes the entities waiting (the places' agents put at open among them), the places' agent
-    /// marks (`agents::places::mark`), the level's hash (`level_hash`) and the edit number in one transaction, so a place's agents
+    /// marks (`agents::places::mark`), the level's hash (`level_hash`), the water a tile took from its
+    /// planet (`look_water`, `with_planet_water`) and the edit number in one transaction, so a place's agents
     /// and its mark are saved together or not at all. Only the entities and the number are written
     /// here; the rest of the state follows at the next flush. Nothing is forgotten until the commit.
-    pub(super) fn write_place_marks(&mut self, marks: &[String], level_hash: Option<&str>) -> Result<(), String> {
+    pub(super) fn write_place_marks(&mut self, marks: &[String], level_hash: Option<&str>, look_water: Option<&str>) -> Result<(), String> {
         let e = |e: rusqlite::Error| e.to_string();
         let t = self.db.transaction().map_err(e)?;
         self.entities.write(&t)?;
         if let Some(h) = level_hash {
             t.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('level_hash', ?1)", [h]).map_err(e)?;
+        }
+        if let Some(w) = look_water {
+            t.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('look_water', ?1)", [w]).map_err(e)?;
         }
         for m in marks {
             t.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, '1')", [m.as_str()]).map_err(e)?;
