@@ -66,6 +66,8 @@ mod persist;
 mod entities_sync;
 mod join;
 mod health;
+pub(crate) use self::health::Vitals;
+pub(crate) mod combat;
 mod sim_tick;
 mod entity_edits;
 mod builds;
@@ -80,8 +82,15 @@ mod lighting;
 mod neighbours_io;
 mod crossing;
 mod stats;
+pub(crate) mod encounters;
+pub(crate) mod fast;
+pub(crate) mod governor;
+pub(crate) mod replicate;
+pub(crate) mod walk;
+pub(crate) mod walk_blocks;
 pub(crate) mod waypoints;
 pub use self::stats::{LightStats, PlayerStats, Stats};
+use self::governor::{Step, Stepper};
 use self::stats::Publish;
 
 /// Drop a removed content pack's range from a world (closed): its cells become air for good
@@ -129,6 +138,7 @@ impl WorldState {
     /// (`Server::stats`).
     pub(super) fn run(mut self, mut rx: mpsc::Receiver<Event>, published: Arc<Mutex<Option<Stats>>>) {
         let mut publish = Publish::new(published);
+        let mut fast_at = Instant::now();
         while let Some(ev) = rx.blocking_recv() {
             match ev {
                 Event::Join { conn, tx, protocol, name, avatar, account, arrive, motion, view, witness, resume } => {
@@ -140,39 +150,75 @@ impl WorldState {
                     self.admit_promoted(conn, protocol, name, avatar, account, arrive, motion, witness);
                 }
                 Event::Leave { conn } => self.leave(conn),
-                Event::Tick => {
+                Event::Fast(_pending) => {
+                    let t = Instant::now();
+                    let dt = fast::fast_dt(fast_at, t);
+                    fast_at = t;
+                    self.fast_step(dt);
+                    publish.record_fast(t.elapsed().as_secs_f32() * 1000.0);
+                }
+                Event::Tick(_pending) => {
                     let tick_at = Instant::now();
+                    // the governor's budget follows the settings; the switches are read where they apply
+                    self.governor.set_budget(tick_budget_ms(&self.applied));
+                    let switches = sim_switches(&self.applied);
+                    let shed = self.governor.shedding();
+                    let mut steps = Stepper::new(tick_at);
                     self.send_border_edits();
                     self.export_air();
                     self.export_ghosts();
                     self.ghosts_expire(Instant::now());
-                    let behind = self.weather_at.elapsed().as_secs_f32();
-                    if behind >= WEATHER_STEP {
-                        if let Some(w) = &mut self.weather {
-                            w.step(behind.min(5.0));
+                    steps.lap(Step::Rest);
+                    // the weather's clock is kept even while shedding (the sim reads it); its keyframes are not
+                    if switches.weather {
+                        let behind = self.weather_at.elapsed().as_secs_f32();
+                        if behind >= WEATHER_STEP {
+                            if let Some(w) = &mut self.weather {
+                                w.step(behind.min(5.0));
+                            }
+                            self.weather_at = Instant::now();
                         }
-                        self.weather_at = Instant::now();
+                        if !shed && self.weather.is_some() && self.keyframe_at.elapsed().as_secs_f32() >= KEYFRAME_EVERY {
+                            self.send_weather();
+                        }
                     }
-                    if self.weather.is_some() && self.keyframe_at.elapsed().as_secs_f32() >= KEYFRAME_EVERY {
-                        self.send_weather();
-                    }
+                    steps.lap(Step::Weather);
                     if self.last_flush.elapsed() >= self.cfg.flush_every {
                         self.save();
                     }
                     self.build_step();
-                    self.light_step();
+                    steps.lap(Step::Rest);
+                    if switches.light && !shed {
+                        self.light_step();
+                    }
+                    steps.lap(Step::Light);
                     self.sim_step();
+                    steps.lap(Step::Sim);
                     self.script_step();
+                    steps.lap(Step::Script);
                     self.agent_step();
+                    self.record_agents();
                     self.agent_send();
+                    steps.lap(Step::Agent);
                     self.talk_check();
                     self.owner_step(Instant::now());
-                    // the light follows the tick's edits: one drain, after all of them (light.md 2.4)
-                    self.light_drain();
-                    self.light_send_step();
-                    self.light_send_step();
+                    steps.lap(Step::Rest);
+                    if !switches.light {
+                        // nothing will light or send: the queues and the light held are dropped (`light_switched_off`)
+                        self.light_switched_off();
+                    } else if !shed {
+                        // the light follows the tick's edits: one drain, after all of them (light.md 2.4)
+                        self.light_drain();
+                        // twice on purpose: each call sends up to `EDIT_SENDS_PER_TICK` edit chunks and
+                        // `LIGHT_SENDS_PER_TICK` fill chunks, and the pacing constants are sized for two a tick
+                        self.light_send_step();
+                        self.light_send_step();
+                    }
+                    steps.lap(Step::Light);
                     self.broadcast_states();
+                    steps.lap(Step::Rest);
                     self.stream_step();
+                    steps.lap(Step::Stream);
                     self.limbo_step();
                     self.health_step();
                     self.health_flush();
@@ -197,8 +243,20 @@ impl WorldState {
                         }
                     }
                     // the tick's time up to here: the stats are made at its end, so this is the work above
+                    steps.lap(Step::Rest);
                     let sim_ms = tick_at.elapsed().as_secs_f32() * 1000.0;
-                    publish.step(Instant::now(), || self.stats(sim_ms));
+                    publish.record(sim_ms, &steps.ms);
+                    match self.governor.observe(sim_ms) {
+                        governor::Change::Entered => tracing::warn!(
+                            "world {}: ticks over {:.0} ms for {} in a row (last {sim_ms:.1} ms); skipping the optional steps (weather keyframes, light, fire, snow, wet, decay, water) until it is quiet",
+                            self.cfg.name,
+                            self.governor.budget_ms,
+                            governor::ENTER_AFTER,
+                        ),
+                        governor::Change::Left => tracing::info!("world {}: ticks are quiet again; the optional steps run", self.cfg.name),
+                        governor::Change::None => {}
+                    }
+                    publish.step(Instant::now(), |window| self.stats(sim_ms, window));
                 }
                 Event::Status(reply) => {
                     let players = self.player_names();
@@ -230,19 +288,14 @@ impl WorldState {
                         let changes = self.reconcile_portals(&portals);
                         self.broadcast_entities(changes);
                     }
-                    // rebuilt whole, so a party the directory dropped stops applying. Parties come
-                    // from the directory's rules, fetched every `rules_every` (default 30 s), so a
-                    // new party can take up to that long to be able to talk.
-                    self.party_of.clear();
-                    for (i, party) in parties.iter().enumerate() {
-                        for &account in party {
-                            self.party_of.entry(account).or_insert(i as u32);
-                        }
-                    }
+                    // Parties come from the directory's rules, fetched every `rules_every` (default
+                    // 30 s), so a new party can take up to that long to be able to talk.
+                    self.set_parties(&parties);
                 }
                 Event::Ticket { conn, url, ticket, arrive, motion, frame, door, refused } => self.ticket_answered(conn, (url, ticket, arrive, motion, frame), door, refused),
                 Event::Editor { conn, account, editor } => self.editor_answer(conn, account, editor),
                 Event::Owner { account, editor } => self.owner_answer(account, editor),
+                Event::Quest(answer) => self.quest_answer(answer),
                 Event::Portal { conn, account, id, call, status, body } => self.portal_answer(conn, account, id, call, status, body),
                 Event::FarBuilt { key, made: Some(made) } => {
                     let tick = self.far.current_tick();
@@ -277,6 +330,18 @@ impl WorldState {
         // closing: always a snapshot of what was built
         if let Err(e) = self.snapshot() {
             tracing::warn!("couldn't take a snapshot: {e}");
+        }
+    }
+
+    /// Tells a player to go to `at` (`ToClient::Correct`): the one place a `Correct` is sent. Their
+    /// position history is emptied, so a rewind never interpolates across the jump, and their walk
+    /// starts again from there with nothing queued. A player who has left is skipped.
+    pub(super) fn correct(&mut self, conn: u64, at: [f32; 3]) {
+        let Some(p) = self.players.get_mut(&conn) else { return };
+        let _ = Self::send_to(&p.tx, &ToClient::Correct { at });
+        p.history.clear();
+        if let Some(w) = p.walk.as_mut() {
+            w.place(at);
         }
     }
 
@@ -329,12 +394,25 @@ impl WorldState {
         }
     }
 
+    /// Who is in which raid party, from the directory's list: rebuilt whole, so a party it dropped
+    /// stops applying. An account listed twice is in the first party that lists it, which is why
+    /// the directory lists an instance's own party first.
+    pub(crate) fn set_parties(&mut self, parties: &[Vec<u64>]) {
+        self.party_of.clear();
+        for (i, party) in parties.iter().enumerate() {
+            for &account in party {
+                self.party_of.entry(account).or_insert(i as u32);
+            }
+        }
+    }
+
     /// Someone stands at the objective, or a script completes it: it's reached (once), everyone here
     /// is told, and the directory hears who was here. `name` is the script's name for it, which wins
     /// over the entity's; with neither there is nothing to reach.
     pub(super) fn reach(&mut self, name: Option<&str>) {
         let Some(name) = name.map(str::to_owned).or_else(|| self.objective.as_ref().map(|o| o.name.clone())) else { return };
         self.reached = true;
+        self.quest_objective(&name, &self.quest_accounts());
         let mut c = name.chars();
         let name = c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect());
         tracing::info!("{name} reached");
@@ -380,7 +458,7 @@ impl WorldState {
         let resumed = self.accept_resume(protocol, account, witness, resume);
         let (arrive, motion) = match &resumed {
             Some(r) => (Some(r.at), Some(r.motion)),
-            None => (arrive, motion),
+            None => (self.arrival(arrive), motion),
         };
         self.replace_older(protocol, &name, account, witness);
         self.join_as(conn, tx, protocol, name, avatar, account, arrive, view, witness);
@@ -403,6 +481,7 @@ impl WorldState {
             return;
         }
         self.replace_older(protocol, &name, account, witness);
+        let arrive = self.arrival(arrive);
         self.promote(conn, protocol, name, avatar, account, arrive, motion, witness);
         self.issue_resume(conn);
     }
@@ -447,8 +526,12 @@ impl WorldState {
         self.ghosts.leave(conn);
         self.laws_forget(conn);
         if let Some(mut p) = self.players.remove(&conn) {
+            // their health and cooldowns wait a moment for them (before the agents forget those)
+            self.keep_vitals(&p);
             // what they were told of the agents is forgotten (`agent_send`)
             self.agents.forget_player(p.id);
+            // their quest book's last changes go out, and the book is dropped here (quests.rs)
+            self.agents.quests.leave(p.account, p.witness);
             // a witness's leaving is written to its own audit log; the count is of players (witness.md section 3)
             if p.witness {
                 audit_flush(&mut p);

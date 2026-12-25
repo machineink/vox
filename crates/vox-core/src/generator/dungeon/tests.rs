@@ -481,3 +481,226 @@ fn corridors_are_dressed_with_pieces_when_the_pool_has_them_and_still_walk() {
     }
     assert!(dressed >= 10 && total >= 20, "{dressed} dungeons dressed, {total} pieces");
 }
+
+/// FNV-1a over every cell of the dungeon's box, so one number stands for the whole output.
+fn blocks_hash(d: &Dungeon) -> u64 {
+    let (w, p) = (world_of(d), d.plan());
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for y in 0..p.top {
+        for z in 0..p.size[1] {
+            for x in 0..p.size[0] {
+                h = (h ^ u64::from(w.get([x, y, z]))).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+    }
+    h
+}
+
+/// `blocks_hash` of seed 7 as the generator made it before `open_top` and `exit` existed.
+const PINNED_ROOMS_7: u64 = 4906004507502317536;
+const PINNED_BSP_7: u64 = 5541552126512334434;
+
+#[test]
+fn dungeon_output_with_open_top_off_is_what_it_was() {
+    // pinned before `open_top` and `exit` existed: a seed's blocks must not move when both are off
+    let d = Dungeon::new(&params(7, Layout::Rooms), Default::default());
+    assert_eq!(blocks_hash(&d), PINNED_ROOMS_7, "the default output changed: bump DUNGEON_VERSION on purpose");
+    let d = Dungeon::new(&params(7, Layout::Bsp), Default::default());
+    assert_eq!(blocks_hash(&d), PINNED_BSP_7, "the default output changed: bump DUNGEON_VERSION on purpose");
+    assert!(!DungeonParams::default().open_top && DungeonParams::default().exit.is_none());
+    // and no exit marker or entity comes of it
+    assert!(d.markers([0, 0]).iter().all(|m| m.kind != MarkerKind::Exit));
+    assert_eq!(entities(&d).len(), 2, "a spawn and an objective");
+}
+
+#[test]
+fn dungeon_open_top_opens_every_room_and_corridor_to_the_sky() {
+    for layout in [Layout::Rooms, Layout::Bsp] {
+        for seed in 0..20u64 {
+            let closed = Dungeon::new(&params(seed, layout), Default::default());
+            let d = Dungeon::new(&DungeonParams { open_top: true, ..params(seed, layout) }, Default::default());
+            let (p, w) = (d.plan().clone(), world_of(&d));
+            // the plan does not depend on it
+            assert_eq!(p.markers, closed.plan().markers, "{layout:?} seed {seed}");
+            assert_eq!(p.air(), closed.plan().air());
+            assert!(p.solved && p.walkable(), "{layout:?} seed {seed}");
+            assert!(voxel_walk(&w, &p), "{layout:?} seed {seed}\n{}", ascii(&p));
+            // every air cell of a room has air above it, up to the top of the rock
+            for r in &p.rooms {
+                for z in r.min[1]..r.max()[1] {
+                    for x in r.min[0]..r.max()[0] {
+                        for y in r.floor..r.floor + r.height {
+                            if w.get([x, y, z]) != 0 {
+                                continue;
+                            }
+                            for up in y..p.top {
+                                assert_eq!(w.get([x, up, z]), 0, "{layout:?} seed {seed}: room {} at {x},{y},{z} is roofed at {up}", r.id);
+                            }
+                        }
+                    }
+                }
+            }
+            // the walls stay: round every room and corridor the rock stands over the floor, higher
+            // than a jump off an altar and no higher than the walls of a floor beside it
+            let [sw, sd] = p.size;
+            let air = p.air();
+            let inside = |x: i32, z: i32| air.iter().any(|b| (b.min[0]..b.max[0]).contains(&x) && (b.min[2]..b.max[2]).contains(&z));
+            let jump = 1.0 + crate::in_blocks(crate::movement::JUMP_HEIGHT);
+            for b in &air {
+                for x in b.min[0] - 1..=b.max[0] {
+                    for z in b.min[2] - 1..=b.max[2] {
+                        if inside(x, z) {
+                            continue;
+                        }
+                        let high = (b.min[1]..p.top).take_while(|y| w.get([x, *y, z]) != 0).count() as i32;
+                        assert!(high as f32 > jump, "{layout:?} seed {seed}: a wall {high} high at {x},{z}");
+                        let near = |lo: i32, hi: i32, v: i32| (lo - OPEN_RING..hi + OPEN_RING).contains(&v);
+                        let beside = air.iter().filter(|o| near(o.min[0], o.max[0], x) && near(o.min[2], o.max[2], z)).map(|o| o.min[1]).max().unwrap();
+                        assert_eq!(b.min[1] + high, beside + OPEN_WALL, "{layout:?} seed {seed}: the wall at {x},{z}");
+                    }
+                }
+            }
+            // the outer shell is rock all round, and the floors are laid
+            for y in 0..plan::BASE_FLOOR + OPEN_WALL {
+                for i in 0..sw.max(sd) {
+                    for [x, z] in [[i.min(sw - 1), 0], [i.min(sw - 1), sd - 1], [0, i.min(sd - 1)], [sw - 1, i.min(sd - 1)]] {
+                        assert_ne!(w.get([x, y, z]), 0, "{layout:?} seed {seed}: the shell has a hole at {x},{y},{z}");
+                    }
+                }
+            }
+            // more air than closed, and nothing else changed below the roofs
+            let wc = world_of(&closed);
+            for y in 0..p.top {
+                for z in 0..sd {
+                    for x in 0..sw {
+                        if wc.get([x, y, z]) == 0 {
+                            assert_eq!(w.get([x, y, z]), 0, "{layout:?} seed {seed}: open top filled {x},{y},{z}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// [`OPEN_WALL`] and [`OPEN_RING`] against the movement's own numbers: a jump off a lantern on an altar
+/// is lower than the walls, and past the ring a running jump off the highest floor comes down below the
+/// rock round the lowest.
+#[test]
+fn dungeon_rock_is_out_of_a_running_jumps_reach() {
+    use crate::movement::{JUMP_HEIGHT, RUN};
+    assert!(OPEN_WALL as f32 > 2.0 + crate::in_blocks(JUMP_HEIGHT));
+    let g = crate::moves::GRAVITY;
+    let up = (2.0 * g * JUMP_HEIGHT).sqrt();
+    let t = (OPEN_RING as f32 - 2.0 * crate::body::PLAYER_HALF.ceil()) * crate::BLOCK_M / RUN;
+    let lands = plan::MAX_RISE as f32 + crate::in_blocks(up * t - 0.5 * g * t * t);
+    assert!(lands < OPEN_WALL as f32, "a jump lands {lands} over the lowest floor");
+}
+
+fn with_exit(seed: u64, layout: Layout) -> Dungeon {
+    let exit = Some(ExitSpec { url: "/w/atlas-home-39-154/ws".into(), arrive: [200.0, 20.0, 4.0], level: String::new() });
+    Dungeon::new(&DungeonParams { exit, ..params(seed, layout) }, Default::default())
+}
+
+/// The exit's doorway as the cells its box takes: three across, four up, one along.
+fn exit_cells(p: &crate::entity::Portal) -> Vec<[i32; 3]> {
+    let across = if p.axis == crate::entity::Axis::X { [0, 1] } else { [1, 0] };
+    let (cx, cz) = (p.at[0].floor() as i32, p.at[2].floor() as i32);
+    let mut cells = Vec::new();
+    for w in -1..=1 {
+        for h in 0..p.size[1] as i32 {
+            cells.push([cx + across[0] * w, p.at[1] as i32 + h, cz + across[1] * w]);
+        }
+    }
+    assert_eq!(p.size, [3.0, 4.0]);
+    cells
+}
+
+#[test]
+fn dungeon_exit_stands_ahead_of_the_spawn_in_clear_air() {
+    let clear = crate::body::PLAYER_HALF.ceil() as i32;
+    let (mut with, mut without) = (0, 0);
+    for layout in [Layout::Rooms, Layout::Bsp] {
+        for open_top in [false, true] {
+            for seed in 0..20u64 {
+                let mut d = with_exit(seed, layout);
+                if open_top {
+                    d = Dungeon::new(&DungeonParams { open_top, ..d.params().clone() }, Default::default());
+                }
+                let w = world_of(&d);
+                let spawn = d.plan().markers.iter().find(|m| m.kind == MarkerKind::Spawn).unwrap().clone();
+                let comps = entities(&d);
+                let portals: Vec<_> = comps
+                    .iter()
+                    .filter_map(|c| if let crate::entity::Component::Portal(p) = c { Some(p) } else { None })
+                    .collect();
+                // a room too small for a doorway with room to walk through it gets none
+                if portals.is_empty() {
+                    without += 1;
+                    assert_eq!(comps.len(), 2, "a spawn and an objective");
+                    continue;
+                }
+                with += 1;
+                assert_eq!(portals.len(), 1, "{layout:?} seed {seed}");
+                let p = portals[0];
+                assert_eq!(p.name, "exit");
+                assert_eq!(p.level, "");
+                assert_eq!(comps.len(), 3, "a spawn, an objective and the exit");
+                assert_eq!(comps.iter().filter(|c| c.validate().is_ok()).count(), 3);
+                assert_eq!(p.travel(), Some((Some("/w/atlas-home-39-154/ws".to_string()), [200.0, 20.0, 4.0])));
+                // all air, and not where the player arrives
+                let cells = exit_cells(p);
+                for c in &cells {
+                    assert_eq!(w.get(*c), 0, "{layout:?} seed {seed}: the exit is in rock at {c:?}\n{}", ascii(d.plan()));
+                }
+                let feet = [spawn.at[0] as i32, spawn.at[1] as i32, spawn.at[2] as i32];
+                assert!(!cells.contains(&feet), "{layout:?} seed {seed}: the exit holds the spawn");
+                // the spawn stands in front of it, 2 to 4 blocks from its plane, and outside its opening:
+                // no latch holds you at build, and walking on from the spawn can cross it
+                let door = crate::portal::Door::from_portal(p, None, [0.0; 3]);
+                let at = [spawn.at[0] as f32 + 0.5, spawn.at[1] as f32, spawn.at[2] as f32 + 0.5];
+                assert!(!door.within(at), "{layout:?} seed {seed}: you would arrive in the doorway");
+                assert!((2.0..=4.0).contains(&door.side_of(at).abs()), "{layout:?} seed {seed}: the spawn is {} from the exit's plane", door.side_of(at));
+                // a body crosses it: its middle reaches the plane with half its width either side, so
+                // the cells `clear` before and past the plane, across its width and up to its height, are air too
+                let walk = if p.axis == crate::entity::Axis::X { [1, 0] } else { [0, 1] };
+                for c in &cells {
+                    for t in (-clear..=clear).filter(|t| *t != 0) {
+                        let n = [c[0] + walk[0] * t, c[1], c[2] + walk[1] * t];
+                        assert_eq!(w.get(n), 0, "{layout:?} seed {seed}: the way through the exit is blocked at {n:?}");
+                    }
+                }
+                // in the entrance room
+                let room = &d.plan().rooms[spawn.room as usize];
+                assert!(cells.iter().all(|c| room.contains([c[0], c[2]])));
+                // and not on the way out: every cell of a corridor that leaves the room is on the spawn's side
+                // of the exit's plane, or too far across from its opening for a body to be in it
+                let across = if p.axis == crate::entity::Axis::X { [0.0, 1.0] } else { [1.0, 0.0] };
+                for q in room_ways(d.plan(), room).0 {
+                    let pt = [q[0] as f32 + 0.5, spawn.at[1] as f32, q[1] as f32 + 0.5];
+                    let off = ((pt[0] - p.at[0]) * across[0] + (pt[2] - p.at[2]) * across[1]).abs();
+                    assert!(
+                        door.side_of(pt) * door.side_of(at) > 0.0 || off >= 1.5 + crate::body::PLAYER_HALF - 1e-3,
+                        "{layout:?} seed {seed}: the way out at {q:?} runs through the exit ({off} across)\n{}",
+                        ascii(d.plan())
+                    );
+                }
+            }
+        }
+    }
+    println!("exit made {with}, left out {without}");
+    assert!(with >= 60, "the exit fits in {with} of {} dungeons only", with + without);
+}
+
+#[test]
+fn dungeon_exit_is_off_by_default_and_dropped_when_it_cannot_be_a_doorway() {
+    let d = Dungeon::new(&params(3, Layout::Rooms), Default::default());
+    assert!(d.exit_marker().is_none());
+    for (url, arrive) in [("", [0.0; 3]), ("/w/a b/ws", [0.0; 3]), ("/w/a/ws", [f32::NAN, 0.0, 0.0])] {
+        let spec = Some(ExitSpec { url: url.into(), arrive, level: String::new() });
+        let d = Dungeon::new(&DungeonParams { exit: spec, ..params(3, Layout::Rooms) }, Default::default());
+        assert!(d.params().exit.is_none() && d.exit_marker().is_none(), "{url:?}");
+    }
+    // the same seed and spec put it in the same place
+    assert_eq!(with_exit(5, Layout::Bsp).exit_marker(), with_exit(5, Layout::Bsp).exit_marker());
+}

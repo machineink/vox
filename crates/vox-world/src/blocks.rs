@@ -331,33 +331,14 @@ impl Palette {
     /// shape. A glass pane is a connecting block, so it is checked before the see-through test.
     pub fn neighbour(&self, id: u16) -> Option<vox_core::shape::Neighbour> {
         let d = self.def(id)?;
-        if let Some(c) = d.connect {
-            return Some(vox_core::shape::Neighbour::Block(c));
-        }
-        // a fence reaches a gate as it reaches another fence (a gate is a door in a fence)
-        if d.gate {
-            return Some(vox_core::shape::Neighbour::Block(vox_core::shape::Connect::Fence));
-        }
-        if d.glass || d.liquid || d.flame {
-            return None;
-        }
-        match &d.shape {
-            Some(s) if !s.is_full() => None,
-            _ => Some(vox_core::shape::Neighbour::Cube),
-        }
+        vox_core::walk_shape::neighbour(d.connect, d.gate, d.glass || d.liquid || d.flame, d.shape.as_ref())
     }
     /// The shape of block `id` in a cell whose four horizontal neighbours have the ids `around`
     /// (north, east, south, west: `vox_core::shape::Facing::ALL`). A connecting block takes its arms
     /// and corners from them; any other block has its own shape ([`Palette::shape`]). `around` is
     /// only called for a connecting block, so the caller reads the world only where it must.
     pub fn shape_around(&self, id: u16, around: impl FnOnce() -> [u16; 4]) -> Option<&vox_core::shape::Shape> {
-        match self.connect(id) {
-            Some(kind) => {
-                let nb = around().map(|n| self.neighbour(n));
-                Some(vox_core::shape::connect(kind, nb))
-            }
-            None => self.shape(id),
-        }
+        vox_core::walk_shape::shape_around(self.connect(id), self.shape(id), || around().map(|n| self.neighbour(n)))
     }
     /// Every tile name used, in a fixed order.
     pub fn tiles(&self) -> Vec<String> {

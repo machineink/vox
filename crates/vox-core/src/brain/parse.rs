@@ -151,5 +151,3 @@ pub(super) fn int_in<T: TryFrom<i64>>(v: &Json, path: &str, lo: i64, hi: i64) ->
         .ok_or_else(|| format!("{path}: expected an integer from {lo} to {hi}"))?;
     T::try_from(n).map_err(|_| format!("{path}: integer out of range"))
 }
-
-// ---- The interpreter -------------------------------------------------------------------------

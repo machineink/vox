@@ -23,6 +23,10 @@ pub const MARGIN: i32 = 3;
 /// A room's side, in blocks, when it is procedural.
 const ROOM_MIN: i32 = 7;
 const ROOM_MAX: i32 = 15;
+/// The fallback's entrance room is this wide. The exit's volume (three across, five along its
+/// plane's normal) goes west of the spawn at the room's middle, 2 blocks off at the nearest, and
+/// must clear the west wall and the corner lights, which a 7-wide room cannot hold.
+const ENTRANCE_WIDTH: i32 = 11;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoomKind {
@@ -803,23 +807,46 @@ fn finish(
             }
         }
         if r.kind != RoomKind::Entrance {
-            // mobs and loot on the floor, off the middle (the altar's) and the corners (the lights)
-            let spots: Vec<[i64; 3]> = match &r.placement {
-                Some(p) => p
-                    .anchors()
+            // mobs and loot on the floor, off the middle (the altar's); a procedural room's corners
+            // are its lights', but a template places its own
+            // a template names its own spots with Spawn anchors; one with none (the crypt's hall)
+            // would otherwise leave its room empty, so it is scattered like a procedural room
+            let named: Vec<[i64; 3]> = r.placement.as_ref().map_or_else(Vec::new, |p| {
+                p.anchors()
                     .into_iter()
                     .filter(|a| a.kind == AnchorKind::Spawn)
                     .map(|a| a.at)
-                    .collect(),
-                None => (0..3)
-                    .map(|_| {
-                        standing([
-                            rng.range(r.min[0] + 1, r.max()[0] - 1),
-                            rng.range(r.min[1] + 1, r.max()[1] - 1),
-                        ])
+                    .collect()
+            });
+            // the columns where the template has a block at feet or head height (the hall's
+            // pillars): a mob or a chest there would stand inside stone. Empty for a procedural room.
+            let solid: BTreeSet<(i64, i64)> = r.placement.as_ref().map_or_else(BTreeSet::new, |p| {
+                p.template
+                    .cells()
+                    .into_iter()
+                    .map(|(c, _)| p.world_cell(c))
+                    .filter(|w| w[1] == i64::from(r.floor) || w[1] == i64::from(r.floor) + 1)
+                    .map(|w| (w[0], w[2]))
+                    .collect()
+            });
+            let scattered = named.is_empty();
+            let spots: Vec<[i64; 3]> = if scattered {
+                (0..3)
+                    .filter_map(|_| {
+                        // a few redraws when a draw lands in a block, so the count holds and the
+                        // same seed still gives the same spots
+                        (0..8).find_map(|_| {
+                            let s = standing([
+                                rng.range(r.min[0] + 1, r.max()[0] - 1),
+                                rng.range(r.min[1] + 1, r.max()[1] - 1),
+                            ]);
+                            (!solid.contains(&(s[0], s[2]))).then_some(s)
+                        })
                     })
                     .filter(|s| [s[0] as i32, s[2] as i32] != r.centre())
-                    .collect(),
+                    .collect()
+            } else {
+                named
             };
             for (i, at) in spots.into_iter().enumerate() {
                 let kind = if r.kind == RoomKind::Goal || i % 3 != 2 {
@@ -835,8 +862,11 @@ fn finish(
                     tag: tag.clone(),
                 });
             }
-            if r.kind == RoomKind::Normal && r.placement.is_none() {
-                let at = standing([r.min[0] + 1, r.min[1] + 1]);
+            // the corner chest only where the room was scattered: a template that names its own
+            // spots has placed what it wants
+            let corner = standing([r.min[0] + 1, r.min[1] + 1]);
+            if r.kind == RoomKind::Normal && scattered && !solid.contains(&(corner[0], corner[2])) {
+                let at = corner;
                 markers.push(Marker {
                     kind: MarkerKind::Loot,
                     at,
@@ -860,25 +890,34 @@ fn finish(
 }
 
 /// The fallback: procedural rooms in a straight row, each joined to the next by a level corridor.
+/// The entrance room is wider than the rest so that the exit has room (`ENTRANCE_WIDTH`); without
+/// that, a dungeon that fell back to the line had no way out but dying.
 fn line_plan(params: &DungeonParams) -> Plan {
     let [w, d] = params.size;
     let (rw, gap) = (ROOM_MIN, 6);
-    let n = (((w - 2 * MARGIN - 2) / (rw + gap)).clamp(2, i32::from(params.rooms))) as usize;
+    let extra = ENTRANCE_WIDTH - rw;
+    let n = (((w - 2 * MARGIN - 2 - extra) / (rw + gap)).clamp(2, i32::from(params.rooms))) as usize;
     let rd = ROOM_MIN.min(d - 2 * MARGIN - 4);
     let z = (d - rd) / 2;
     let rooms: Vec<Room> = (0..n)
         .map(|i| {
-            let min = [MARGIN + 1 + i as i32 * (rw + gap), z];
+            // the first room is `extra` wider, so the rest are slid east by as much
+            let (width, x) = if i == 0 {
+                (ENTRANCE_WIDTH, MARGIN + 1)
+            } else {
+                (rw, MARGIN + 1 + extra + i as i32 * (rw + gap))
+            };
+            let min = [x, z];
             Room {
                 id: i,
                 kind: kind_of(i, n),
                 min,
-                size: [rw, rd],
+                size: [width, rd],
                 floor: BASE_FLOOR,
                 height: params.height,
                 placement: None,
                 ports: vec![Port {
-                    at: [min[0] + rw / 2, min[1] + rd / 2],
+                    at: [min[0] + width / 2, min[1] + rd / 2],
                     out: None,
                 }],
             }

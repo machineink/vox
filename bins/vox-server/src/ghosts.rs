@@ -1101,25 +1101,25 @@ mod tests {
     }
 
     #[test]
-    fn a_pose_is_kept_only_on_a_planet_tile() {
-        use tokio::sync::mpsc;
+    fn a_pose_is_kept_on_every_world_but_exported_only_from_a_planet_tile() {
         const BLOCKS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/blocks.json"));
-        // a world that is not a planet tile: the same pose is not kept. The moves check is off, as
-        // it is for test worlds, so the pose is accepted and the test is about the hook alone.
+        // not a planet tile: the pose is kept (the fast tick sends it on) and never exported; moves are not checked
         let mut c = Config::new(":memory:", vox_core::palette_names(BLOCKS).unwrap());
         c.trust_moves = true;
         let mut s = WorldState::open(c).unwrap();
-        let b = s.cfg.bounds;
-        let view = View { centre: ChunkKey([0, 0, 0]), radius: 4, rings: 0, budget_kbps: 0 };
         let (tx, _rx) = mpsc::channel(16_384);
-        s.join_as(1, tx, PROTOCOL, "Sam".into(), vec![], None, Some([b.hi[0] as f32 - 20.0, 64.0, 0.0]), Some(view), false);
+        let view = View { centre: ChunkKey([0, 0, 0]), radius: 4, rings: 0, budget_kbps: 0 };
+        s.join_as(1, tx, PROTOCOL, "Sam".into(), vec![], None, Some([s.cfg.bounds.hi[0] as f32 - 20.0, 64.0, 0.0]), Some(view), false);
         let at = s.players.get(&1).unwrap().at.unwrap();
-        // moved a little, so the pose is taken: its `at` shows it was accepted
         let moved = [at[0] - 0.5, at[1], at[2]];
         s.message(1, ToServer::Pose { at: moved, blob: vec![1, 2, 3] });
         let p = s.players.get(&1).unwrap();
-        assert_eq!(p.at, Some(moved));
-        assert_eq!((p.pose_n, p.blob.is_empty()), (0, true));
+        assert_eq!((p.at, p.pose_n, p.blob.clone()), (Some(moved), 1, vec![1, 2, 3]));
+        s.links = Arc::new(Links::new(s.cfg.name.clone(), Some("s".into())));
+        s.links.set_for_test(["east".to_string()].into_iter());
+        s.links.up_for_test("east").expect("a neighbour");
+        s.export_ghosts();
+        assert!(s.links.take_ghosts_for_test("east").is_none(), "nothing is exported off a planet tile");
     }
 
     /// The ghost messages a connection was sent, in order: those about a ghost id, from the top of

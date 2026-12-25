@@ -47,6 +47,12 @@ impl WorldState {
                 ok &= Self::send_to(tx, &ToClient::Packs { required });
             }
         }
+        // the client stands where its doorway's ticket said, which a party's copy of a generated world could
+        // not have told it: it is put at the entrance before `Ready`, so no pose comes from anywhere else
+        if names && self.entrance_is_its_own() && from == self.spawn {
+            let yaw = self.entities.map.values().find_map(|(_, c)| if let Component::Spawn(s) = c { Some(s.yaw) } else { None });
+            ok &= Self::send_to(tx, &ToClient::Arrived { at: from, yaw: yaw.unwrap_or(0.0) });
+        }
         // a client that streams gets the nearest chunks now and the rest paced (`stream_chunks`): a
         // whole view (a planet tile at 16 chunks is about 9,000 chunks, each with its light) would not
         // fit the connection's queue, and a client on a slow link was dropped as fallen behind
@@ -137,8 +143,19 @@ impl WorldState {
     pub(crate) fn arrive_moving(&mut self, conn: u64, motion: Option<Motion>) {
         let Some(m) = motion else { return };
         let block_size = self.cfg.block_size;
+        let gravity = vox_core::moves::Falling::from_settings(&self.applied).gravity;
         if let Some(p) = self.players.get_mut(&conn) {
             p.velocity = m.sane(block_size).velocity;
+            // the walk falls on as the client does from its arrival
+            if let Some(w) = p.walk.as_mut() {
+                // the motion is what the client said at the doorway: a body the server owns rises no
+                // faster than it could jump
+                if w.owned {
+                    let jump = (2.0 * gravity * vox_core::movement::Tuning::default().jump).sqrt() / block_size;
+                    p.velocity[1] = p.velocity[1].min(jump);
+                }
+                w.state.vy = p.velocity[1];
+            }
         }
     }
 
@@ -148,7 +165,6 @@ impl WorldState {
     /// It is set before anything else reads the player, so no one sees it come in as a player.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn join_as(&mut self, conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, view: Option<View>, witness: bool) {
-        let arrive = self.arrival(arrive);
         self.join_with(conn, tx, protocol, name, avatar, account, arrive, view, witness, None, None);
     }
 
@@ -163,7 +179,6 @@ impl WorldState {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn promote(&mut self, conn: u64, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, motion: Option<Motion>, witness: bool) {
         let Some(tx) = self.watchers.remove(&conn) else { return };
-        let arrive = self.arrival(arrive);
         let mut interest = self.watcher_interest.remove(&conn);
         let mut far = self.watcher_far.remove(&conn);
         let from = arrive.unwrap_or(self.spawn);
@@ -198,10 +213,15 @@ impl WorldState {
 
     /// Where a ticket's arrival point puts a player: as given, except in a party's copy of a generated
     /// world, whose layout is its own (the doorway that led here could not know it): there a traveller
-    /// starts at the world's spawn, where its generator put the entrance.
+    /// starts at the world's spawn, where its generator put the entrance (`send_world` tells the client).
+    /// Not for a resume, whose place is one the player had here.
     pub(crate) fn arrival(&self, arrive: Option<[f32; 3]>) -> Option<[f32; 3]> {
-        let generated = self.cfg.instance && self.cfg.seed_world.as_ref().is_some_and(|l| l.is_generated());
-        arrive.map(|a| if generated { self.spawn } else { a })
+        arrive.map(|a| if self.entrance_is_its_own() { self.spawn } else { a })
+    }
+
+    /// Whether this is a party's copy of a generated world: see [`Self::arrival`].
+    fn entrance_is_its_own(&self) -> bool {
+        self.cfg.instance && self.cfg.seed_world.as_ref().is_some_and(|l| l.is_generated())
     }
 
     /// `join_as`, with the interests a watcher already had (`promote`) in place of new ones.
@@ -240,13 +260,23 @@ impl WorldState {
         if !ok {
             return;
         }
-        // a player in a damage world starts at full health, and is told before anyone hears of them
-        // (health.md section g); a witness takes no damage (health.md, decisions for 0.5.0)
-        let health = (!witness && self.damage_here()).then(|| vox_core::health::Health::full(self.started.elapsed().as_secs_f64()));
+        // a player in a damage world starts at full health, or with what they had if they left it
+        // alive a moment ago (`keep_vitals`), and is told before anyone hears of them (health.md
+        // section g); a witness takes no damage (health.md, decisions for 0.5.0)
+        let damaged = !witness && self.damage_here();
+        let vitals = account.filter(|_| damaged).and_then(|a| self.take_vitals(a));
+        let health = damaged.then(|| vitals.as_ref().map_or_else(|| vox_core::health::Health::full(self.started.elapsed().as_secs_f64()), Vitals::health));
+        let breath = vitals.as_ref().map_or_else(vox_core::health::Breath::full, |v| v.breath);
         if let Some(h) = health {
             let _ = Self::send_to(&tx, &ToClient::Health { hp: h.hp(), max: vox_core::health::MAX_HP });
         }
         let health_told = health.map_or(0, |h| h.hp());
+        // what a signed-in player has, from the shared bag (a guest has none, a witness takes none)
+        if let Some(a) = account.filter(|_| !witness)
+            && let Some(msg) = crate::inventory::Store::open(&self.cfg, &self.db).and_then(|s| s.snapshot_message(a))
+        {
+            let _ = Self::send_to(&tx, &msg);
+        }
         if witness {
             // the others learn of it under `WITNESS_NAME`, never its real name, and draw it as a ghost
             // (witness.md section 4); the real name goes to the log only
@@ -261,10 +291,12 @@ impl WorldState {
         // Where they start, as far as move checks go: a ticket's arrival point, or for someone
         // signed in without one the spawn (a signed-in player coming through a portal brings a
         // ticket). Guests, who can't get tickets, and worlds without sign-in take the first
-        // position as it is.
+        // position as it is, unless the server owns their place (`--authoritative-moves`): then it
+        // starts at the spawn, never at their first pose.
+        let owned = walk::owns(&self.cfg, account, witness);
         let mut moves = vox_core::moves::Moves::default();
         let now = self.started.elapsed().as_secs_f64();
-        let start = arrive.or_else(|| (account.is_some() && !self.cfg.trust_moves).then_some(self.spawn));
+        let start = arrive.or_else(|| (owned || account.is_some() && !self.cfg.trust_moves).then_some(self.spawn));
         if let Some(at) = start {
             moves.start(at, now);
         }
@@ -282,6 +314,9 @@ impl WorldState {
             account.map_or_else(BTreeSet::new, |a| waypoints::load_found(&self.db, a)),
             account.map_or_else(BTreeSet::new, |a| waypoints::load_planet_found(&self.cfg, a)),
         );
+        // a signed-in player's quest book is read from the directory (quests.rs): the same book on a planet's
+        // tiles and in a party's copy, since the directory is what they share
+        self.agents.quests.join(account, witness);
         // a Limbo's way on is woken as a player arrives, so its respawn (`limbo_step`, `Respawn`) finds
         // the world up rather than stopped: those trips are sent at once, with no hold
         if is_limbo(&self.applied)
@@ -289,7 +324,11 @@ impl WorldState {
         {
             self.wake_on_host(&url);
         }
-        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), audit: None, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, clipboard: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new(), health, health_told, fall: vox_core::health::Fall::default(), fly: Default::default(), dead: false, breath: vox_core::health::Breath::full(), blob: Vec::new(), pose_n: 0, found });
+        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), audit: None, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, clipboard: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new(), health, health_told, fall: vox_core::health::Fall::default(), fly: Default::default(), dead: false, breath, blob: Vec::new(), pose_n: 0, found, walk: start.filter(|_| owned || self.cfg.shadow_walk).map(|at| walk::Walk::new(at, self.cfg.scale()).owned_by_server(owned)), history: Default::default() });
+        // after `Welcome`: the stamina and cooldowns they left with
+        if let Some(pc) = vitals.and_then(Vitals::into_combat) {
+            self.restore_combat(conn, id, pc);
+        }
         // a signed-in account that joins here for real is no ghost here any more (ghosts.rs): a crossing
         // does not show the same account twice
         if let Some(a) = account {

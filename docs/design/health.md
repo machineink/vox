@@ -1,5 +1,7 @@
 # Design: health and damage (0.5.0)
 
+See also: [combat.md](combat.md) for abilities, hits and agents' health.
+
 - **Status:** built (0.5.0). The owner's answers are under "Decisions taken for 0.5.0"; the work
   was split into the beads below.
 - **Builds on:** [controls-and-hud.md](controls-and-hud.md) ("Inventory and health: who decides",
@@ -28,12 +30,31 @@ player, and kept nowhere else.
   next to `moves` and `fell`, which already exist for the same kind of reason. It is not in the
   world's SQLite database, not in a snapshot and not in the zone format. The world's blocks are
   saved; a player's passing state is not.
-- You join, and arrive through a doorway, at full health.
+- You join, and arrive through a doorway, at full health, unless you left that world alive less
+  than a minute ago (**Leaving and coming back**, below).
 
 **Why not saved:** `controls-and-hud.md:197-198` saves *inventories* with the world, but health
 that survived a restart would leave players stuck at one half-heart with nothing to heal them but
 time. Full health on arrival is also the cheap rule. The price is that a portal hop heals you.
 That is an owner question (below).
+
+**Leaving and coming back.** Since there is combat, a full join must not be a heal. When a
+signed-in player leaves a world with damage on while alive (the link drops, a newer connection
+replaces it, or they go through a doorway), the world keeps what they had for 60 s
+(`KEPT_VITALS_S`): long enough for a dropped link, a restarted client or a step out and back.
+A join by the same account in that time, a promoted watcher's too, gets it back and is told:
+
+- health as it was. The time away is not made up (at most the one half-heart that was due);
+- breath as it was;
+- stamina and cooldowns as if they had stayed: they run on the world's clock, so stamina comes back
+  while away and cooldowns run down ([combat.md](combat.md)). The swing's lock too, though the client
+  is not told of that one.
+
+Later, a join is full as before. The dead keep nothing: they come back the way a death sends
+them, and a death makes their older resume tokens stale, so a dropped link is no way back to the
+place they died. Guests (no account) and witnesses (no damage) are as before. It is in memory
+only (at most 4,096 accounts), so a world that restarts has forgotten. A fall in progress is not
+kept.
 
 **Rejected:** storing health in the directory. It would make every hit a network call, and
 `controls-and-hud.md:181-182` already says the server of the world decides.
@@ -133,7 +154,8 @@ for a fall.
    at the spawn, sets `p.at` and sends `ToClient::Correct` (`world.rs:5376-5382`), and health goes
    back to full. That path also clears `dead`: today it does not know the flag, so without this
    a respawned player would stay dead and the next death would be ignored.
-4. You come out of Limbo, and into any other world, at full health.
+4. You come out of Limbo, and into any other world, at full health (a world you left alive less
+   than a minute ago gives you back what you had: section a).
 
 There is no penalty beyond the trip. There is no backpack to drop yet
 (`controls-and-hud.md:195-196` plans one for survival inventories). Respawn points are still a
@@ -264,6 +286,7 @@ The owner said to build every design as written and, for each open question, to 
 this note proposes. In the order of the questions above:
 
 1. **A portal hop heals.** Health is not carried in the ticket; you arrive at full health.
+   (Changed since: a hop out and back within a minute does not heal, section a.)
 2. **Falls:** none up to 4 m, then 1 half-heart per whole metre beyond (24 m kills at full health).
    No gravity factor: orbit's 9.81 takes the same height rule.
 3. **`vox.players.damage` and `heal`:** World and Account authorities only. A Pack's call is

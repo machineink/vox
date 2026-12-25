@@ -106,8 +106,8 @@ choice below takes the simplest path, with no migration of world data.
   and any live token of the account is admitted (its own place, so harmless). The same holds after
   the book drops an account (it keeps 4,096): a live token of that account may be admitted again,
   and that is accepted. A token is not issued to a player who is dead (it would bring them back
-  where they died, and the account's newest nonce stays as it was); a resumed player starts at full
-  health, as any join does.
+  where they died); a death also makes the account's older tokens stale. A resumed player's health
+  is as any join's ([health.md](health.md), **Leaving and coming back**).
 - A resume never passes `tickets_only`, `max_players` or the witness rules, and is ignored in
   Limbo.
 - `Hello` gains `resume: Option<String>`. On a redial of the same world the client sends its

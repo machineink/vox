@@ -338,7 +338,7 @@ impl WorldState {
         let now_secs = self.started.elapsed().as_secs_f64();
         self.far.edit(cell, |c| self.world.get(c), &self.cfg.far_classes, now_secs);
         self.snap_changed.insert(vox_format::zone_of(ChunkKey::of(cell)));
-        let lit_by = (block != 0 && block == self.rules.fire_block && self.cfg.fire).then_some((cell, by.account));
+        let lit_by = (block != 0 && block == self.rules.fire_block && self.cfg.fire && sim_switches(&self.applied).fire).then_some((cell, by.account));
         let broke = (old != 0).then_some((by.name, by.account, cell));
         self.broadcast_edits(vec![a]);
         Ok(BlockEffects { old, broke, lit_by })

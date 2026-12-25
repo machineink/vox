@@ -1,0 +1,38 @@
+{
+ "version": 1,
+ "agents": [
+  {
+   "id": "crypt_skeleton",
+   "name": "Skeleton",
+   "look": {"character": "cat_ninja"},
+   "profile": "crypt_walker",
+   "brain": "crypt_melee",
+   "speed": 1.4,
+   "roles": ["mob"],
+   "factions": ["crypt"],
+   "combat": {"hp": 12, "abilities": ["cleave"], "aggro": 4}
+  },
+  {
+   "id": "crypt_archer",
+   "name": "Archer",
+   "look": {"character": "cat_pirate"},
+   "profile": "crypt_walker",
+   "brain": "crypt_archer",
+   "speed": 1.2,
+   "roles": ["mob"],
+   "factions": ["crypt"],
+   "combat": {"hp": 8, "abilities": ["shoot"], "aggro": 10}
+  },
+  {
+   "id": "crypt_lord",
+   "name": "Crypt Lord",
+   "look": {"character": "cat_royal"},
+   "profile": "crypt_walker",
+   "brain": "crypt_boss",
+   "speed": 1.0,
+   "roles": ["mob"],
+   "factions": ["crypt"],
+   "combat": {"hp": 20, "abilities": ["cleave", "slam"], "aggro": 14}
+  }
+ ]
+}

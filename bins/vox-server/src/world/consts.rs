@@ -134,6 +134,13 @@ pub(super) fn to_server_kind(msg: &ToServer) -> &'static str {
         ToServer::Stamp { .. } => "Stamp",
         ToServer::Promote { .. } => "Promote",
         ToServer::Order { .. } => "Order",
+        ToServer::Ability { .. } => "Ability",
+        ToServer::EquipItem { .. } => "EquipItem",
+        ToServer::UnequipItem { .. } => "UnequipItem",
+        ToServer::UseItem { .. } => "UseItem",
+        ToServer::DropItem { .. } => "DropItem",
+        ToServer::Pickup { .. } => "Pickup",
+        ToServer::Input { .. } => "Input",
     }
 }
 

@@ -536,6 +536,7 @@ impl WorldState {
             packs: pack_defs.clone(),
         };
         let mut rules = sim::Rules::from_palette_with(names, rules_json, &pack_defs);
+        let walk_blocks = walk_blocks::WalkBlocks::new(names, rules_json, &pack_defs, &rules);
         // the packs' circuit parts and reaction rows join the base files in pack order; a pack row
         // that does not check refuses the open, while a bad base file only logs (signed-packs.md section 7)
         let circuit_base = cfg.circuits_json.as_deref().unwrap_or(NO_CIRCUITS);
@@ -621,6 +622,8 @@ impl WorldState {
             .as_ref()
             .and_then(|t| t.planet.as_deref())
             .map_or(0, |p| far::identity(p, cfg.bounds, &cfg.places, &cfg.palette, &cfg.far_classes));
+        // only the open that seeds a party's copy fills its rooms: a restart must not put the mobs twice
+        let encounters = if reseeded { encounters::Encounter::open(&cfg) } else { None };
         let mut s = WorldState {
             agents,
             cfg,
@@ -667,6 +670,7 @@ impl WorldState {
             spawn,
             settings,
             started: Instant::now(),
+            agent_history: HashMap::new(),
             last_flush: Instant::now(),
             weather,
             weather_at: Instant::now(),
@@ -694,6 +698,7 @@ impl WorldState {
             held: Vec::new(),
             doors_at: Instant::now(),
             resumes: ResumeBook::default(),
+            kept_vitals: HashMap::new(),
             resume_at: Instant::now(),
             limbo_at: Instant::now(),
             health_at: Instant::now(),
@@ -715,15 +720,20 @@ impl WorldState {
             plan_at: Instant::now(),
             fire,
             rules,
+            walk_blocks,
             flora,
             sim_tick,
             script_tick,
             sim_at: Instant::now(),
+            governor: governor::Governor::default(),
+            repl: replicate::Flush::new(),
             sim_seed,
             sim_expose: HashMap::new(),
             sim_env_override: None,
             sim_logged_at: 0,
             snow: snow::SnowSweep::new(),
+            drops: Default::default(),
+            encounters,
             snow_logged_at: 0,
             wet: wet::WetSweep::new(),
             wet_logged_at: 0,

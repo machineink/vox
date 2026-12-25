@@ -3,6 +3,7 @@
 
 mod idem;
 mod kept;
+mod kept_vitals;
 mod build_queue;
 mod borrowed;
 mod border;
@@ -43,3 +44,12 @@ mod planet_waypoints;
 mod waypoints;
 mod resume;
 mod prepare;
+mod inventory;
+mod combat;
+mod combat_seams;
+mod governor;
+mod pose_interest;
+mod walk;
+mod walk_shapes;
+mod encounters;
+mod rewind;

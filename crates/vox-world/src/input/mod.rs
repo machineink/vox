@@ -83,10 +83,17 @@ pub enum Action {
     /// build mode for a gamepad (`client::pad_build`): the shoulders pick a shape by chord, the
     /// left stick sizes it, and it is painted in a pattern. Press again to leave.
     BuildMode,
+    /// switch between building and fighting (`combat`): in combat mode a click targets and attacks
+    /// and the number keys use abilities.
+    CombatMode,
+    /// drink the first healing potion in your bag (`items`, `hud` strip). Added last.
+    QuickUse,
+    /// open the journal: your quests, under way and done (`journal`). Added last.
+    Journal,
 }
 
 impl Action {
-    pub const ALL: [Action; 28] = [
+    pub const ALL: [Action; 31] = [
         Action::Forward,
         Action::Backward,
         Action::Left,
@@ -115,6 +122,9 @@ impl Action {
         Action::PushToTalk,
         Action::VoiceChannel,
         Action::BuildMode,
+        Action::CombatMode,
+        Action::QuickUse,
+        Action::Journal,
     ];
 
     /// What it's called on the controls screen and in hints.
@@ -148,6 +158,9 @@ impl Action {
             Action::PushToTalk => "Push to talk",
             Action::VoiceChannel => "Voice channel",
             Action::BuildMode => "Build mode",
+            Action::CombatMode => "Combat mode",
+            Action::QuickUse => "Use potion",
+            Action::Journal => "Journal",
         }
     }
 

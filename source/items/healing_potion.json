@@ -1,0 +1,110 @@
+{
+ "def": {
+  "id": "healing_potion",
+  "name": "Healing potion",
+  "tags": [
+   "item",
+   "consumable"
+  ],
+  "pivot": [
+   3,
+   0,
+   3
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ]
+   ],
+   "height": 2
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   6,
+   9,
+   6
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      4,
+      4,
+      4
+     ],
+     "mat": "glass",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      4,
+      2,
+      4
+     ],
+     "mat": "red",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      2,
+      5,
+      2
+     ],
+     "to": [
+      3,
+      6,
+      2
+     ],
+     "mat": "glass",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      2,
+      7,
+      2
+     ],
+     "to": [
+      3,
+      7,
+      3
+     ],
+     "mat": "wood",
+     "tone": 2
+    }
+   }
+  ]
+ }
+}

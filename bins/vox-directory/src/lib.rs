@@ -85,6 +85,7 @@ use vox_core::auth::{self, Character, Claims, SigningKey};
 
 pub mod game;
 mod editors;
+mod quests;
 pub mod people;
 mod rename;
 mod launcher;
@@ -260,6 +261,20 @@ impl Catalogue {
     }
 }
 
+impl Directory {
+    /// How many dungeon copies a party may open in an hour, 1 to 1000 (`--instances-per-hour`).
+    /// Unset it is `game::INSTANCES_PER_HOUR`; a test rig raises it so one party can open many.
+    pub fn set_instances_per_hour(&self, n: i64) {
+        self.0.instances_per_hour.store(n.clamp(1, 1000), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Whether an account with no party gets a one-member party when it enters a dungeon
+    /// (`--solo-dungeons`). Off unless set: dungeons are for raid parties.
+    pub fn set_solo_dungeons(&self, on: bool) {
+        self.0.solo_dungeons.store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 struct Inner {
     db: Mutex<Connection>,
     key: SigningKey,
@@ -288,6 +303,10 @@ struct Inner {
     oauth: std::sync::OnceLock<oauth::OAuth>,
     /// passkeys' relying party and ceremonies (`set_passkeys`); unset: their routes answer 404
     passkeys: std::sync::OnceLock<passkeys::Passkeys>,
+    /// copies of dungeons a party may open in an hour (`set_instances_per_hour`); a test rig raises it
+    instances_per_hour: std::sync::atomic::AtomicI64,
+    /// a lone account entering a dungeon gets a party of one (`set_solo_dungeons`); off by default
+    solo_dungeons: std::sync::atomic::AtomicBool,
     /// the tiles the operators let witnesses into (`--witness-tile`), set at start (`witness.rs`)
     witness_tiles: Mutex<Vec<String>>,
     /// each account's last world from the worlds' reports, for friends to see (`presence.rs`)

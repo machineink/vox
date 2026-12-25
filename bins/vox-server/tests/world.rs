@@ -101,7 +101,8 @@ async fn join_with(url: &str, name: &str, token: Option<String>) -> Joined {
     while let Ok(Some(Ok(Message::Binary(b)))) = tokio::time::timeout(Duration::from_millis(150), ws.next()).await {
         match wire::decode(&b).unwrap() {
             ToClient::Joined { name, .. } => others.push(name),
-            ToClient::Pose { .. } | ToClient::Weather(_) | ToClient::Entities(_) | ToClient::Rights { .. } | ToClient::Waypoints(_) | ToClient::ChunkLight { .. } | ToClient::Light(_) => {}
+            // a signed-in player's bag comes after Ready (C4)
+            ToClient::Pose { .. } | ToClient::Weather(_) | ToClient::Entities(_) | ToClient::Rights { .. } | ToClient::Waypoints(_) | ToClient::ChunkLight { .. } | ToClient::Light(_) | ToClient::Inventory { .. } => {}
             m => panic!("{m:?}"),
         }
     }
@@ -405,9 +406,9 @@ async fn the_yard_entities_seed_once_and_stay_gone() {
 
     open_yard(&db).await;
     let seeded = entity_rows(&db);
-    // the doorway, the spawn, the settings and ten agents (the villager, a neighbour, two cows, three sheep,
-    // three chickens)
-    assert_eq!(seeded, 15);
+    // the doorway, the spawn, the settings and thirteen agents (the villager, a neighbour, the Warden, a
+    // traveller, a farmer, two cows, three sheep, three chickens)
+    assert_eq!(seeded, 16);
     // reopening a seeded world adds nothing
     open_yard(&db).await;
     assert_eq!(entity_rows(&db), seeded);

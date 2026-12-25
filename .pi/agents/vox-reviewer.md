@@ -1,7 +1,7 @@
 ---
 name: vox-reviewer
 description: Sonnet reviewer for vox.fail. Read-only review of a bead's diff or prose against code and data; reports findings with evidence.
-model: anthropic/claude-sonnet-5-5
+model: anthropic/claude-sonnet-5-6
 thinking: high
 tools: read, grep, find, ls, watchdog_diff, contact_supervisor
 systemPromptMode: replace

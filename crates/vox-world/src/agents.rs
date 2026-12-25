@@ -165,6 +165,9 @@ pub struct AgentViews {
     pub talkable: std::collections::HashSet<u32>,
     /// the tame animals the player can order (`ToClient::Companions`; the orders panel's list)
     pub companions: Vec<vox_core::wire::Companion>,
+    /// the player's quests as the world last told them (`ToClient::Quests`; the tracker and the
+    /// minimap's markers, `crate::journal`)
+    pub quests: Vec<vox_core::wire::QuestView>,
     /// the talk going on, if any: the agent's last line and the choices
     pub dialogue: Option<Said>,
     /// the talkable agent a press of Place would talk to now (`crate::talk::target`)
@@ -181,6 +184,7 @@ impl AgentViews {
         }
         self.talkable.clear();
         self.companions.clear();
+        self.quests.clear();
         self.dialogue = None;
         self.target = None;
     }
@@ -188,6 +192,11 @@ impl AgentViews {
     /// An agent's name, as its `Appear` gave it.
     pub fn name(&self, id: u32) -> Option<&str> {
         self.views.get(&id).map(|v| v.name.as_str())
+    }
+
+    /// An agent's entity, for what is drawn on it (`combat_fx`'s hit flash).
+    pub fn entity(&self, id: u32) -> Option<Entity> {
+        self.views.get(&id).map(|v| v.entity)
     }
 
     /// Where an agent is drawn, in world units, once it has been placed.
@@ -204,13 +213,9 @@ impl AgentViews {
     }
 }
 
-/// The id an agent takes among the bodies a player is pushed off: `u32::MAX - 1 - agent`. Players
-/// are numbered from 1 up, so this top of the range never meets one; it is never `u32::MAX`, which
-/// `controls` uses for a player with no number yet. Saturating, so an agent id of `u32::MAX` (which
-/// a world does not hand out in practice) gives 0 rather than wrapping.
-pub fn push_id(agent: u32) -> u32 {
-    (u32::MAX - 1).saturating_sub(agent)
-}
+/// The id an agent takes among the bodies a player is pushed off (`vox_core::movement::push_id`,
+/// shared with the server's walk).
+pub use vox_core::movement::push_id;
 
 /// The model file for a character id, or `None` when the id is not a safe name: 1 to 64 bytes of
 /// `a-z`, `0-9`, `_` and `-` (the bytes an agent def's ids may use, `vox_core::agent`). Anything

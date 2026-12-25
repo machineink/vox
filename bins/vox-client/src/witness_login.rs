@@ -6,6 +6,10 @@
 //! the password ever reaches the log. A witness token is not a player's token (the world reads it
 //! only as a witness), so it never goes into `launch-code.txt`.
 //!
+//! Player mode (`--play-login <name>`, `VOX_PLAY_PASSWORD`) signs in the same way but asks for the
+//! player's own launch token (`POST /api/token`), so a script runs as a normal player (a witness may
+//! not enter a dungeon). It is not saved either, and neither it nor the password reaches the log.
+//!
 //! The choice and the reading of the directory's answer are pure and tested here. The two HTTP
 //! calls are not tested (they need a directory); `tools/dev/` runs the real one.
 
@@ -129,7 +133,7 @@ fn read_json(body: &mut ureq::Body) -> Value {
 /// session row). Best effort: the witness token is all the witness needs, and a failed call changes
 /// nothing it does, so its result is not looked at.
 fn sign_out(agent: &ureq::Agent, base: &str, cookie: &str) {
-    let _ = agent.post(&format!("{base}/api/signout")).header("Cookie", format!("vox_session={cookie}")).send_empty();
+    let _ = agent.post(&endpoint(base, "/api/signout")).header("Cookie", format!("vox_session={cookie}")).send_empty();
 }
 
 /// The value of the `vox_session` cookie in the directory's `Set-Cookie` lines (`vox_session=<hex>;
@@ -147,6 +151,18 @@ pub fn session_cookie<'a>(set_cookies: impl IntoIterator<Item = &'a str>) -> Opt
 /// The errors are the directory's own messages or a plain reason; neither carries the password or
 /// a token.
 pub fn fetch(base: &str, name: &str, password: &str) -> Result<Witness, String> {
+    parse_answer(&with_session(base, name, password, "/api/witness/token")?)
+}
+
+/// The address of one of the directory's calls: the checked `base` and the call's path. The password
+/// and the tokens go only to addresses made here, from the directory the caller gave.
+fn endpoint(base: &str, path: &str) -> String {
+    format!("{base}{path}")
+}
+
+/// Signs in as `name`, then `POST`s `{}` to `path` with the session and gives the JSON answer; the
+/// session is signed out as soon as the call is over, whatever it said.
+fn with_session(base: &str, name: &str, password: &str, path: &str) -> Result<Value, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .max_redirects(0)
@@ -155,7 +171,7 @@ pub fn fetch(base: &str, name: &str, password: &str) -> Result<Witness, String> 
         .into();
     let signin_body = json!({ "name": name, "password": password }).to_string();
     let mut signin = agent
-        .post(&format!("{base}/api/signin"))
+        .post(&endpoint(base, "/api/signin"))
         .header("Content-Type", "application/json")
         .send(signin_body)
         .map_err(|e| format!("couldn't reach the directory ({e})"))?;
@@ -170,7 +186,7 @@ pub fn fetch(base: &str, name: &str, password: &str) -> Result<Witness, String> 
     }
     .ok_or("the directory did not give a session")?;
     let token_call = agent
-        .post(&format!("{base}/api/witness/token"))
+        .post(&endpoint(base, path))
         .header("Content-Type", "application/json")
         .header("Cookie", format!("vox_session={cookie}"))
         .send(String::from("{}"));
@@ -182,7 +198,39 @@ pub fn fetch(base: &str, name: &str, password: &str) -> Result<Witness, String> 
     if !(200..300).contains(&status) {
         return Err(crate::steam::failure_text(status, &answer));
     }
-    parse_answer(&answer)
+    Ok(answer)
+}
+
+/// The player's launch token and name in the directory's answer to `POST /api/token`: the token
+/// must be a readable `v1.` token (`steam::token_from_answer`), and the name a plain one.
+pub fn parse_player_answer(json: &Value) -> Result<(String, String), String> {
+    let token = crate::steam::token_from_answer(json)?;
+    let name = json["name"].as_str().map(str::trim).filter(|n| !n.is_empty() && !n.chars().any(char::is_control)).ok_or("the directory's answer had no name")?;
+    Ok((token, name.to_string()))
+}
+
+/// Signs in as the player `name` and asks for the launch token: `POST /api/signin`, then
+/// `POST /api/token` (the session is signed out after). The errors carry neither the password nor
+/// the token.
+pub fn fetch_player(base: &str, name: &str, password: &str) -> Result<(String, String), String> {
+    parse_player_answer(&with_session(base, name, password, "/api/token")?)
+}
+
+/// What player mode signs in with: the player's token and name from the directory. The password
+/// comes from `VOX_PLAY_PASSWORD`, never the command line; without it this is an error.
+pub fn start_player(login: &str, env_password: Option<&str>, directory: &str) -> Result<(String, String), String> {
+    let name = login.trim();
+    if name.is_empty() {
+        return Err("--play-login needs a name".into());
+    }
+    let Some(password) = env_password.filter(|p| !p.is_empty()) else {
+        return Err("--play-login needs VOX_PLAY_PASSWORD in the environment (never on the command line)".into());
+    };
+    let base = directory_base(directory)?;
+    let (token, signed_in) = fetch_player(&base, name, password).map_err(|e| clean_text(&e))?;
+    // the name stays out of the log (a support bundle may carry it); the token never goes in
+    vox_world::note!("[witness] signed in as a player for a script run");
+    Ok((token, signed_in))
 }
 
 /// What witness mode signs in with for this start. `Ok(Some((token, name)))` gives the token and,
@@ -363,5 +411,34 @@ mod tests {
         assert_eq!(session_cookie(["vox_session=; Path=/"]), None);
         assert_eq!(session_cookie(["vox_session=a b; Path=/"]), None);
         assert_eq!(session_cookie(["vox_session=a%20b; Path=/"]), None);
+    }
+
+    #[test]
+    fn witness_login_player_mode_needs_the_password_from_the_environment() {
+        let err = start_player("Sam", None, "https://vox.fail").unwrap_err();
+        assert!(err.contains("VOX_PLAY_PASSWORD"), "{err}");
+        assert!(start_player("Sam", Some(""), "https://vox.fail").is_err(), "an empty password is none");
+        assert!(start_player("  ", Some("pw"), "https://vox.fail").unwrap_err().contains("needs a name"));
+    }
+
+    #[test]
+    fn witness_login_every_call_goes_to_the_directory_given() {
+        let base = directory_base("http://127.0.0.1:7700/").unwrap();
+        assert_eq!(endpoint(&base, "/api/signin"), "http://127.0.0.1:7700/api/signin");
+        assert_eq!(endpoint(&base, "/api/token"), "http://127.0.0.1:7700/api/token");
+        assert_eq!(endpoint(&base, "/api/signout"), "http://127.0.0.1:7700/api/signout");
+    }
+
+    #[test]
+    fn witness_login_player_mode_refuses_a_plain_http_directory_before_any_call() {
+        assert!(start_player("Sam", Some("pw"), "http://example.com").is_err());
+    }
+
+    #[test]
+    fn witness_login_a_witness_token_is_not_a_player_token() {
+        // the player's answer must hold a v1. token: a witness token is refused, and the error does not carry it
+        let err = parse_player_answer(&json!({ "token": GOOD, "expires": 5, "name": "Sam" })).unwrap_err();
+        assert!(!err.contains(GOOD), "{err}");
+        assert!(parse_player_answer(&json!({ "expires": 5, "name": "Sam" })).is_err());
     }
 }

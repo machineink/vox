@@ -3,10 +3,11 @@
 //! moves", steps 3 and 4). A [`Mover`] only moves through [`Body::travel`]; nothing sets its
 //! position. Positions are in blocks, speeds in blocks a second, and a tick is 100 ms.
 
-use vox_core::body::{Body, PLAYER_HALF, STEP_UP, push_apart};
-use vox_core::in_blocks;
+use vox_core::body::{Body, STEP_UP};
+use vox_core::movement::push_from_others;
 use vox_core::moves::{GRAVITY, MAX_SPEED, TERMINAL_FALL};
 use vox_core::world::Cell;
+use vox_core::{Scale, in_blocks};
 
 /// A waypoint counts as reached when the feet are this close to its centre, horizontally.
 const REACH: f32 = 0.3;
@@ -18,11 +19,6 @@ const STUCK_TICKS: u64 = 20;
 const GIVE_UP_AFTER: u8 = 3;
 /// The longest step the caller may ask for, in seconds.
 const MAX_DT: f32 = 0.25;
-/// Others farther than this (3 m) are not looked at for a push.
-const PUSH_REACH: f32 = in_blocks(3.0);
-/// The push players use (`vox-world` `controls.rs`): a 0.1 m dead zone and at most 1 m/s.
-const PUSH_DEAD_ZONE: f32 = in_blocks(0.1);
-const PUSH_MAX: f32 = in_blocks(1.0);
 
 /// An agent's body and the path it walks.
 #[derive(Debug)]
@@ -86,6 +82,17 @@ impl Mover {
         self.set_path(Vec::new(), tick);
     }
 
+    /// Shoves the body by `delta` blocks (a knock-back) through the same collision as a step: it
+    /// stops at a wall and climbs what a walk would. A non-finite shove does nothing. The stuck
+    /// count is told the tick so a shove is not mistaken for a stall.
+    pub(crate) fn push(&mut self, solid: impl Fn(Cell) -> bool, delta: [f32; 3], tick: u64) {
+        if delta.iter().any(|v| !v.is_finite()) {
+            return;
+        }
+        self.body.travel(solid, delta, STEP_UP);
+        self.progress_at = tick;
+    }
+
     /// Where the feet are, in blocks.
     pub(crate) fn at(&self) -> [f32; 3] {
         self.body.pos
@@ -140,23 +147,13 @@ impl Mover {
             }
             _ => (0.0, 0.0),
         };
-        // and be pushed off the others the players push with; the sum is capped as a player's is,
-        // so a crowd pushes no harder than one body
-        let mut push = [0.0f32; 2];
-        for &(id, o) in others {
-            if id == self.id || horizontal(pos, o) > PUSH_REACH {
-                continue;
-            }
-            // agents are sized for quarter-metre worlds until they take the world's scale
-            // (docs/design/world-block-size.md, step 5)
-            let [px, pz] = push_apart(pos, o, 2.0 * PLAYER_HALF, PUSH_DEAD_ZONE, PUSH_MAX, self.id < id, vox_core::body::PLAYER_HEIGHT);
-            push[0] += px;
-            push[1] += pz;
-        }
-        let n = push[0].hypot(push[1]);
-        if n > PUSH_MAX {
-            push = push.map(|v| v * PUSH_MAX / n);
-        }
+        // and be pushed off the others by the rule the players use (`vox_core::movement`): the
+        // sum is capped as a player's is, so a crowd pushes no harder than one body. Agents are
+        // sized for quarter-metre worlds until they take the world's scale
+        // (docs/design/world-block-size.md, step 5). Ids are agent ids, which fit a `u32`.
+        let to_id = |id: u64| u32::try_from(id).unwrap_or(u32::MAX);
+        let near: Vec<(u32, [f32; 3])> = others.iter().filter(|&&(id, _)| id != self.id).map(|&(id, o)| (to_id(id), o)).collect();
+        let push = push_from_others(pos, to_id(self.id), &near, Scale::Quarter);
         vx += push[0];
         vz += push[1];
 
@@ -199,7 +196,7 @@ mod tests {
     use super::*;
     use std::collections::HashSet;
     use vox_art::Rng;
-    use vox_core::body::PLAYER_HEIGHT;
+    use vox_core::body::{PLAYER_HALF, PLAYER_HEIGHT};
 
     const DT: f32 = 0.1;
 

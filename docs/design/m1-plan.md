@@ -1,6 +1,6 @@
 # M1: the first playable slice (plan)
 
-Status: proposed, 2026-12-19; revised the same day after the opus plan review (decisions L1 to L14 in section 3) and again after its re-review (decisions RR1 to RR9, also in section 3). Nothing here is built. Epic: `vox-1eg.16`. Plan review: `vox-1eg.16.90`.
+Status: proposed, 2026-12-19; revised the same day after the opus plan review (decisions L1 to L14 in section 3) and again after its re-review (decisions RR1 to RR9, also in section 3). Built by 2026-12-24, with one gate not passed: `--authoritative-moves` stays off (section 9, risk 2). Epic: `vox-1eg.16`. Plan review: `vox-1eg.16.90`.
 Related: [ADR 0023](../decisions/0023-engine-realms-and-identity.md) (realms and rulesets),
 [ADR 0024](../decisions/0024-planet-scale.md) (planet scale), [combat.md](combat.md),
 [campaigns-and-quests.md](campaigns-and-quests.md), [audit-2026-12-19-engine-rendering.md](audit-2026-12-19-engine-rendering.md).
@@ -28,8 +28,9 @@ existing `vox-p2k.*` beads. A writer bead closes after its own review passes (se
 What `m1.witness` proves, and what it does not. It plays the quest as a player, with loot (at least 40
 more coins in the bag after the boss than at the start) and the hand-in. It does not exercise
 authoritative movement: the rig runs `--trust-moves` (the script's `world:goto` needs it, `commands.rs:20-25`) and `--authoritative-moves`
-is off by default. Authoritative movement is proven by A11 to A13's own tests and by A16's final load
-table (section 9, risk 2).
+is off by default. Authoritative movement has A11 to A13's own tests and A16's load table
+for its cost, and its gate with a real client is **not passed** (`tools/dev/walk_gate.sh`,
+docs/design/load-test-2026-12-20.md, `vox-1eg.22`), so it stays off (section 9, risk 2).
 
 ## 3. Decisions the plan makes
 
@@ -82,7 +83,7 @@ two differ.
 | # | Decision | Beads |
 | --- | --- | --- |
 | RR1 | **One clock for rewind.** History entries (A14) and `at_time` (B12, A18) are in world seconds: `WorldState::clock_s()` is the seconds since the world started, read from one monotonic source the world thread already has (A4 adds it if missing, beside the fast tick). Agent time converts to it at the tick (`aw.tick as f64 * DT` is not used for rewind). A14's `rewound(at_s: f64)` takes world seconds; `tick_of` is dropped. | A4, A14, B12, A18 |
-| RR2 | **The divergence gate is read in shadow mode.** A11's shadow mode (the server simulates, the client is still authoritative) measures `walk_diverge_max_m`; A2b's bots (signed in with a directory key, so A13 does not treat them as guests) and A16's run report it with `--authoritative-moves off` and shadow on. A13's owner gate cites that number. A2b names the walk (trees and stairs) as a fixed bot route. | A2b, A11, A13, A16 |
+| RR2 | **The divergence gate is read in shadow mode.** A11's shadow mode (the server simulates, the client is still authoritative) measures `walk_diverge_max_m`; A2b's bots (signed in with a directory key, so A13 does not treat them as guests) and A16's run report it with `--authoritative-moves off` and `--shadow-walk on`. A13's owner gate needs that number from a real client (`tools/dev/walk_gate.sh`), not from the bots, which model the server with its own step; it was not passed (section 9, risk 2). A2b names the walk (trees and stairs) as a fixed bot route. | A2b, A11, A13, A16 |
 | RR3 | **Push is shared pure code.** A8 moves `push_from_others` and its constants (`controls.rs:133` and the consts it uses) into `vox_core::movement` as pure functions; A9a makes vox-world call them; A11 calls the same function on the server with server positions. | A8, A9a, A11 |
 | RR4 | **Order of the two busiest server files.** `world/message.rs`: B10 -> C3 -> C5 -> C7 -> B12 -> D5 -> C10 -> A6 -> A10 -> A11 -> A14 -> A13. `world/combat.rs`: B12 -> B13 -> B14 -> C11 -> A18. Every dependency these chains imply is in `bd`; `bd dep cycles` found none, so none was removed. | all in the chains |
 | RR5 | **Other shared files.** D4 starts after A4 (the `Event` enum in `lib.rs`); A6 (`vox-p2k.14`) already comes after D4 through C10 -> D5 -> D4, so a D4 -> A6 edge would be a cycle and is not added. A4 starts after C4 (`config.rs`). D12 starts after A0 (`tools/ci/file_budget.txt`). `vox-p2k.28` starts after C7 (`world/sim_tick.rs`). C13 starts after B18, and D7 after C12 and C13 (vox-world `lib.rs`, `hud.rs`, `client/mod.rs`, `receive.rs`). | A4, C4, D4, D7, D12, C7, C13 |
@@ -213,6 +214,77 @@ touched by `.6` and `.9`, `bins/vox-client/src/lib.rs` by `.4`, `.6` and `.9`, a
 `.6` and `.7`. `vox-p2k.5` is also needed by D11. Each render bead says that listed files may not
 grow and ends with `bash tools/ci/file_budget.sh`.
 
+`vox-p2k.4` (far plane fitted to the zoom) is parked on branch `m1/P4`; its speed-up target moved
+to `vox-p2k.6`, which no longer waits for it in practice.
+
+Results of the top-down beads, from the bench (`tools/dev/topdown_bench.sh`). Each number is a
+single run on an AMD Radeon 890M laptop, so read them as a direction, not a measurement with an
+error bar.
+
+| Bead | View | Before | After |
+| --- | --- | --- | --- |
+| `vox-p2k.6` | home `diablo13_default`, frame median | 28.1 ms (the audit's `home.diablo13_high`; the desktop default is High) | 9.65 ms (first run), 12.77 ms (after its fix round) |
+| `vox-p2k.6` | GPU main opaque | 11.6 ms | 2.73 ms (first run), 4.94 ms (after its fix round) |
+| `vox-p2k.6` | `far_rings` | about 11,500 (the audit); about 10,000 in the p2k.4 runs | 0 |
+| `vox-p2k.7` | zoom 13, frame median (idle machine, against `m1/integration`) | 10.20 ms | 9.34 ms |
+| `vox-p2k.7` | zoom 13, GPU main opaque | 2.59 ms | 2.20 ms |
+| `vox-p2k.7` | zoom 45, frame median | 7.77 ms | 10.00 ms (worse; noted, not fixed here) |
+
+### The M1 performance gate, measured 2026-12-23 and 24
+
+**Passed, against the proposed target** (median frame 16.7 ms or less at zoom 13, default tier, and
+no far rings, on the Home tile and the generated dungeon; the owner sets the real target).
+
+`tools/dev/topdown_bench.sh`, 600 frames a run after an 8 s warm-up (45 s in runs 4 and 5), vsync
+off, on the same AMD Radeon 890M laptop with nothing else building. The code is `m1/integration`
+with bead `vox-1eg.16.138`; what merged after it changes nothing Home draws. `diablo13_default`:
+
+| Run | Home: median / p95 ms | `far_rings` max |
+| --- | --- | --- |
+| 1 | 15.88 / 23.14 | 0 |
+| 2 | 15.01 / 18.93 | 0 |
+| 3 | 8.61 / 10.76 | 0 |
+| 4 (45 s warm-up) | 8.94 / 10.91 | 0 |
+| 5 (45 s warm-up) | 9.08 / 11.36 | 0 |
+
+The generated dungeon, measured on 2026-12-24 with `vox-1eg.16.141` (its new light and lower rock),
+standing in the boss room:
+
+| Run | Dungeon: median / p95 ms | `far_rings` max |
+| --- | --- | --- |
+| 1 | 5.35 / 6.07 | 0 |
+| 2 | 5.74 / 6.44 | 0 |
+| 3 | 5.58 / 6.14 | 0 |
+
+**The dungeon's figures before 2026-12-24 (3.8 to 4.4 ms here, and any earlier `dungeon` row) are not
+valid:** the bench stood at the crypt's outer corner, where a plain world starts a player, looking at
+little but sky. It now goes to the boss room. No monster is in view: they come only in a party's own copy.
+
+
+**After merging `main` (0.8.6, with its new foliage), 2026-12-25,** the code this milestone ships, 20 s
+warm-up. Another program was building on the machine that evening, so a run counts only if no compiler
+ran during it (three of six; the others are not listed):
+
+| Run | Home, zoom 13: median / p95 ms | Home, zoom 45 | Dungeon, zoom 13 | Dungeon, zoom 45 | `far_rings` max |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 10.14 / 92.58 | 10.84 / 54.86 | 5.52 / 5.89 | 4.59 / 5.13 | 0 |
+| 2 | 8.99 / 10.81 | 9.39 / 12.26 | 5.39 / 5.92 | 4.59 / 5.07 | 0 |
+| 3 | 9.41 / 11.31 | 9.88 / 12.49 | 5.32 / 5.87 | 4.64 / 5.12 | 0 |
+
+Run 1's Home medians pass, but 138 and 222 of its 600 frames took over 16.7 ms: something stalled it, and
+what is not known. The notes below are on the runs before the merge.
+
+- **Home is about 9 ms, with slow runs near 16 ms.** In run 1 only `diablo13_default` was slow; its
+  variants took 5.8 to 8.9 ms. In run 2 `diablo13_farOff` (16.60 ms) and `diablo13_noCloudSh`
+  (12.64 ms) were slow too. A slow run also turned up once in
+  `home.diablo45_default` (run 4, 16.63 ms). The cause
+  is not known. Two guesses: the desktop pacing the window near the display's 60 Hz, or the host
+  still making the tile's ground (Home's default is the first view a fresh host serves, and it was
+  not slow after the 45 s warm-up). In the slow default runs 255 and 171 of the 600 frames took
+  over 16.7 ms.
+- **Zoom 45 on Home** is 8.64 to 9.39 ms in four runs and 16.63 ms in one.
+- The generated dungeon is about 5.5 ms at zoom 13 and 4.9 ms at zoom 45, well inside the target.
+
 ## 5. Order
 
 Waves are the earliest start by dependency, as `bd` has them after the review fixes, with as many
@@ -307,7 +379,7 @@ Each default is what the bead implements. The owner can change it before the bea
 | Instance cap | `--instances-per-hour` 3; the M1 rig passes 30 | C14, D15 | Sizing C |
 | Warden | Yard files (`data/levels/yard.agents/`). A fresh tile gets him. The live tile (39,154) does not gain him from a place that is already marked: an editor places him or the tile is reseeded | D9 | Sizing D, risk 2 |
 | Bag | `bags.db`, one per host; per account, not per character | C4 | Sizing C, decisions 1 and 3 |
-| Perf gate | Median frame 16.7 ms at zoom 13 on the Home tile and the generated dungeon, default tier. A proposal; confirm after the first bench run (the dungeon run comes after D10) | P2 | Sizing D, section 3.3 |
+| Perf gate | Median frame 16.7 ms at zoom 13 on the Home tile and the generated dungeon, default tier. A proposal, met on 2026-12-23 and again after merging main on 2026-12-25 (section 4, the M1 performance gate); the owner confirms the target | P2 | Sizing D, section 3.3 |
 | Planet shape | Cylinder in M1. Owner answer 6 (cube-sphere) is the target for M2 | (M2) | [realms-and-identity.md](realms-and-identity.md) section 9 |
 | PvP | Off; the hook exists | B12 | Owner answer 2 |
 | Combat default | Real time in the M1 dungeon; turn-based deferred | B1 to B18 | Owner answer 1 |
@@ -336,15 +408,19 @@ it into `BodyView::bodies(at_time)`, so the rewind is wired in M1. It is asked o
    a modified client can stand anywhere. Hits are server-decided, but attacker and target positions
    are only budget-checked. B12 is safe for instances, not for open play. The M1 rig runs
    `--trust-moves` and leaves `--authoritative-moves` off, so `m1.witness` never exercises
-   authoritative movement: A11 to A13's own tests and A16's final load table (`walk_diverge_max_m`
-   against the 0.05 m gate) are its proof.
+   authoritative movement: A11 to A13's own tests cover it and A16's load table gives its cost. The
+   gate (`walk_diverge_max_m` below 0.05 m) needs a real client, not the bots, and was not passed on
+   2026-12-23: up to 2.9 m (`vox-1eg.22`). The flag stays off.
 3. **Decals on `BlockMaterial` are unverified.** B18 starts with a 30-minute spike. The fallback is a
    ground-draped mesh, which may look noisy on uneven terrain.
 4. **Quest and reward races.** D4 saves each book change as it happens (a step change is rare) and
    flushes on leave as a backstop, so an instance's read at join finds the planet's write. A world
    that crashes before a write lands, or a crossing faster than the write's retry, can still lose
-   the last quest event. Reward payment is at least once: a crash between the bag write and the
-   `paid` flag pays twice. It cannot lose a reward silently.
+   the last quest event. Reward payment is at most once: the `paid` row is saved and confirmed
+   first, and the bag is written after. A crash between the two loses that reward. So does a world
+   whose own paid write was stored but whose answer was lost: it drops the claim with a warning
+   naming the account and quest. If two worlds claim at once, only the one whose write was stored
+   pays. It never pays twice.
 5. **Size budgets are tight.** `lib.rs` is at 1384 of 1384 until A0 moves `Config` out. `controls.rs`
    is 1189 of 1200 until B15 moves the file's test module (about `:925` to the end) to `client/controls/tests.rs` (RR7). `receive.rs` is 1171 of
    1200, so each new arm is one line calling a helper. `witness.rs` is 1605 lines (its listed 1789

@@ -3,7 +3,7 @@
 //!
 //! `--directory-url` (with `VOX_WORLD_SECRET`), `--max-players`, `--max-watchers`, `--witnesses <a,b>` (local play only, refused with a
 //! directory: guests of those names are witnesses) `--no-witness` (refuse witness tokens and tickets), `--max-witnesses <n>` and `--witness-triggers` (a witness's position sets off the world's box triggers),
-//! `--trust-moves`, `--voice-radius <blocks>`, `--directory-key <hex or file>` with `--guests`, `--no-snapshots`,
+//! `--trust-moves`, `--solo-dungeons` (a signed-in player alone may ask for a dungeon: use it with the directory's flag of the same name), `--voice-radius <blocks>`, `--directory-key <hex or file>` with `--guests`, `--no-snapshots`,
 //! `--oxen [<binary>]` (or `VOX_OXEN`), `--snapshot-every <seconds>`, `--props <folder>`, `--packs <folder>` (unpacked content packs, by BLAKE3), `--signed-packs <folder>` (the signed packs' folder, by default `<db>.signed-packs`), `--signed-packs-official-key <hex>` (the official signed packs' key), and `--editors-all` (local play and tests
 //! only, refused with a directory: every signed-in player may make advanced edits, with no question to the
 //! directory), `--link-base <ws url>` (where this host answers, for links to neighbouring worlds; by default
@@ -30,6 +30,36 @@
 //! the most full detail and far rings a world grants a view: a client asks for what its device can draw
 //! (`--detail high` asks for 192 m) and gets no more than this. Each metre is the server's work and
 //! memory per player, so a public world keeps the default; local play can give more.
+//! `--fast-hz <10 to 60>` (the fast tick's rate, 25 by default; out of range is clamped).
+//!
+//! `--authoritative-moves on|off` (off by default; the owner decides the default, as this changes who
+//! decides a player's position for plots and portals): the server's own walk of each player's
+//! `Input` is where they are, and their pose moves nothing. Ignored with `--trust-moves`; witnesses
+//! and guests in worlds without sign-in keep the old path. Editing flight and `VOX_FEEL_*` are not
+//! modelled by the server: an editor flying at the editor's speed is held to the default speed.
+//! A body is moved only while its player's poses come (within 0.25 s), so a client that sends none
+//! cannot walk on out of the others' sight.
+//! Do not recommend it on until all of these hold (world/walk.rs):
+//! - `walk_diverge_max_m` in shadow mode (this flag off, `--shadow-walk on`, a real client sending
+//!   `Input`) is below 0.05 m on a walk through trees and stairs (`tools/dev/walk_gate.sh`; the bots' figure is not this gate).
+//!   It was not on 2026-12-23: up to 2.9 m (docs/design/load-test-2026-12-20.md; vox-1eg.22);
+//! - the server checks more of a pose than that it can hold a place (today a modified client that
+//!   sends junk, or one old tick, still moves while the others do not see it): vox-1eg.17;
+//! - a player can walk before their avatar has loaded (the client sends no pose until then, so they
+//!   are pulled back), and at 2 to 3 frames a second: vox-1eg.17;
+//! - it is accepted that a silent player hangs: with no `Input`, or no pose, their body is not
+//!   stepped, so one who stops in mid-air stays there, as the pose's path allows too;
+//! - the server learns of every move the client makes on its own (vox-1eg.20). Today it misses two,
+//!   and shadow mode cannot show them (there the walk takes the pose): a held crossing slow to dial
+//!   while the player walks loses commands (more than about a third of a second's), and the step out
+//!   of a doorway on arrival sends none. Each ends with the player pulled back.
+//!
+//! `--shadow-walk on|off` (off by default): for a player the server does not own, on steps a walk of
+//! their `Input` that only measures (the `walk_*` stats) and changes nothing for players. Turn it on
+//! to read those stats, for the gate above. It is off otherwise for its cost: with 50 players 3 to 4
+//! ms of each 40 ms fast tick on an AMD laptop (docs/design/load-test-2026-12-20.md). Off drops
+//! their commands as they come, and the stats read 0 unless some players are owned. It has no effect
+//! on an owned player.
 
 use std::{path::PathBuf, time::Duration};
 
@@ -100,8 +130,30 @@ pub fn apply(cfg: &mut Config, args: &[String]) -> Result<(), String> {
             .filter(|r| *r <= vox_core::wire::MAX_VIEW_RINGS)
             .ok_or_else(|| format!("--view-rings takes 0 to {}, not {v:?}", vox_core::wire::MAX_VIEW_RINGS))?;
     }
+    // the fast tick's rate: a number outside the range is taken at its nearest end
+    if let Some(v) = arg("--fast-hz") {
+        let hz = v.parse::<u32>().map_err(|_| format!("--fast-hz takes a number of beats a second, 10 to 60, not {v:?}"))?;
+        cfg.fast_hz = hz.clamp(10, 60);
+    }
     // test and automation worlds: positions as players report them, unchecked
     cfg.trust_moves = has("--trust-moves");
+    // the server's walk as where players are (see the module doc)
+    match arg("--authoritative-moves").as_deref() {
+        Some("on") => cfg.authoritative_moves = true,
+        Some("off") => cfg.authoritative_moves = false,
+        None if !has("--authoritative-moves") => cfg.authoritative_moves = false,
+        _ => return Err("--authoritative-moves takes off or on".into()),
+    }
+    // whether the walk is stepped to be measured, for players the server does not own
+    match arg("--shadow-walk").as_deref() {
+        Some("on") => cfg.shadow_walk = true,
+        Some("off") => cfg.shadow_walk = false,
+        None if !has("--shadow-walk") => cfg.shadow_walk = false,
+        _ => return Err("--shadow-walk takes off or on".into()),
+    }
+    // with the directory's `--solo-dungeons`: a lone player may ask for a dungeon (the directory makes
+    // their party and still refuses what it must), so its doorway does not show closed to them
+    cfg.solo_dungeons = has("--solo-dungeons");
     // local play and tests only: every signed-in player is an editor (see `Config::editors_all`).
     // With a directory it would make every account an editor, so the two are refused together.
     cfg.editors_all = has("--editors-all");
@@ -312,6 +364,35 @@ mod tests {
     }
 
     #[test]
+    fn authoritative_move_flag_is_off_by_default_and_takes_on_or_off() {
+        let mut c = Config::new(":memory:", vec!["grass".into()]);
+        assert!(!c.authoritative_moves);
+        apply(&mut c, &args("x")).unwrap();
+        assert!(!c.authoritative_moves);
+        apply(&mut c, &args("x --authoritative-moves on")).unwrap();
+        assert!(c.authoritative_moves);
+        apply(&mut c, &args("x --authoritative-moves off")).unwrap();
+        assert!(!c.authoritative_moves);
+        assert!(apply(&mut c, &args("x --authoritative-moves")).is_err());
+        assert!(apply(&mut c, &args("x --authoritative-moves yes")).is_err());
+    }
+
+    #[test]
+    fn walk_shadow_flag_is_off_by_default_and_takes_on_or_off() {
+        let mut c = Config::new(":memory:", vec!["grass".into()]);
+        assert!(!c.shadow_walk);
+        apply(&mut c, &args("x --shadow-walk on")).unwrap();
+        assert!(c.shadow_walk);
+        apply(&mut c, &args("x --shadow-walk off")).unwrap();
+        assert!(!c.shadow_walk);
+        apply(&mut c, &args("x --shadow-walk on")).unwrap();
+        apply(&mut c, &args("x")).unwrap();
+        assert!(!c.shadow_walk);
+        assert!(apply(&mut c, &args("x --shadow-walk")).is_err());
+        assert!(apply(&mut c, &args("x --shadow-walk no")).is_err());
+    }
+
+    #[test]
     fn packs_allow_loopback_is_for_local_play() {
         assert!(!signed_packs_allow_loopback(&args("x")).unwrap());
         assert!(signed_packs_allow_loopback(&args("x --signed-packs-allow-loopback")).unwrap());
@@ -332,6 +413,10 @@ mod tests {
         apply(&mut c, &args("x --max-players 8 --trust-moves --snapshot-every 60")).unwrap();
         assert_eq!(c.max_players, 8);
         assert!(c.trust_moves);
+        assert!(!c.solo_dungeons, "off unless asked");
+        let mut solo = Config::new("/var/lib/vox/yard.db", vec![]);
+        apply(&mut solo, &args("x --solo-dungeons")).unwrap();
+        assert!(solo.solo_dungeons, "--solo-dungeons turns it on");
         assert_eq!(c.snapshot_every, Duration::from_secs(60));
         assert_eq!(c.props, PathBuf::from("data/props"));
         apply(&mut c, &args("x --props /srv/props")).unwrap();
@@ -444,6 +529,20 @@ mod tests {
             let mut c = Config::new("a.db", vec![]);
             assert!(apply(&mut c, &args(bad)).is_err(), "{bad} was taken");
         }
+    }
+
+    #[test]
+    fn fast_tick_hz_flag_is_clamped() {
+        let mut c = Config::new("a.db", vec![]);
+        assert_eq!(c.fast_hz, 25);
+        apply(&mut c, &args("x --fast-hz 40")).unwrap();
+        assert_eq!(c.fast_hz, 40);
+        apply(&mut c, &args("x --fast-hz 1")).unwrap();
+        assert_eq!(c.fast_hz, 10);
+        apply(&mut c, &args("x --fast-hz 500")).unwrap();
+        assert_eq!(c.fast_hz, 60);
+        assert!(apply(&mut c, &args("x --fast-hz often")).is_err());
+        assert!(apply(&mut c, &args("x --fast-hz -3")).is_err());
     }
 
     #[test]

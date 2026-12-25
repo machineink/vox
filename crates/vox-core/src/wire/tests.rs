@@ -372,8 +372,8 @@ fn the_largest_packs_message_stays_a_frame() {
 }
 
 #[test]
-fn protocol_is_21_and_welcome_carries_signed_packs() {
-    assert_eq!(PROTOCOL, 21);
+fn protocol_is_22_and_welcome_carries_signed_packs() {
+    assert_eq!(PROTOCOL, 22);
     let pack = |i: usize| PackUse {
         name: format!("pack-{i}"),
         publisher: "ab".repeat(32),
@@ -596,8 +596,8 @@ fn a_guests_look_keeps_the_model_and_nothing_worn() {
 }
 
 #[test]
-fn the_protocol_is_21_with_server_built_looks() {
-    assert_eq!(PROTOCOL, 21);
+fn the_protocol_is_22_with_server_built_looks() {
+    assert_eq!(PROTOCOL, 22);
 }
 
 #[test]
@@ -608,4 +608,402 @@ fn a_pack_model_is_a_name_and_a_hash_never_a_path() {
     assert!(Look::decode(&look("../../x@.glb")).is_none());
     assert!(Look::decode(&look(&format!("/abs:x@{hash}"))).is_none());
     assert!(Look::decode(&look("models/blue.glb")).is_some());
+}
+
+fn combat_events() -> Vec<CombatEvent> {
+    use crate::combat::Who;
+    vec![
+        CombatEvent::Hit { from: Who::Player(1), to: Who::Agent(9), amount: 3, kill: true, at: [16, -32, 48] },
+        CombatEvent::AgentHp { id: 9, hp: 4, max: 10 },
+        CombatEvent::Resources { stamina: 80, max: 100 },
+        CombatEvent::Cooldown { id: "slash".into(), secs_x10: 15 },
+        CombatEvent::Started { who: Who::Agent(9), id: "heavy_swing".into(), cast_x10: 6 },
+        CombatEvent::Telegraph { shot_or_zone: 5, shape: TelegraphShape::Arc { deg: 90, reach_x4: 12 }, at: [1, 2, 3], yaw: 128, secs_x10: 8 },
+        CombatEvent::Telegraph { shot_or_zone: 6, shape: TelegraphShape::Circle { r_x4: 20 }, at: [1, 2, 3], yaw: 0, secs_x10: 8 },
+        CombatEvent::Telegraph { shot_or_zone: 7, shape: TelegraphShape::Line { len_x4: 40, w_x4: 4 }, at: [1, 2, 3], yaw: 64, secs_x10: 8 },
+        CombatEvent::ShotGone { id: 3, at: [10, 20, 30], hit: true },
+        CombatEvent::Refused { seq: 77, why: 2 },
+        CombatEvent::Loot { item: "bone".into(), count: 2 },
+        CombatEvent::Down { id: 9 },
+        CombatEvent::Up { id: 9 },
+    ]
+}
+
+#[test]
+fn combat_messages_round_trip() {
+    let ability = ToServer::Ability { id: "arrow".into(), aim: [1.5, 2.0, -3.0], target: Some(12), seq: 9 };
+    assert_eq!(decode::<ToServer>(&encode(&ability)).unwrap(), ability);
+    let none = ToServer::Ability { id: "slash".into(), aim: [0.0; 3], target: None, seq: 0 };
+    assert_eq!(decode::<ToServer>(&encode(&none)).unwrap(), none);
+
+    let events = combat_events();
+    assert!(sane_combat(&events));
+    for e in &events {
+        let m = ToClient::Combat(vec![e.clone()]);
+        assert_eq!(decode::<ToClient>(&encode(&m)).unwrap(), m);
+    }
+    let all = ToClient::Combat(events);
+    assert_eq!(decode::<ToClient>(&encode(&all)).unwrap(), all);
+
+    let shots = vec![ShotState { id: 1, ability_kind: 0, at: [16, 32, 48], vel: [-5, 0, 9] }, ShotState { id: 2, ability_kind: 1, at: [0, 0, 0], vel: [i16::MIN, i16::MAX, 0] }];
+    assert!(sane_shots(&shots));
+    let m = ToClient::Shots(shots);
+    assert_eq!(decode::<ToClient>(&encode(&m)).unwrap(), m);
+}
+
+#[test]
+fn a_combat_list_over_the_cap_is_refused() {
+    let hp = CombatEvent::AgentHp { id: 1, hp: 1, max: 1 };
+    assert!(sane_combat(&vec![hp.clone(); MAX_COMBAT_EVENTS]));
+    assert!(!sane_combat(&vec![hp; MAX_COMBAT_EVENTS + 1]));
+    let shot = ShotState { id: 1, ability_kind: 0, at: [0; 3], vel: [0; 3] };
+    assert!(sane_shots(&vec![shot; MAX_SHOTS_SENT]));
+    assert!(!sane_shots(&vec![shot; MAX_SHOTS_SENT + 1]));
+}
+
+#[test]
+fn combat_ids_and_agent_ids_are_checked() {
+    let cd = |id: &str| [CombatEvent::Cooldown { id: id.into(), secs_x10: 1 }];
+    assert!(sane_combat(&cd("a_1")));
+    assert!(sane_combat(&cd(&"a".repeat(MAX_COMBAT_ID))));
+    assert!(!sane_combat(&cd(&"a".repeat(MAX_COMBAT_ID + 1))));
+    assert!(!sane_combat(&cd("")));
+    assert!(!sane_combat(&cd("Slash")));
+    assert!(!sane_combat(&cd("a b")));
+    assert!(!sane_combat(&[CombatEvent::Loot { item: "bad-id".into(), count: 1 }]));
+    assert!(!sane_combat(&[CombatEvent::Down { id: 0 }]));
+    assert!(!sane_combat(&[CombatEvent::Up { id: 0 }]));
+}
+
+#[test]
+fn an_ability_needs_a_clean_id_and_a_finite_aim() {
+    assert!(sane_ability("slash", &[1.0, 2.0, 3.0]));
+    assert!(!sane_ability("slash", &[f32::NAN, 0.0, 0.0]));
+    assert!(!sane_ability("slash", &[0.0, f32::INFINITY, 0.0]));
+    assert!(!sane_ability("slash", &[0.0, 0.0, f32::NEG_INFINITY]));
+    assert!(!sane_ability("", &[0.0; 3]));
+    assert!(!sane_ability("Slash", &[0.0; 3]));
+    assert!(!sane_ability(&"a".repeat(MAX_COMBAT_ID + 1), &[0.0; 3]));
+}
+
+#[test]
+fn only_shots_of_the_combat_messages_may_be_dropped() {
+    assert!(ToClient::Shots(vec![]).droppable());
+    assert!(!ToClient::Combat(vec![]).droppable());
+}
+
+#[test]
+fn the_last_older_variants_keep_their_numbers() {
+    // pinned from the tree before `Ability`, `Combat` and `Shots` were appended: the variant's
+    // index (postcard varint) is the first byte
+    let order = encode(&ToServer::Order { agent: 5, order: 1 });
+    let companions = encode(&ToClient::Companions(vec![]));
+    let ability = encode(&ToServer::Ability { id: String::new(), aim: [0.0; 3], target: None, seq: 0 });
+    let combat = encode(&ToClient::Combat(vec![]));
+    let shots = encode(&ToClient::Shots(vec![]));
+    assert_eq!(order, [28, 5, 1]);
+    assert_eq!(companions, [42, 0]);
+    assert_eq!(ability[0], order[0] + 1);
+    assert_eq!(combat[0], companions[0] + 1);
+    assert_eq!(shots[0], companions[0] + 2);
+}
+
+fn drops() -> Vec<DropChange> {
+    vec![
+        DropChange::Appear { drop: 7, item: "bone".into(), count: 3, at: [1.5, -2.0, 30.25] },
+        DropChange::Gone { drop: 7 },
+    ]
+}
+
+#[test]
+fn item_messages_round_trip() {
+    let msgs = [
+        ToServer::EquipItem { item: "iron_sword".into() },
+        ToServer::UnequipItem { slot: 2 },
+        ToServer::UseItem { item: "bread".into() },
+        ToServer::DropItem { item: "bone".into(), count: 5 },
+        ToServer::Pickup { drop: 9 },
+    ];
+    for m in msgs {
+        assert_eq!(decode::<ToServer>(&encode(&m)).unwrap(), m);
+    }
+    let bag = vec![ItemStack { id: "bone".into(), count: 2 }, ItemStack { id: "iron_sword".into(), count: 1 }];
+    let equipped = vec![(0u8, "iron_sword".to_string())];
+    assert!(sane_inventory(&bag, &equipped));
+    let inv = ToClient::Inventory { coins: 120, bag, equipped };
+    assert_eq!(decode::<ToClient>(&encode(&inv)).unwrap(), inv);
+    let empty = ToClient::Inventory { coins: 0, bag: vec![], equipped: vec![] };
+    assert_eq!(decode::<ToClient>(&encode(&empty)).unwrap(), empty);
+
+    assert!(sane_drops(&drops()));
+    let d = ToClient::Drops(drops());
+    assert_eq!(decode::<ToClient>(&encode(&d)).unwrap(), d);
+}
+
+#[test]
+fn an_inventory_over_the_caps_is_refused() {
+    let stack = ItemStack { id: "bone".into(), count: 1 };
+    assert!(sane_inventory(&vec![stack.clone(); MAX_BAG_STACKS], &[]));
+    assert!(!sane_inventory(&vec![stack; MAX_BAG_STACKS + 1], &[]));
+    let slots = |n: usize| (0..n).map(|i| (i as u8, "bone".to_string())).collect::<Vec<_>>();
+    assert!(sane_inventory(&[], &slots(MAX_EQUIPPED)));
+    assert!(!sane_inventory(&[], &slots(MAX_EQUIPPED + 1)));
+}
+
+#[test]
+fn an_inventory_needs_slots_in_range_and_not_repeated() {
+    let at = |slot: u8| [(slot, "bone".to_string())];
+    assert!(sane_inventory(&[], &at(0)));
+    assert!(sane_inventory(&[], &at(MAX_EQUIPPED as u8 - 1)));
+    assert!(!sane_inventory(&[], &at(MAX_EQUIPPED as u8)));
+    assert!(!sane_inventory(&[], &at(255)));
+    let twice = [(1u8, "bone".to_string()), (1u8, "iron_sword".to_string())];
+    assert!(!sane_inventory(&[], &twice), "one slot holds one item");
+    assert!(sane_slot(0) && sane_slot(MAX_EQUIPPED as u8 - 1));
+    assert!(!sane_slot(MAX_EQUIPPED as u8) && !sane_slot(255));
+}
+
+#[test]
+fn a_drop_needs_a_clean_id_and_a_count_above_zero() {
+    assert!(sane_drop_item("bone", 1));
+    assert!(sane_drop_item("bone", u16::MAX));
+    assert!(!sane_drop_item("bone", 0));
+    assert!(!sane_drop_item("", 1));
+    assert!(!sane_drop_item("Bone", 1));
+    assert!(!sane_drop_item(&"a".repeat(MAX_ITEM_ID + 1), 1));
+}
+
+#[test]
+fn an_inventory_needs_clean_ids_and_counts_above_zero() {
+    let bag = |id: &str, count: u32| [ItemStack { id: id.into(), count }];
+    assert!(sane_inventory(&bag("a_1", 1), &[]));
+    assert!(sane_inventory(&bag(&"a".repeat(MAX_ITEM_ID), 1), &[]));
+    assert!(!sane_inventory(&bag(&"a".repeat(MAX_ITEM_ID + 1), 1), &[]));
+    assert!(!sane_inventory(&bag("", 1), &[]));
+    assert!(!sane_inventory(&bag("Bone", 1), &[]));
+    assert!(!sane_inventory(&bag("bo\nne", 1), &[]));
+    assert!(!sane_inventory(&bag("bo\u{0}ne", 1), &[]));
+    assert!(!sane_inventory(&bag("bone", 0), &[]));
+    assert!(!sane_inventory(&[], &[(1, "bad id".to_string())]));
+    assert!(!sane_inventory(&[], &[(1, "\u{7}".to_string())]));
+    assert!(sane_item_id("bone"));
+    assert!(!sane_item_id("bo-ne"));
+}
+
+#[test]
+fn a_drop_list_is_checked() {
+    let appear = |item: &str, count: u16, at: [f32; 3]| [DropChange::Appear { drop: 1, item: item.into(), count, at }];
+    assert!(sane_drops(&appear("bone", 1, [0.0; 3])));
+    assert!(!sane_drops(&appear("bone", 0, [0.0; 3])));
+    assert!(!sane_drops(&appear("bone", 1, [f32::NAN, 0.0, 0.0])));
+    assert!(!sane_drops(&appear("bone", 1, [0.0, f32::INFINITY, 0.0])));
+    assert!(!sane_drops(&appear("bone", 1, [0.0, 0.0, f32::NEG_INFINITY])));
+    assert!(!sane_drops(&appear("", 1, [0.0; 3])));
+    assert!(!sane_drops(&appear("Bone", 1, [0.0; 3])));
+    assert!(!sane_drops(&appear("bo\tne", 1, [0.0; 3])));
+    assert!(!sane_drops(&appear(&"a".repeat(MAX_ITEM_ID + 1), 1, [0.0; 3])));
+    let gone = DropChange::Gone { drop: 1 };
+    assert!(sane_drops(&vec![gone.clone(); MAX_DROP_CHANGES]));
+    assert!(!sane_drops(&vec![gone; MAX_DROP_CHANGES + 1]));
+}
+
+#[test]
+fn item_messages_are_not_droppable() {
+    // an `Appear` or `Gone` that is not sent again would leave a drop wrong for good
+    assert!(!ToClient::Drops(drops()).droppable());
+    assert!(!ToClient::Inventory { coins: 0, bag: vec![], equipped: vec![] }.droppable());
+}
+
+#[test]
+fn the_item_variants_come_after_the_combat_ones() {
+    // pinned: `EquipItem` through `Pickup` follow `Ability`, `Inventory` and `Drops` follow `Shots`
+    let ability = encode(&ToServer::Ability { id: String::new(), aim: [0.0; 3], target: None, seq: 0 });
+    let shots = encode(&ToClient::Shots(vec![]));
+    let inv = encode(&ToClient::Inventory { coins: 0, bag: vec![], equipped: vec![] });
+    let drops = encode(&ToClient::Drops(vec![]));
+    assert_eq!(encode(&ToServer::EquipItem { item: String::new() })[0], ability[0] + 1);
+    assert_eq!(encode(&ToServer::UnequipItem { slot: 0 })[0], ability[0] + 2);
+    assert_eq!(encode(&ToServer::UseItem { item: String::new() })[0], ability[0] + 3);
+    assert_eq!(encode(&ToServer::DropItem { item: String::new(), count: 1 })[0], ability[0] + 4);
+    assert_eq!(encode(&ToServer::Pickup { drop: 0 })[0], ability[0] + 5);
+    assert_eq!(inv[0], shots[0] + 1);
+    assert_eq!(drops[0], shots[0] + 2);
+}
+
+fn quest_view(id: &str) -> QuestView {
+    QuestView {
+        id: id.into(),
+        title: "The Crypt's Heart".into(),
+        step_id: "boss".into(),
+        step: 1,
+        steps: 4,
+        text: "Defeat the Crypt Lord.".into(),
+        have: 0,
+        need: 1,
+        done: false,
+        marker: Some([12.5, 3.0, -8.0]),
+    }
+}
+
+#[test]
+fn quests_round_trip() {
+    let msg = ToClient::Quests(vec![quest_view("crypt_heart"), QuestView { marker: None, done: true, ..quest_view("other") }]);
+    assert_eq!(decode::<ToClient>(&encode(&msg)).unwrap(), msg);
+    let ToClient::Quests(v) = &msg else { unreachable!() };
+    assert!(sane_quests(v));
+    assert!(sane_quests(&[]));
+    assert!(!msg.droppable(), "a quest list is not sent again until it changes");
+}
+
+#[test]
+fn quests_come_after_the_item_variants() {
+    // pinned: appended last, so the earlier variants keep their numbers
+    assert_eq!(encode(&ToClient::Quests(vec![]))[0], encode(&ToClient::Drops(vec![]))[0] + 1);
+}
+
+#[test]
+fn quests_are_checked() {
+    let bad = |f: &dyn Fn(&mut QuestView)| {
+        let mut q = quest_view("crypt_heart");
+        f(&mut q);
+        !sane_quests(&[q])
+    };
+    let many = |n: usize| (0..n).map(|i| quest_view(&format!("q{i}"))).collect::<Vec<_>>();
+    assert!(sane_quests(&many(MAX_QUESTS)));
+    assert!(!sane_quests(&many(MAX_QUESTS + 1)));
+    // two quests with one id
+    assert!(!sane_quests(&[quest_view("a"), quest_view("b"), quest_view("a")]));
+    // ids and step ids are names of at most 32 characters
+    assert!(bad(&|q| q.id = String::new()));
+    assert!(bad(&|q| q.id = "Crypt".into()));
+    assert!(bad(&|q| q.id = "a".repeat(MAX_QUEST_ID + 1)));
+    assert!(bad(&|q| q.step_id = String::new()));
+    assert!(bad(&|q| q.step_id = "bo ss".into()));
+    assert!(bad(&|q| q.step_id = "a".repeat(MAX_QUEST_ID + 1)));
+    assert!(!bad(&|q| q.step_id = "a".repeat(MAX_QUEST_ID)));
+    // strings: length and control characters
+    assert!(bad(&|q| q.title = String::new()));
+    assert!(bad(&|q| q.title = "t".repeat(crate::quest::MAX_TITLE + 1)));
+    assert!(!bad(&|q| q.title = "é".repeat(crate::quest::MAX_TITLE)));
+    assert!(bad(&|q| q.title = "The\u{1b}Crypt".into()));
+    assert!(bad(&|q| q.text = String::new()));
+    assert!(bad(&|q| q.text = "t".repeat(crate::quest::MAX_TEXT + 1)));
+    assert!(bad(&|q| q.text = "line\nbreak".into()));
+    // steps
+    assert!(bad(&|q| q.step = q.steps));
+    assert!(bad(&|q| q.steps = 0));
+    assert!(bad(&|q| q.steps = crate::quest::MAX_STEPS as u8 + 1));
+    // progress
+    assert!(bad(&|q| q.have = 2));
+    assert!(bad(&|q| q.need = crate::quest::MAX_COUNT as u16 + 1));
+    // markers
+    assert!(bad(&|q| q.marker = Some([f32::NAN, 0.0, 0.0])));
+    assert!(bad(&|q| q.marker = Some([0.0, f32::INFINITY, 0.0])));
+    assert!(bad(&|q| q.marker = Some([0.0, 0.0, f32::NEG_INFINITY])));
+    assert!(bad(&|q| q.marker = Some([1e38, 0.0, 0.0])));
+    assert!(bad(&|q| q.marker = Some([0.0, -(crate::quest::MAX_COORD as f32) * 2.0, 0.0])));
+    assert!(!bad(&|q| q.marker = Some([crate::quest::MAX_COORD as f32, -(crate::quest::MAX_COORD as f32), 0.0])));
+    // one bad quest refuses the list whole
+    assert!(!sane_quests(&[quest_view("a"), QuestView { step_id: "Boss".into(), ..quest_view("b") }]));
+}
+
+#[test]
+fn quests_sixteen_of_the_longest_fit_in_a_message() {
+    // four bytes a character is the worst case for the strings
+    let q = QuestView {
+        id: "a".repeat(MAX_QUEST_ID),
+        title: "𝔸".repeat(crate::quest::MAX_TITLE),
+        step_id: "b".repeat(MAX_QUEST_ID),
+        text: "𝔸".repeat(crate::quest::MAX_TEXT),
+        have: 999,
+        need: 999,
+        ..quest_view("x")
+    };
+    let all: Vec<_> = (0..MAX_QUESTS).map(|i| QuestView { id: format!("{i:0>32}"), ..q.clone() }).collect();
+    assert!(sane_quests(&all));
+    let bytes = encode(&ToClient::Quests(all));
+    assert!(bytes.len() < MAX_MESSAGE, "{} bytes", bytes.len());
+}
+
+fn cmd(dir: [i8; 2], flags: u8) -> MoveCmd {
+    MoveCmd { dir, flags }
+}
+
+#[test]
+fn wire_input_and_moved_come_last() {
+    // pinned: `Input` follows `Pickup` and `Moved` follows `Quests`, so nothing before them moves
+    let pickup = encode(&ToServer::Pickup { drop: 0 })[0];
+    let input = ToServer::Input { first: 7, cmds: vec![cmd([127, 0], MoveCmd::RUN), cmd([-5, 90], MoveCmd::JUMP | MoveCmd::FLY)] };
+    assert_eq!(encode(&input)[0], pickup + 1);
+    let quests = encode(&ToClient::Quests(vec![]))[0];
+    let moved = ToClient::Moved { seq: 9, at: [1.5, -2.0, 300.25], vy: -3.5, move_v: [0.5, 1.0], grounded: true };
+    assert_eq!(encode(&moved)[0], quests + 1);
+    assert_eq!(decode::<ToServer>(&encode(&input)).unwrap(), input);
+    assert_eq!(decode::<ToClient>(&encode(&moved)).unwrap(), moved);
+}
+
+#[test]
+fn wire_moved_is_droppable_and_input_is_small() {
+    // the next `Moved` replaces a missed one
+    assert!(ToClient::Moved { seq: 0, at: [0.0; 3], vy: 0.0, move_v: [0.0; 2], grounded: false }.droppable());
+    let full = ToServer::Input { first: u32::MAX, cmds: vec![cmd([127, 127], 31); MAX_INPUT_CMDS] };
+    assert!(encode(&full).len() < 64, "{} bytes", encode(&full).len());
+}
+
+#[test]
+fn wire_sane_input_checks_every_field_of_a_command() {
+    assert!(sane_input(&[]));
+    assert!(sane_input(&[cmd([0, 0], 0); MAX_INPUT_CMDS]));
+    assert!(!sane_input(&[cmd([0, 0], 0); MAX_INPUT_CMDS + 1]));
+    // what `quantise` makes is allowed, a full diagonal included
+    for dir in [[1.0, 0.0], [0.0, -1.0], [0.7, 0.7], [-0.7, -0.7], [1.0, 1.0], [0.0, 0.0]] {
+        assert!(sane_input(&[cmd(MoveCmd::quantise(dir), 31)]), "{dir:?}");
+    }
+    assert!(!sane_input(&[cmd([-128, 0], 0)]), "-128 is never made by quantise");
+    assert!(!sane_input(&[cmd([0, -128], 0)]));
+    assert!(!sane_input(&[cmd([127, 127], 0)]), "longer than a full ask");
+    assert!(!sane_input(&[cmd([0, 0], 32)]), "an unknown flag");
+    assert!(!sane_input(&[cmd([0, 0], 0x80)]));
+    assert!(!sane_input(&[cmd([0, 0], 0), cmd([0, 0], 64)]), "one bad command fails the list");
+}
+
+#[test]
+fn wire_pose_blob_at_reads_and_writes_the_first_twelve_bytes() {
+    // a pose as the client writes it: postcard of (at, yaw, pose)
+    #[derive(Serialize)]
+    struct Placed {
+        at: [f32; 3],
+        yaw: f32,
+        pose: Vec<u8>,
+    }
+    let at = [12.5, -3.25, 1000.0];
+    let mut blob = postcard::to_stdvec(&Placed { at, yaw: 0.5, pose: vec![1, 2, 3] }).unwrap();
+    assert_eq!(pose_blob_at(&blob), Some(at));
+    let tail = blob[12..].to_vec();
+    assert!(set_pose_blob_at(&mut blob, [1.0, 2.0, 3.0]));
+    assert_eq!(pose_blob_at(&blob), Some([1.0, 2.0, 3.0]));
+    assert_eq!(&blob[12..], &tail[..], "only the first 12 bytes change");
+    // the same layout decoded with serde
+    #[derive(serde::Deserialize)]
+    struct Head {
+        at: [f32; 3],
+    }
+    let head: Head = postcard::take_from_bytes(&blob).unwrap().0;
+    assert_eq!(head.at, [1.0, 2.0, 3.0]);
+    // a short blob is not read or written
+    assert_eq!(pose_blob_at(&[0; 11]), None);
+    let mut short = [7u8; 11];
+    assert!(!set_pose_blob_at(&mut short, at));
+    assert_eq!(short, [7u8; 11]);
+    assert_eq!(pose_blob_at(&[0; 12]), Some([0.0; 3]));
+    // a position from the network that is not a number is not read
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        for i in 0..3 {
+            let mut at = [1.0; 3];
+            at[i] = bad;
+            let mut b = [0u8; 12];
+            assert!(set_pose_blob_at(&mut b, at));
+            assert_eq!(pose_blob_at(&b), None, "{at:?}");
+        }
+    }
 }

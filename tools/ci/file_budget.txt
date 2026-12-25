@@ -5,7 +5,7 @@ crates/vox-world/src/outdoors.rs 2818
 crates/vox-core/src/tree64.rs 2603
 crates/vox-world/src/client/mod.rs 2385
 bins/vox-server/src/scripting.rs 2359
-crates/vox-core/src/brain.rs 1567
+crates/vox-core/src/brain.rs 1420
 bins/vox-server/src/sim.rs 2213
 crates/vox-core/src/shape.rs 2201
 bins/vox-server/src/far.rs 2190
@@ -14,14 +14,12 @@ bins/vox-client/src/lib.rs 2049
 crates/vox-core/src/signed_pack.rs 1984
 crates/vox-world/src/menu.rs 1901
 crates/vox-world/src/signed_packs.rs 1804
-bins/vox-client/src/witness.rs 1789
 crates/vox-core/src/octree.rs 1781
 crates/vox-world/src/materials.rs 1770
-bins/vox-directory/src/game.rs 1757
+bins/vox-directory/src/game.rs 1759
 crates/vox-world/src/props.rs 1660
 bins/vox-pack/src/main.rs 1538
 crates/vox-world/src/editor/undo.rs 1455
 crates/vox-world/src/editor/mod.rs 1451
-bins/vox-server/src/lib.rs 1384
 bins/vox-server/src/neighbours.rs 1311
 bins/vox-server/src/ghosts.rs 1299

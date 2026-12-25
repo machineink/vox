@@ -173,7 +173,7 @@ Each step is its own pull request and keeps every earlier golden test passing.
   (`VOX_BLESS=1 cargo test` rewrites them), and the generated crypt now uses them.
 - **One dungeon per party.** A raid instance of a generated dungeon is the spec with a seed mixed from the
   instance's id (`DungeonParams::for_instance`): a party's copy has its own layout, and the same one for as long as
-  the instance lives.
+  the instance lives. A party may open three copies an hour; the directory's `--instances-per-hour <n>` raises that for testing.
 - **Templates on a planet.** `planet.ron`'s `sites` lists `(template, tile, at, seed)`; `Planet::set_sites`
   resolves them against the pools (a site that cannot stand, such as an unknown template, a footprint off its
   tile or ground under water, is refused with a line in the host's log) and the planet's layers stamp them with the same structure layer a
@@ -572,8 +572,8 @@ edit, so the route is as public as the world's name and the edge passes it with 
 (and `host.shard.args`, `vox-host.service`, `play-local.sh`, `shards.sh`) and `town=Generated Town=/w/7787/ws`
 in the directory's args, so it shows in the world list the client and the launcher read. It starts on its
 first visit and stops when idle like the other worlds. The generated crypt (`dungeon:generated`) is already
-an instance template under `data/worlds/dungeons`; no doorway in a shipped world leads to it yet (a planet
-`entrances` row in Home would change Home's ground, which is a design call, so none is added). The shrine
+an instance template under `data/worlds/dungeons`; Home has a doorway to it
+([below](#homes-doorway-to-the-generated-crypt-as-built)). The shrine
 is a template placed by `sites`, not a world, so it has no list entry.
 
 ## Planet templates without a restart as built
@@ -607,6 +607,15 @@ not changed (the planet's identity ignores entrances; the map seen from orbit ha
 A party's copy of a generated dungeon has a layout of its own, so no fixed `arrive` could be right. A
 party's instance of a generated world now starts its travellers at its own spawn, where the generator put
 the entrance (`WorldState::arrival`), and `spawn` (what respawns and joins without a ticket use) is that
-point too; the row's `arrive` is a placeholder. Hand-built dungeons and every other world are as before.
+point too; the row's `arrive` is a placeholder. The client is told with `ToClient::Arrived` before `Ready`
+(`send_world`): until then it stands where the ticket said, which was outside the dungeon. A player who
+comes back with a resume token stays where they were. Hand-built dungeons and every other world are as before.
+
+With `open_top` the rock stands 6 blocks over the floors beside it (`OPEN_WALL`), not up to the plan's top:
+from above, a taller near wall hid whoever stood behind it. It keeps that height as far as a running
+jump reaches (`OPEN_RING`), and templates' walls are raised to it, so there is no way up onto the rock
+(`level_the_generated_crypt_has_no_way_up_onto_the_rock` searches for one). The world is lit as a late afternoon
+(`"sky": "earth", "time": 16.5`; a set time holds): at midnight, as the roofed Crypt is, nothing could be seen.
+
 Tests: `home_has_a_doorway_to_the_generated_crypt_beside_the_crypt_gate` and, in
 `a_generated_dungeon_world_is_made_with_its_spawn_and_objective`, the spawn and the arrival.

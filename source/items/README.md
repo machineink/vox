@@ -1,6 +1,6 @@
 # Item sources
 
-The 80 items' models: one prop recipe each, written by `tools/assets/build_items.py` (the art is the
+The 84 items' models: one prop recipe each, written by `tools/assets/build_items.py` (the art is the
 box lists in that script; edit it there, not these files). Build the models with
 
 ```sh

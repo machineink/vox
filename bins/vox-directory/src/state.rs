@@ -182,6 +182,7 @@ impl Directory {
         crate::sessions::migrate(&db)?;
         crate::invites::migrate(&db)?;
         crate::reviews::migrate(&db)?;
+        crate::quests::migrate(&db)?;
         crate::alpha::migrate(&db)?;
         crate::passkeys::migrate(&db)?;
         // accounts' presence switch (off for every account that exists now)
@@ -243,6 +244,8 @@ impl Directory {
                 mailer: std::sync::OnceLock::new(),
                 oauth: std::sync::OnceLock::new(),
                 passkeys: std::sync::OnceLock::new(),
+                instances_per_hour: std::sync::atomic::AtomicI64::new(crate::game::INSTANCES_PER_HOUR),
+                solo_dungeons: std::sync::atomic::AtomicBool::new(false),
                 witness_tiles: Mutex::new(Vec::new()),
                 presence: Mutex::new(HashMap::new()),
                 packs_dir: std::sync::OnceLock::new(),
@@ -424,6 +427,7 @@ impl Directory {
             .route("/api/worlds/editors", post(editors::change).get(editors::list))
             .route("/api/worlds/workspace", post(editors::move_to))
             .route("/api/world/{id}/editor", get(editors::check))
+            .route("/api/world/quests", get(quests::list).put(quests::put))
             .route("/api/world/{id}/rules", get(game::rules))
             .route("/.well-known/oauth-authorization-server", get(oauth::metadata))
             .route("/auth/oauth/authorize", get(oauth::authorize))

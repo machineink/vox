@@ -1,26 +1,29 @@
 //! A player's bag arranged in slots (docs/design/wearable-outfits.md, section 6, option C): 24 bag
 //! slots, a hand that takes a tool, and 4 belt slots, each an item id or empty. The counts are the
-//! shop's `player_bag` table (`agents/shop.rs`, unchanged); the arrangement is kept beside them in
-//! `player_bag_layout` as JSON. The host's `/api/host/bag` route reads and arranges it. Every id is
-//! checked here against `data/items.json` and the account's counts, so a page cannot place what the
-//! account does not hold. Coins are an item in the table but never sit in a slot.
+//! game's `player_bag` table (`inventory.rs`); the arrangement is kept beside them in
+//! `player_bag_layout` as JSON, both in the host's `<data>/bags.db`. The host's `/api/host/bag`
+//! route reads and arranges it through [`read_at`] and [`arrange_at`]. Every id is checked here
+//! against `data/items.json` and the account's counts, so a page cannot place what the account does
+//! not hold. Coins are an item in the table but never sit in a slot. A weapon being worn has left
+//! `player_bag` for `player_equip`: it is listed apart (`loose`) and cannot be arranged.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::OnceLock;
+use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use vox_core::item::Items;
+use vox_core::gear::Slot;
+use vox_core::inventory::{BAG_STACKS, COIN_ITEM};
+
+use crate::agents::trade::items;
+use crate::inventory::{Store, slot_name};
 
 /// Bag slots.
-pub const SLOTS: usize = 24;
+pub const SLOTS: usize = BAG_STACKS as usize;
 /// Belt slots (the quick-use keys 1 to 4 in the game).
 pub const BELT: usize = 4;
 /// The most bytes an item id may have (the same cap `data/items.json` is checked with).
 const MAX_ID: usize = 32;
-/// The player's coins in their bag.
-const COIN_ITEM: &str = "coin_copper";
-
 /// Where each item sits. Slots, hand and belt hold item ids; `None` is empty.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
 #[serde(deny_unknown_fields)]
@@ -50,20 +53,6 @@ pub struct Bag {
     pub belt: Vec<Option<Held>>,
     /// what is held but has no place (the bag is full): shown apart so nothing held is hidden
     pub loose: Vec<Held>,
-}
-
-/// The items every server knows, from the repository's `data/items.json`.
-fn items() -> &'static Items {
-    static ITEMS: OnceLock<Items> = OnceLock::new();
-    ITEMS.get_or_init(|| Items::from_json(include_str!("../../../data/items.json")).expect("data/items.json checks"))
-}
-
-/// Creates the counts table (as the shop does) and the arrangement's table.
-fn create(db: &Connection) -> rusqlite::Result<()> {
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS player_bag(account INTEGER NOT NULL, item TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(account, item));
-         CREATE TABLE IF NOT EXISTS player_bag_layout(account INTEGER PRIMARY KEY, layout TEXT NOT NULL);",
-    )
 }
 
 /// Every item the account holds, coins included, with its count; none at zero.
@@ -123,24 +112,33 @@ fn held(id: &str, counts: &BTreeMap<String, u32>) -> Option<Held> {
     Some(Held { id: id.to_string(), name: item.name.clone(), group: item.group.clone(), stack: item.stack, value: item.value, count: counts.get(id).copied().unwrap_or(0) })
 }
 
-/// The bag of `account`. A new account has no coins (its starter purse is the shop's, given when it
-/// first trades). A stored arrangement that does not parse is read as an empty one.
-pub fn read(db: &Connection, account: i64) -> rusqlite::Result<Bag> {
-    create(db)?;
-    let mut counts = counts(db, account)?;
+/// The weapon the account is wearing, if any: `player_equip` holds it, not `player_bag`.
+fn worn(db: &Connection, account: i64) -> rusqlite::Result<Option<String>> {
+    db.query_row("SELECT item FROM player_equip WHERE account = ?1 AND slot = ?2", params![account, slot_name(Slot::Weapon)], |r| r.get(0)).optional()
+}
+
+/// The bag of `account`, as the tables have it. A stored arrangement that does not parse is read as
+/// an empty one.
+fn read(db: &Connection, account: i64) -> rusqlite::Result<Bag> {
+    // one snapshot: a world moving a weapon on or off must not show it twice, or not at all
+    let db = db.unchecked_transaction()?;
+    let mut counts = counts(&db, account)?;
     let coins = counts.remove(COIN_ITEM).unwrap_or(0);
     let stored: Option<String> = db.query_row("SELECT layout FROM player_bag_layout WHERE account = ?1", params![account], |r| r.get(0)).optional()?;
     let layout = stored.and_then(|s| serde_json::from_str::<Layout>(&s).ok()).unwrap_or_default();
     let settled = settle(&layout, &counts);
+    let placed: BTreeSet<&str> = settled.slots.iter().chain(&settled.belt).flatten().chain(settled.hand.as_ref()).map(String::as_str).collect();
+    let mut loose: Vec<Held> = counts.keys().filter(|id| !placed.contains(id.as_str())).filter_map(|id| held(id, &counts)).collect();
+    // still the player's, so it is shown; named for what it is, since it has no place to be moved to
+    if let Some(item) = worn(&db, account)?.and_then(|id| items().get(&id)) {
+        loose.push(Held { id: item.id.clone(), name: format!("{} (worn in the game)", item.name), group: item.group.clone(), stack: item.stack, value: item.value, count: 1 });
+    }
     Ok(Bag {
         coins,
         slots: settled.slots.iter().map(|s| s.as_deref().and_then(|id| held(id, &counts))).collect(),
         hand: settled.hand.as_deref().and_then(|id| held(id, &counts)),
         belt: settled.belt.iter().map(|s| s.as_deref().and_then(|id| held(id, &counts))).collect(),
-        loose: {
-            let placed: BTreeSet<&str> = settled.slots.iter().chain(&settled.belt).flatten().chain(settled.hand.as_ref()).map(String::as_str).collect();
-            counts.keys().filter(|id| !placed.contains(id.as_str())).filter_map(|id| held(id, &counts)).collect()
-        },
+        loose,
     })
 }
 
@@ -156,7 +154,7 @@ pub enum BagError {
 /// Refused (with a short sentence for the page): a wrong number of slots or belt places, an id over
 /// [`MAX_ID`] bytes, an id the account does not hold (coins included), an id in two places, or a
 /// thing that is not a tool in the hand. A database or encoding error is [`BagError::Internal`].
-pub fn arrange(db: &Connection, account: i64, want: &Layout) -> Result<Bag, BagError> {
+fn arrange(db: &Connection, account: i64, want: &Layout) -> Result<Bag, BagError> {
     let refused = |s: String| BagError::Refused(s);
     let internal = |e: rusqlite::Error| BagError::Internal(e.to_string());
     if want.slots.len() != SLOTS {
@@ -179,7 +177,6 @@ pub fn arrange(db: &Connection, account: i64, want: &Layout) -> Result<Bag, BagE
     {
         return Err(refused(format!("{id} is not a tool, so it does not go in the hand")));
     }
-    create(db).map_err(internal)?;
     let held = counts(db, account).map_err(internal)?;
     for id in seen {
         if !placeable(id, &held) {
@@ -191,13 +188,35 @@ pub fn arrange(db: &Connection, account: i64, want: &Layout) -> Result<Bag, BagE
     read(db, account).map_err(internal)
 }
 
+/// The bag database with `account` in it, as a world's first touch would leave it: old rows and
+/// their arrangement copied from `imports`, else the starter coins.
+fn touched(bags: &Path, imports: &[PathBuf], account: i64) -> Result<Store<'static>, BagError> {
+    let failed = || BagError::Internal(format!("the bag database {} would not open the account", bags.display()));
+    let store = Store::file(bags, imports, "the bag route").ok_or_else(failed)?;
+    store.load(u64::try_from(account).map_err(|_| failed())?).ok_or_else(failed)?;
+    Ok(store)
+}
+
+/// The bag of `account` in the host's bag database, for the Character page.
+pub fn read_at(bags: &Path, imports: &[PathBuf], account: i64) -> Result<Bag, BagError> {
+    let store = touched(bags, imports, account)?;
+    read(store.conn(), account).map_err(|e| BagError::Internal(e.to_string()))
+}
+
+/// Stores the page's arrangement of `account`'s bag, after checking it ([`BagError::Refused`] says
+/// why not), and returns the bag as it now reads.
+pub fn arrange_at(bags: &Path, imports: &[PathBuf], account: i64, want: &Layout) -> Result<Bag, BagError> {
+    let store = touched(bags, imports, account)?;
+    arrange(store.conn(), account, want)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn db() -> Connection {
         let db = Connection::open_in_memory().expect("memory");
-        create(&db).expect("tables");
+        db.execute_batch(crate::inventory::SCHEMA).expect("tables");
         db
     }
 
@@ -319,9 +338,131 @@ mod tests {
     fn a_stored_layout_that_does_not_parse_reads_as_empty() {
         let db = db();
         give(&db, 1, "carrot", 1);
-        create(&db).expect("tables");
         db.execute("INSERT INTO player_bag_layout(account, layout) VALUES (1, 'not json')", []).expect("a row");
         let bag = read(&db, 1).expect("read");
         assert_eq!(bag.slots[0].as_ref().map(|h| h.id.as_str()), Some("carrot"));
+    }
+
+    /// A folder of its own for a test that needs real files; gone when the test ends.
+    struct Dir(PathBuf);
+
+    impl Dir {
+        fn new(what: &str) -> Dir {
+            let dir = std::env::temp_dir().join(format!("vox-bag-{}-{what}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("a folder");
+            Dir(dir)
+        }
+    }
+
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A world of a host, with the host's bag file and import list.
+    fn world(bags: &Path, imports: &[PathBuf]) -> crate::Config {
+        let mut c = crate::Config::new(":memory:", Vec::new());
+        c.bag_db = Some(bags.to_path_buf());
+        c.bag_import = imports.to_vec();
+        c
+    }
+
+    fn in_world<R>(c: &crate::Config, f: impl FnOnce(&Store) -> R) -> R {
+        let mem = Connection::open_in_memory().expect("memory");
+        f(&Store::open(c, &mem).expect("the store opens"))
+    }
+
+    /// Where the id sits, or how many of it are loose.
+    fn count_of(bag: &Bag, id: &str) -> u32 {
+        bag.slots.iter().chain(&bag.belt).flatten().chain(&bag.hand).chain(&bag.loose).filter(|h| h.id == id).map(|h| h.count).sum()
+    }
+
+    #[test]
+    fn loot_added_in_a_world_shows_on_the_route_and_the_arrangement_survives() {
+        let dir = Dir::new("loot");
+        let bags = dir.0.join("bags.db");
+        let c = world(&bags, &[]);
+        assert_eq!(in_world(&c, |s| s.add_item(1, "carrot", 3)), Some(3));
+        let bag = read_at(&bags, &[], 1).expect("read");
+        assert_eq!((bag.coins, count_of(&bag, "carrot")), (crate::inventory::STARTER_COINS, 3));
+        let mut want = empty();
+        want.belt[2] = Some("carrot".into());
+        arrange_at(&bags, &[], 1, &want).expect("arranged");
+        assert_eq!(in_world(&c, |s| s.add_item(1, "carrot", 2)), Some(2));
+        let again = read_at(&bags, &[], 1).expect("read");
+        assert_eq!(again.belt[2].as_ref().map(|h| (h.id.as_str(), h.count)), Some(("carrot", 5)));
+    }
+
+    #[test]
+    fn an_old_planet_bag_and_its_arrangement_appear_on_the_route() {
+        let dir = Dir::new("old");
+        let (bags, planet) = (dir.0.join("bags.db"), dir.0.join("atlas-home.db"));
+        {
+            // as main's shop and page left the planet's database: no bags.db, no import marker
+            let db = Connection::open(&planet).expect("the planet's file");
+            db.execute_batch("CREATE TABLE player_bag(account INTEGER NOT NULL, item TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(account, item));
+                              CREATE TABLE player_bag_layout(account INTEGER PRIMARY KEY, layout TEXT NOT NULL);")
+                .expect("tables");
+            give(&db, 1, "carrot", 4);
+            give(&db, 1, COIN_ITEM, 70);
+            let mut want = empty();
+            want.slots[7] = Some("carrot".into());
+            db.execute("INSERT INTO player_bag_layout(account, layout) VALUES (1, ?1)", params![serde_json::to_string(&want).expect("json")]).expect("a layout");
+        }
+        let imports = [planet.clone()];
+        let bag = read_at(&bags, &imports, 1).expect("read");
+        assert_eq!(bag.coins, 70, "no starter coins on top of an old purse");
+        assert_eq!(bag.slots[7].as_ref().map(|h| (h.id.as_str(), h.count)), Some(("carrot", 4)));
+        // a world sees the same bag, and the old file is not read again
+        assert_eq!(in_world(&world(&bags, &imports), |s| s.load(1).map(|i| (i.coins, i.count("carrot")))), Some((70, 4)));
+        assert_eq!(read_at(&bags, &imports, 2).expect("read").coins, crate::inventory::STARTER_COINS);
+    }
+
+    #[test]
+    fn a_worn_weapon_is_listed_apart_and_cannot_be_placed() {
+        let dir = Dir::new("worn");
+        let bags = dir.0.join("bags.db");
+        let c = world(&bags, &[]);
+        in_world(&c, |s| {
+            assert_eq!(s.add_item(1, "iron_sword", 1), Some(1));
+            assert!(s.equip_item(1, "iron_sword"));
+        });
+        let bag = read_at(&bags, &[], 1).expect("read");
+        assert_eq!(bag.loose.iter().map(|h| (h.id.as_str(), h.count)).collect::<Vec<_>>(), [("iron_sword", 1)]);
+        assert!(bag.loose[0].name.ends_with("(worn in the game)"), "{}", bag.loose[0].name);
+        assert!(bag.slots.iter().chain(&bag.belt).all(Option::is_none) && bag.hand.is_none());
+        let mut want = empty();
+        want.slots[0] = Some("iron_sword".into());
+        assert!(matches!(arrange_at(&bags, &[], 1, &want), Err(BagError::Refused(_))));
+    }
+
+    #[test]
+    fn two_worlds_and_the_route_on_one_file_lose_no_writes() {
+        let dir = Dir::new("race");
+        let bags = dir.0.join("bags.db");
+        let c = world(&bags, &[]);
+        std::thread::scope(|sc| {
+            let loot = |item: &'static str| {
+                let c = &c;
+                move || {
+                    for _ in 0..25 {
+                        assert_eq!(in_world(c, |s| s.add_item(1, item, 1)), Some(1), "{item}");
+                    }
+                }
+            };
+            sc.spawn(loot("carrot"));
+            sc.spawn(loot("wheat"));
+            sc.spawn(|| {
+                for i in 0..25 {
+                    let mut want = empty();
+                    want.slots[i % SLOTS] = None;
+                    arrange_at(&bags, &[], 1, &want).expect("arranged");
+                }
+            });
+        });
+        let bag = read_at(&bags, &[], 1).expect("read");
+        assert_eq!((count_of(&bag, "carrot"), count_of(&bag, "wheat"), bag.coins), (25, 25, crate::inventory::STARTER_COINS));
     }
 }

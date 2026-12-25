@@ -1,0 +1,24 @@
+[package]
+name = "vox-bots"
+version.workspace = true
+edition.workspace = true
+description = "A load tester: headless bots that join a Vox world, walk and pose at 30 Hz, and a table of what that costs."
+
+[dependencies]
+vox-core.workspace = true
+# the in-process world a run starts when it is not given --world
+vox-server.workspace = true
+# the seeded generator the walks use
+vox-art = { path = "../../crates/vox-art" }
+axum.workspace = true
+futures-util.workspace = true
+# the world's settings, which say how a body falls there (`--input`)
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time"] }
+tokio-tungstenite.workspace = true
+# the in-process world logs through tracing; a warning there fails the run
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

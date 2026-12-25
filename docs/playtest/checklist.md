@@ -70,6 +70,30 @@ on next launch** there first: the next run records 30 s of play and the launcher
   that spot.
   - Covered by: `yard-door.witness`.
 
+## M1: The Crypt's Heart (one quest, from above)
+
+`m1.witness` through `tools/dev/m1_accept.sh` checks the quest's steps, the Warden's lines, that
+you arrive at the crypt's own entrance, the boss kill, the boss's coins and the reward (a ring and at least 130 more
+coins; the Warden says 150). It teleports between places. Walking the way (to the doorway, through the crypt to the boss, and
+out), the journal panel (the Heart is shown there, not in the bag), the minimap marker, arriving back at the gate and the log-out are checked by hand.
+
+- [ ] **The view from above is the default.** The game starts looking down on your character.
+  - Covered by: the test `start_camera` in `crates/vox-world/src/client/camera_modes.rs` (the
+    default view); `tools/dev/topdown_bench.sh` measures its frame time (the gate in
+    `docs/design/m1-plan.md`).
+- [ ] **Take the quest.** The Warden stands beside you where you start in the yard. Talk, choose
+  "Any work?", then "I will do it." The journal (J) lists the quest.
+- [ ] **Follow the marker** to the doorway east of the yard and go through. The quest moves on to
+  its next step.
+- [ ] **Walk the crypt.** You arrive in its entrance room, and from above you can see yourself, the rooms
+  and the monsters all the way to the boss. No wall can be climbed.
+  - Covered by: `level_the_generated_crypt_has_no_way_up_onto_the_rock` (`crates/vox-format`) for the walls.
+- [ ] **Defeat the Crypt Lord.** The journal moves on to leaving through the door you came in by,
+  you hold the Heart, and the coins the boss drops reach your bag.
+- [ ] **Leave and hand it in.** The exit door brings you back to the gate on the planet, the
+  Warden's marker shows, and handing in the Heart pays 150 coins and a ring. The quest is done.
+- [ ] **Leave and come back.** Log out and in again mid-quest: the step and the Heart are still there.
+
 ## After the checklist
 
 The next build slice of the connected world (ADR 0020, `docs/design/one-world.md`) waits for your

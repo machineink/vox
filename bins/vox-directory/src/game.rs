@@ -1482,21 +1482,21 @@ pub(crate) async fn rules(State(d): State<Directory>, h: HeaderMap, Path(world):
             Some(entry)
         })
         .collect();
-    // Raid parties with two or more members, so a world can let them talk to each other. The
-    // caps keep one large or spammed table from making this response unbounded. Newest first
-    // (`c.id DESC`), so when there are more than the cap the newest parties are the ones kept.
-    // Finished parties are not filtered out: a finished party can still talk.
+    // Raid parties with two or more members, so a world can let them talk to each other. Capped,
+    // newest kept, so a spammed table stays bounded; finished parties stay (they can still talk).
+    // A world keeps the first party that lists an account, so an instance's own party goes first,
+    // inside the cap too: else a member also in an older party loses kill credit and boss loot.
     let mut st = db
         .prepare(
             "SELECT m.crew, m.account FROM crew_members m WHERE m.crew IN (
                  SELECT c.id FROM crews c JOIN crew_members n ON n.crew = c.id
-                 WHERE c.kind = 'party' GROUP BY c.id HAVING COUNT(*) >= 2 ORDER BY c.id DESC LIMIT ?1)
-             ORDER BY m.crew, m.joined, m.account",
+                 WHERE c.kind = 'party' GROUP BY c.id HAVING COUNT(*) >= 2 ORDER BY c.id IS (SELECT party FROM instances WHERE id = ?2) DESC, c.id DESC LIMIT ?1)
+             ORDER BY m.crew IS (SELECT party FROM instances WHERE id = ?2) DESC, m.crew, m.joined, m.account",
         )
         .map_err(oops)?;
     let mut parties: Vec<Vec<i64>> = Vec::new();
     let mut last = None;
-    for row in st.query_map(params![PARTIES_MAX as i64], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))).map_err(oops)?.flatten() {
+    for row in st.query_map(params![PARTIES_MAX as i64, world], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))).map_err(oops)?.flatten() {
         if last != Some(row.0) {
             parties.push(Vec::new());
             last = Some(row.0);
@@ -1644,7 +1644,8 @@ pub const DUNGEON: &str = "dungeon:";
 /// How long an instance lasts, s: as long as a raid.
 pub const INSTANCE_LENGTH: u64 = RAID_LENGTH;
 /// Copies of dungeons a party may have made in an hour, new or afresh (so it can't roll copies,
-/// reset one by leaving it, or fill the host).
+/// reset one by leaving it, or fill the host): the default; `Directory::set_instances_per_hour`
+/// and `--instances-per-hour` change it.
 pub const INSTANCES_PER_HOUR: i64 = 3;
 
 /// The instance of dungeon `template` for `account`'s party: the one it has (made again on the
@@ -1658,15 +1659,18 @@ async fn instance_for(d: &Directory, account: u64, template: &str) -> Res<String
     let t = now() as i64;
     let (party, id, ends, new) = {
         let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
-        let party: i64 = db
+        let found: Option<i64> = db
             .query_row(
                 "SELECT c.id FROM crews c JOIN crew_members m ON m.crew = c.id WHERE m.account = ?1 AND c.kind = 'party' ORDER BY m.joined DESC LIMIT 1",
                 params![account as i64],
                 |r| r.get(0),
             )
             .optional()
-            .map_err(oops)?
-            .ok_or_else(|| no(StatusCode::FORBIDDEN, "dungeons are for raid parties: go with yours"))?;
+            .map_err(oops)?;
+        let party = match found {
+            Some(p) => p,
+            None => crate::people::solo_party(d, &db, account)?,
+        };
         let have: Option<(String, i64)> = db
             .query_row(
                 "SELECT id, ends FROM instances WHERE party = ?1 AND template = ?2 AND ends > ?3 ORDER BY created DESC LIMIT 1",
@@ -1708,22 +1712,22 @@ async fn instance_for(d: &Directory, account: u64, template: &str) -> Res<String
         let opened: i64 = db
             .query_row("SELECT count(*) FROM instance_opens WHERE party = ?1 AND at > ?2", params![party, t - 3600], |r| r.get(0))
             .map_err(oops)?;
-        if opened >= INSTANCES_PER_HOUR {
+        if opened >= d.0.instances_per_hour.load(std::sync::atomic::Ordering::Relaxed) {
             return Err(no(StatusCode::TOO_MANY_REQUESTS, "your party has opened enough dungeons for now: try again later"));
         }
     }
+    // written down before the host makes it (its world asks for its rules at once); dropped again
+    // unless the host made it, so no row names a world that doesn't exist
+    let row = if new { Some(crate::people::NewInstance::note(d, &id, template, party, t, ends)?) } else { None };
     let r = ask(true).await.map_err(|_| no(StatusCode::SERVICE_UNAVAILABLE, "the dungeons can't be reached just now"))?;
     match r.status().as_u16() {
         200 => {}
         404 => return Err(no(StatusCode::NOT_FOUND, "no such dungeon")),
         _ => return Err(no(StatusCode::SERVICE_UNAVAILABLE, "that dungeon can't be opened just now")),
     }
+    if let Some(row) = row { row.keep() }
     let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     db.execute("INSERT INTO instance_opens (party, at) VALUES (?1, ?2)", params![party, t]).map_err(oops)?;
-    if new {
-        db.execute("INSERT INTO instances (id, template, party, created, ends) VALUES (?1, ?2, ?3, ?4, ?5)", params![id, template, party, t, ends])
-            .map_err(oops)?;
-    }
     Ok(id)
 }
 /// Most raid parties a world's rules list, and most members shown for each.

@@ -9,7 +9,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::time::Duration;
 
-use bevy::{platform::time::Instant, prelude::*};
+use bevy::{light::NotShadowCaster, platform::time::Instant, prelude::*};
 use vox_core::ChunkKey;
 use vox_core::octree::TileKey;
 use vox_core::world::Cell;
@@ -277,7 +277,13 @@ pub struct Spawned {
 /// The entity a ring's next mesh part goes on: the ring itself when it has one part, else a new
 /// child of the ring (so the parts go with it when it is despawned).
 fn part_host(commands: &mut Commands, ring: Entity, single: bool) -> Entity {
-    if single { ring } else { commands.spawn(ChildOf(ring)).id() }
+    // (rings are the far field: past the cascades' reach, or not worth a shadow view each)
+    if single {
+        commands.entity(ring).insert(NotShadowCaster);
+        ring
+    } else {
+        commands.spawn((ChildOf(ring), NotShadowCaster)).id()
+    }
 }
 
 /// Everything one ring chunk's mesh is made from, taken from the client so it can be filled and
@@ -345,9 +351,12 @@ fn spawn_ring(key: RingKey, made: Meshes, blocks: &Blocks, meshes: &mut Assets<M
             FarRing { key },
             Transform::from_xyz(0.0, ring_drop(key.level), 0.0),
             Visibility::default(),
-            Name::new(format!("far ring {key:?}")),
         ))
         .id();
+    // the name is for the inspector; formatting it for every ring costs a string in a release
+    if cfg!(debug_assertions) {
+        commands.entity(root).insert(Name::new(format!("far ring {key:?}")));
+    }
     // (the parts' data lives only on the GPU, so their bounds are taken from the data: `insert_part`)
     let mats = PartMaterials::of(blocks);
     let mut parts = 0;

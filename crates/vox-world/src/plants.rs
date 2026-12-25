@@ -26,7 +26,7 @@ use bevy::{
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
 };
-use vox_art::grow::{Mat, Plant, VOXEL_M};
+use vox_art::grow::{Mat, Plant, Species, VOXEL_M};
 use vox_core::body::Occupancy;
 use vox_core::biome;
 use vox_core::plants::{self as shared, Part, Placed};
@@ -35,7 +35,7 @@ use vox_core::world::Cell;
 
 use crate::client::WorldClient;
 use crate::detail::Detail;
-use crate::foliage::{self, FoliageMats, FoliagePlugin, Lod, Lods, cards, wind};
+use crate::foliage::{self, FoliageMaterial, FoliageMats, FoliagePlugin, Lod, Lods, cards, wind};
 
 /// New meshes built per frame, at most.
 const BUILD_PER_FRAME: usize = 4;
@@ -50,6 +50,35 @@ const RECHECKS_PER_FRAME: usize = 40;
 const CELLS_PER_FRAME: usize = 4000;
 /// Cached offsets before the cache starts over: a few hundred keys, each a whole plant's cells.
 const OFFSETS_MAX: usize = 256;
+
+/// Whether a plant of `species` casts a shadow. Trees, cacti and the like do; the grass, flowers,
+/// shrubs and water plants do not, at any size, so they cost no cascade a draw (their shadows are too small to
+/// see, and there are thousands of them).
+fn casts_shadow(species: Species) -> bool {
+    // (every species is named, so a new one must be decided here)
+    match species {
+        Species::Oak
+        | Species::Birch
+        | Species::Acacia
+        | Species::SwampTree
+        | Species::AutumnMaple
+        | Species::Pine
+        | Species::SnowPine
+        | Species::Cactus
+        | Species::Snag
+        | Species::Palm
+        | Species::CrystalSpire => true,
+        Species::Shrub
+        | Species::GrassTuft
+        | Species::Flower
+        | Species::Fern
+        | Species::BeachGrass
+        | Species::Kelp
+        | Species::Coral
+        | Species::Seagrass
+        | Species::GlowBulb => false,
+    }
+}
 
 /// The visibility range of one size's mesh, from the foliage table (`foliage::Lods::range`).
 /// Each size's end margin is the next size's start margin, so the two crossfade (Bevy's
@@ -356,9 +385,6 @@ struct Set {
     card: Option<Option<Handle<Mesh>>>,
 }
 
-// the crown and cover slow factors (`Body::slow`) are the walk's tunables in `client::feel`
-use crate::client::feel::{COVER_SLOW, CROWN_SLOW};
-
 /// The block cells of the plants on screen (`docs/design/block-state.md`, section 1). Trunks
 /// block like props; crowns and cover only slow you. Only plants drawn at plant size have cells:
 /// far plants are drawn at block size, and nobody walks there.
@@ -432,13 +458,9 @@ impl PlantCells {
         }
     }
 
-    /// The speed factor of cell `c`: 0.45 in a crown, 0.7 in cover, 1 on open ground.
+    /// The speed factor of cell `c` (`Part::slow`): a crown's or cover's share, 1 on open ground.
     pub fn slow_at(&self, c: Cell) -> f32 {
-        match self.soft.get(&c) {
-            Some(Part::Crown) => CROWN_SLOW,
-            Some(Part::Cover) => COVER_SLOW,
-            _ => 1.0,
-        }
+        self.soft.get(&c).map_or(1.0, |p| p.slow())
     }
 }
 
@@ -709,7 +731,7 @@ pub fn update(
                             (m.0.map(|m| meshes.add(m)), m.1.map(|m| meshes.add(m)))
                         })
                         .clone();
-                    spawn_voxels(&mut commands, at, rot, ms, mg, &mats, range)
+                    spawn_voxels(&mut commands, at, rot, (ms, mg), &mats, range, casts_shadow(p.species), "plant")
                 }
             };
             if lod == Lod::Near {
@@ -730,29 +752,38 @@ pub fn update(
 }
 
 /// A plant at one of its voxel sizes: its mesh on the root's own entity, or on children when it
-/// has a glowing part too (a second material). The range goes on each entity that has a mesh.
-pub(crate) fn spawn_voxels(commands: &mut Commands, at: Vec3, rot: Quat, solid: Option<Handle<Mesh>>, glow: Option<Handle<Mesh>>, mats: &FoliageMats, range: VisibilityRange) -> Entity {
+/// has a glowing part too (a second material). The range goes on each entity that has a mesh, and
+/// so does `NotShadowCaster` when the plant casts no shadow ([`casts_shadow`]). The root is named
+/// (`plant` or `cover`): a measurement run counts the plants by it.
+#[allow(clippy::too_many_arguments)] // the parts of one entity, from two callers
+pub(crate) fn spawn_voxels(commands: &mut Commands, at: Vec3, rot: Quat, (solid, glow): Meshes, mats: &FoliageMats, range: VisibilityRange, shadow: bool, name: &'static str) -> Entity {
     let t = Transform::from_translation(at).with_rotation(rot);
+    let part = |commands: &mut Commands, e: Entity, mesh: Handle<Mesh>, mat: &Handle<FoliageMaterial>| {
+        let mut e = commands.entity(e);
+        e.insert((Mesh3d(mesh), MeshMaterial3d(mat.clone()), crate::NoBevel, range.clone()));
+        if !shadow {
+            e.insert(NotShadowCaster);
+        }
+    };
+    let root = commands.spawn((t, Visibility::Visible, Name::new(name))).id();
     match (solid, glow) {
-        (Some(m), None) => commands.spawn((t, Visibility::Visible, Mesh3d(m), MeshMaterial3d(mats.solid.clone()), crate::NoBevel, range)).id(),
-        (None, Some(m)) => commands.spawn((t, Visibility::Visible, Mesh3d(m), MeshMaterial3d(mats.glow.clone()), crate::NoBevel, range)).id(),
-        (solid, glow) => commands
-            .spawn((t, Visibility::Visible))
-            .with_children(|parent| {
-                if let Some(m) = solid {
-                    parent.spawn((Mesh3d(m), MeshMaterial3d(mats.solid.clone()), crate::NoBevel, range.clone()));
+        (Some(m), None) => part(commands, root, m, &mats.solid),
+        (None, Some(m)) => part(commands, root, m, &mats.glow),
+        (solid, glow) => {
+            for (mesh, mat) in [(solid, &mats.solid), (glow, &mats.glow)] {
+                if let Some(m) = mesh {
+                    let child = commands.spawn(ChildOf(root)).id();
+                    part(commands, child, m, mat);
                 }
-                if let Some(m) = glow {
-                    parent.spawn((Mesh3d(m), MeshMaterial3d(mats.glow.clone()), crate::NoBevel, range));
-                }
-            })
-            .id(),
+            }
+        }
     }
+    root
 }
 
 /// A plant as leaf cards (`foliage::cards`): one entity, one mesh, no shadow.
 fn spawn_card(commands: &mut Commands, at: Vec3, rot: Quat, mesh: Handle<Mesh>, mats: &FoliageMats, range: VisibilityRange) -> Entity {
-    commands.spawn((Transform::from_translation(at).with_rotation(rot), Visibility::Visible, Mesh3d(mesh), MeshMaterial3d(mats.card.clone()), crate::NoBevel, NotShadowCaster, range)).id()
+    commands.spawn((Transform::from_translation(at).with_rotation(rot), Visibility::Visible, Mesh3d(mesh), MeshMaterial3d(mats.card.clone()), crate::NoBevel, NotShadowCaster, range, Name::new("plant"))).id()
 }
 
 /// A block's edge in metres, as plants are drawn far off (`vox_core::BLOCK_M`).
@@ -787,6 +818,7 @@ mod tests {
     }
     use vox_art::grow::Species;
     use vox_core::body::{Body, PLAYER_HALF, PLAYER_HEIGHT};
+    use vox_core::plants::{COVER_SLOW, CROWN_SLOW};
 
     #[test]
     fn every_species_a_biome_names_can_grow() {
@@ -879,6 +911,27 @@ mod tests {
         assert!((lo - (12.0 - cell_m * std::f32::consts::SQRT_2)).abs() < 1e-4);
         assert!((hi - (12.0 + cell_m * std::f32::consts::SQRT_2)).abs() < 1e-4);
         assert_eq!(cell_band([0, 0], [0, 0], cell_m).0, 0.0);
+    }
+
+    #[test]
+    fn trees_cast_shadows_and_small_plants_do_not() {
+        use bevy::ecs::world::CommandQueue;
+        assert!(casts_shadow(Species::Oak) && casts_shadow(Species::Cactus));
+        assert!(!casts_shadow(Species::GrassTuft) && !casts_shadow(Species::Flower) && !casts_shadow(Species::Kelp));
+        let mats = FoliageMats { solid: Handle::default(), glow: Handle::default(), card: Handle::default() };
+        let range = VisibilityRange { start_margin: 0.0..0.0, end_margin: 10.0..12.0, use_aabb: false };
+        let (one, two): (Meshes, Meshes) = ((Some(Handle::default()), None), (Some(Handle::default()), Some(Handle::default())));
+        for (meshes, parts) in [(one, 1), (two, 2)] {
+            for shadow in [true, false] {
+                let mut world = World::new();
+                let mut queue = CommandQueue::default();
+                spawn_voxels(&mut Commands::new(&mut queue, &world), Vec3::ZERO, Quat::IDENTITY, meshes.clone(), &mats, range.clone(), shadow, "plant");
+                queue.apply(&mut world);
+                let casts: Vec<bool> = world.query::<(&Mesh3d, Has<NotShadowCaster>)>().iter(&world).map(|(_, no)| !no).collect();
+                assert_eq!(casts, vec![shadow; parts]);
+                assert_eq!(world.query::<&Name>().iter(&world).filter(|n| n.as_str() == "plant").count(), 1, "one root per size, by name");
+            }
+        }
     }
 
     #[test]

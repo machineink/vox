@@ -214,6 +214,10 @@ async fn main() {
         eprintln!("vox-server: world \"{}\" ({} blocks) on ws://{listen}/ws, saved in {}", s.world, s.blocks, db.display());
     }
     let stop = server.clone();
+    // axum::serve leaves Nagle's batching on; a pose sent behind an unacked one would wait for its ACK.
+    let listener = axum::serve::ListenerExt::tap_io(listener, |s| {
+        let _ = s.set_nodelay(true);
+    });
     axum::serve(listener, server.router())
         .with_graceful_shutdown(async move {
             stop_asked().await;

@@ -57,6 +57,12 @@
 //! that cannot sign in exits with code 2. Without `--directory` and without a token it joins as a
 //! guest named by `--name`, as local play does. `--witness` also leaves the intro out.
 //!
+//! `--play-login <name>` (with `--directory` and `--script`, and the password in `VOX_PLAY_PASSWORD`,
+//! never on the command line) signs in as a normal player for a script run: the script then runs
+//! without `--witness`, so the character may enter a dungeon (a witness may not). The password goes
+//! only to the `--directory` given. Nothing from it is saved, the intro is left out, and it cannot be
+//! combined with `--witness`.
+//!
 //! `--witness --script <file> --out <dir>` runs a witness script (section 5): one step per frame,
 //! logged to `<dir>/witness.log` (default `./witness-out`), with its pictures beside it. Exit 0 when
 //! every check held, 1 when an `expect` or `until` failed or the app ended before the script did, 2
@@ -134,7 +140,7 @@ fn main() {
     let display = load_display();
     #[cfg(target_arch = "wasm32")]
     let display = vox_settings::Display::default();
-    let arg = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1).cloned());
+    let arg = |k: &str| flag_value(&args, k);
     let root = find_root();
     vox_world::files::set_base(root.clone());
     #[cfg(not(target_arch = "wasm32"))]
@@ -174,7 +180,7 @@ fn main() {
         frame_generation: arg("--frame-generation").or_else(|| env_word("VOX_FRAME_GENERATION")).or_else(|| graphics.frame_generation.clone()),
         far: far_with_defaults(&graphics, far_overrides(&args)),
         bevel: bevel_flag(arg("--bevel").as_deref()),
-        intro: intro_on(args.iter().any(|a| a == "--no-intro" || a == "--witness"), std::env::var("VOX_NO_INTRO").ok().as_deref(), graphics.intro),
+        intro: intro_on(args.iter().any(|a| a == "--no-intro" || a == "--witness" || a == "--play-login" || a.starts_with("--play-login=")), std::env::var("VOX_NO_INTRO").ok().as_deref(), graphics.intro),
         // the desktop's directory (the browser build uses its page's origin instead)
         #[cfg(not(target_arch = "wasm32"))]
         directory: Some(arg("--directory").unwrap_or_else(|| DEFAULT_DIRECTORY.into())),
@@ -222,6 +228,21 @@ fn main() {
 #[cfg(not(target_arch = "wasm32"))]
 fn data_dir_arg(args: &[String]) -> Option<PathBuf> {
     flag_path(args, "--data-dir")
+}
+
+/// The value of `flag`, given as `flag <value>` or `flag=<value>`. The second form must not fall
+/// back to the flag's default: `--directory=...` would otherwise send a sign-in, with its password
+/// or Steam ticket, to the default directory. `flag <value>` takes the next argument as it always
+/// did; an empty `flag=` is no value.
+fn flag_value(args: &[String], flag: &str) -> Option<String> {
+    let eq = format!("{flag}=");
+    args.iter().enumerate().find_map(|(i, a)| {
+        if a == flag {
+            args.get(i + 1).cloned()
+        } else {
+            a.strip_prefix(eq.as_str()).filter(|v| !v.is_empty()).map(String::from)
+        }
+    })
 }
 
 /// The path given after `flag` (as `flag <path>` or `flag=<path>`), with the same rules as
@@ -344,6 +365,31 @@ fn launch_token(args: &[String], flag: Option<String>, env: Option<String>, nosa
 fn native_identity(args: &[String], arg: &dyn Fn(&str) -> Option<String>, witness: Option<&mut vox_client::witness::Runner>) -> (Option<String>, String) {
     let name = arg("--name").unwrap_or_default();
     let directory = arg("--directory").unwrap_or_else(|| DEFAULT_DIRECTORY.into());
+    // player mode: a script as a normal signed-in player, never saved (`witness_login::start_player`)
+    match play_login(args) {
+        Ok(Some(login)) => {
+            let env_password = std::env::var("VOX_PLAY_PASSWORD").ok();
+            // the directory `play_login` checked, never the fallback above: the password goes only there
+            return match witness_login::start_player(&login.name, env_password.as_deref(), &login.directory) {
+                Ok((token, player_name)) => (Some(token), player_name),
+                Err(why) => {
+                    eprintln!("--play-login: {why}");
+                    if let Some(runner) = witness {
+                        runner.refuse(&why);
+                    }
+                    std::process::exit(2);
+                }
+            };
+        }
+        Ok(None) => {}
+        Err(why) => {
+            eprintln!("{why}");
+            if let Some(runner) = witness {
+                runner.refuse(&why);
+            }
+            std::process::exit(2);
+        }
+    }
     if !args.iter().any(|a| a == "--witness") {
         if arg("--witness-login").is_some() {
             eprintln!("--witness-login needs --witness");
@@ -373,6 +419,39 @@ fn native_identity(args: &[String], arg: &dyn Fn(&str) -> Option<String>, witnes
     }
 }
 
+/// What `--play-login` asks for: the account's name and the directory to sign in to.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, PartialEq, Eq)]
+struct PlayLogin {
+    name: String,
+    /// the address given to `--directory` in either form (`--directory X` or `--directory=X`): the
+    /// only place the password is sent
+    directory: String,
+}
+
+/// The `--play-login` (player mode) of this start, or `None` without the flag. The flag needs a
+/// name, a `--directory` to sign in to and a `--script` to run, and cannot be used with `--witness`:
+/// each is an error, so a start never mixes the two sign-ins or signs in with nothing to run.
+#[cfg(not(target_arch = "wasm32"))]
+fn play_login(args: &[String]) -> Result<Option<PlayLogin>, String> {
+    if !args.iter().any(|a| a == "--play-login" || a.starts_with("--play-login=")) {
+        return Ok(None);
+    }
+    if args.iter().any(|a| a == "--witness") {
+        return Err("--play-login and --witness cannot be used together: a script runs as a player or as a witness".into());
+    }
+    let Some(name) = flag_path(args, "--play-login") else {
+        return Err("--play-login needs a name: --play-login <name>".into());
+    };
+    let Some(directory) = flag_path(args, "--directory") else {
+        return Err("--play-login needs --directory <address> to sign in to".into());
+    };
+    if flag_path(args, "--script").is_none() {
+        return Err("--play-login needs --script <file>: player mode is for running a script".into());
+    }
+    Ok(Some(PlayLogin { name: name.to_string_lossy().into_owned(), directory: directory.to_string_lossy().into_owned() }))
+}
+
 /// The witness runner for `--witness --script <file> --out <dir>` (docs/design/witness.md section 5),
 /// or `None` when no `--script` is given. A script that does not read or parse, or a folder that
 /// cannot be made, stops the start with exit code 2 before anything connects; the log says why when
@@ -392,8 +471,8 @@ fn witness_runner(args: &[String]) -> Option<vox_client::witness::Runner> {
         eprintln!("--script needs a file: --script <file.witness>");
         std::process::exit(2);
     };
-    if !args.iter().any(|a| a == "--witness") {
-        eprintln!("--script needs --witness");
+    if !args.iter().any(|a| a == "--witness") && !args.iter().any(|a| a == "--play-login" || a.starts_with("--play-login=")) {
+        eprintln!("--script needs --witness, or --play-login <name> to run as a player");
         std::process::exit(2);
     }
     let out = flag_path(args, "--out").unwrap_or_else(|| PathBuf::from("witness-out"));
@@ -586,6 +665,23 @@ fn find_root() -> PathBuf {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
+    #[test]
+    fn flag_value_reads_both_forms_and_no_empty_value() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let args = a(&["--world", "ws://h/ws", "--directory=http://127.0.0.1:7700"]);
+        assert_eq!(super::flag_value(&args, "--world").as_deref(), Some("ws://h/ws"));
+        assert_eq!(super::flag_value(&args, "--directory").as_deref(), Some("http://127.0.0.1:7700"));
+        // a value may hold '=' itself
+        let args = a(&["--world=ws://h/ws?a=b"]);
+        assert_eq!(super::flag_value(&args, "--world").as_deref(), Some("ws://h/ws?a=b"));
+        // a flag that only begins with another's name is not that flag
+        let args = a(&["--worlds=x", "--world-name", "y"]);
+        assert_eq!(super::flag_value(&args, "--world"), None);
+        // an empty `=` and a bare trailing flag are no value
+        assert_eq!(super::flag_value(&a(&["--directory="]), "--directory"), None);
+        assert_eq!(super::flag_value(&a(&["--directory"]), "--directory"), None);
+    }
+
     use super::*;
 
     fn args(a: &[&str]) -> Vec<String> {
@@ -599,6 +695,54 @@ mod tests {
         assert!(bevel_flag(Some("on")));
         assert!(bevel_flag(Some(" ON ")));
         assert!(!bevel_flag(Some("yes")));
+    }
+
+    fn login(name: &str, directory: &str) -> Option<PlayLogin> {
+        Some(PlayLogin { name: name.into(), directory: directory.into() })
+    }
+
+    #[test]
+    fn witness_flags_player_mode_needs_a_name_a_directory_and_a_script() {
+        let ok = args(&["vox-client", "--play-login", "Sam", "--directory", "http://127.0.0.1:7700", "--script", "a.witness"]);
+        assert_eq!(play_login(&ok), Ok(login("Sam", "http://127.0.0.1:7700")));
+        assert!(play_login(&args(&["vox-client", "--play-login", "Sam", "--script", "a.witness"])).unwrap_err().contains("--directory"));
+        assert!(play_login(&args(&["vox-client", "--play-login", "--directory", "http://127.0.0.1:7700", "--script", "a.witness"])).unwrap_err().contains("needs a name"));
+        assert!(play_login(&args(&["vox-client", "--play-login"])).is_err());
+    }
+
+    #[test]
+    fn witness_flags_player_mode_without_a_script_is_refused() {
+        let no_script = args(&["vox-client", "--play-login", "Sam", "--directory", "http://127.0.0.1:7700"]);
+        assert!(play_login(&no_script).unwrap_err().contains("--script"));
+        // a bare `--script` is no script
+        let bare = args(&["vox-client", "--play-login", "Sam", "--directory", "http://127.0.0.1:7700", "--script"]);
+        assert!(play_login(&bare).is_err());
+    }
+
+    #[test]
+    fn witness_flags_player_mode_signs_in_to_the_directory_given_in_either_form() {
+        for dir_flags in [&["--directory", "http://127.0.0.1:7700"][..], &["--directory=http://127.0.0.1:7700"][..]] {
+            let mut a = vec!["vox-client", "--play-login=Sam", "--script=a.witness"];
+            a.extend_from_slice(dir_flags);
+            let found = play_login(&args(&a)).unwrap().expect("player mode");
+            assert_eq!(found, PlayLogin { name: "Sam".into(), directory: "http://127.0.0.1:7700".into() }, "{a:?}");
+            // the address the sign-in would post to, built as `start_player` builds it: the given directory, not vox.fail
+            let base = witness_login::directory_base(&found.directory).unwrap();
+            assert_ne!(found.directory, DEFAULT_DIRECTORY);
+            assert_eq!(base, "http://127.0.0.1:7700");
+        }
+    }
+
+    #[test]
+    fn witness_flags_player_mode_and_witness_mode_do_not_mix() {
+        let both = args(&["vox-client", "--witness", "--play-login", "Sam", "--directory", "http://127.0.0.1:7700", "--script", "a.witness"]);
+        assert!(play_login(&both).unwrap_err().contains("cannot be used together"));
+    }
+
+    #[test]
+    fn witness_flags_no_play_login_is_the_old_behaviour() {
+        assert_eq!(play_login(&args(&["vox-client", "--witness", "--script", "a.witness"])), Ok(None));
+        assert_eq!(play_login(&args(&["vox-client"])), Ok(None));
     }
 
     #[test]

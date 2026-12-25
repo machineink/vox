@@ -2,7 +2,63 @@
 
 use super::*;
 
+/// What a player asked of their bag and equipment.
+enum ItemAct {
+    Equip(String),
+    Unequip(u8),
+    Use(String),
+}
+
 impl WorldState {
+    /// Equip, unequip or use an item, judged as an edit is: a signed-in player (a guest has no bag)
+    /// within their edit rate, on what the message's fields allow. The change is one transaction in
+    /// the shared bag (`inventory::Store`), and the player is then sent their bag, whatever came of
+    /// it, so a client that asked for something it cannot have corrects itself. A refusal changes
+    /// nothing. A message over the rate is dropped with no reply, so a flood buys no traffic.
+    /// A healing item is used only where damage is on and the player is hurt and alive; the
+    /// half-hearts go to `heal`, and the health flush sends them with the tick.
+    fn item_act(&mut self, conn: u64, now: f64, act: ItemAct) {
+        let Some(p) = self.players.get_mut(&conn) else { return };
+        let Some(account) = p.account else { return };
+        if !p.bucket.take(now) {
+            return;
+        }
+        let tx = p.tx.clone();
+        let hurt = !p.dead && p.health.is_some_and(|h| h.hp() < vox_core::health::MAX_HP);
+        let hurt = hurt && self.damage_here();
+        let Some(store) = crate::inventory::Store::open(&self.cfg, &self.db) else { return };
+        let mut healed = None;
+        match act {
+            ItemAct::Equip(id) => {
+                if wire::sane_item_id(&id) {
+                    store.equip_item(account, &id);
+                }
+            }
+            ItemAct::Unequip(code) => {
+                if wire::sane_slot(code)
+                    && let Some(slot) = vox_core::gear::Slot::from_code(code)
+                {
+                    store.unequip_item(account, slot);
+                }
+            }
+            ItemAct::Use(id) => {
+                if wire::sane_item_id(&id) {
+                    healed = store.use_heal(account, &id, hurt);
+                }
+            }
+        }
+        let snapshot = store.snapshot_message(account);
+        drop(store);
+        if let Some(n) = healed {
+            self.heal(conn, n);
+        }
+        if let Some(msg) = snapshot
+            && !Self::send_to(&tx, &msg)
+        {
+            self.leave(conn);
+        }
+    }
+
     pub(crate) fn message(&mut self, conn: u64, msg: ToServer) {
         let now = self.started.elapsed().as_secs_f64();
         self.message_at(conn, msg, now);
@@ -40,8 +96,6 @@ impl WorldState {
         let mut broke: Option<(String, Option<u64>, [i32; 3])> = None;
         // a fire block placed: the blocks round it are lit once the edit is made (`ignite_around`)
         let mut lit_by: Option<([i32; 3], Option<u64>)> = None;
-        // an accepted pose: the waypoints near it are looked for once the player is no longer borrowed
-        let mut found_at: Option<[f32; 3]> = None;
         match msg {
             ToServer::Hello { .. } | ToServer::Watch { .. } | ToServer::Promote { .. } => {}
             ToServer::UseBlock { id, cell } => {
@@ -81,8 +135,13 @@ impl WorldState {
                     }
                     _ => false,
                 };
+                let mut used = false;
                 if near && p.uses.take(now) {
                     self.script_index.use_prop(self.script_tick, prop, p.id);
+                    used = true;
+                }
+                if used {
+                    self.prop_used(conn, prop);
                 }
             }
             ToServer::Put { id, entity, expect, component } => {
@@ -100,8 +159,24 @@ impl WorldState {
             ToServer::PutScript { id, source } => self.entity_edit(conn, id, Edit::Script { source }),
             // a copy (protocol 18, docs/design/copy-paste.md): judged and read by `start_copy`
             ToServer::Copy { id, min, max } => self.start_copy(conn, id, min, max),
-            // the clipboard saved as a template folder (step 6 of world-generators.md): `save_template`
             ToServer::Order { agent, order } => self.order_agent(conn, now, agent, order),
+            ToServer::Ability { id, aim, target, seq } => self.ability_used(conn, now, id, aim, target, seq),
+            // wearing, taking off and using a bag's items (docs/design/items.md): `item_act`
+            ToServer::EquipItem { item } => self.item_act(conn, now, ItemAct::Equip(item)),
+            ToServer::UnequipItem { slot } => self.item_act(conn, now, ItemAct::Unequip(slot)),
+            ToServer::UseItem { item } => self.item_act(conn, now, ItemAct::Use(item)),
+            // items on the floor (docs/design/items.md): judged and made in `drops.rs`
+            ToServer::DropItem { item, count } => self.drop_item(conn, now, item, count),
+            ToServer::Pickup { drop } => self.pickup(conn, now, drop),
+            // move commands (protocol 22): queued for the walk, which steps them (`walk.rs`)
+            ToServer::Input { first, cmds } => {
+                if wire::sane_input(&cmds)
+                    && let Some(w) = p.walk.as_mut()
+                {
+                    w.feed(first, &cmds);
+                }
+            }
+            // the clipboard saved as a template folder (step 6 of world-generators.md): `save_template`
             ToServer::SaveTemplate { id, name, tags, ground, anchors } => self.save_template(conn, id, name, tags, ground, anchors),
             // a paste (protocol 18, docs/design/copy-paste.md): the sender's clipboard, written by `start_paste`
             ToServer::Paste { id, at, turn, mirror, air } => self.start_paste(conn, id, at, turn, mirror, air, None, false),
@@ -144,7 +219,6 @@ impl WorldState {
                     // no Limbo here: back to the spawn, and the moves check starts from there
                     p.moves.start(self.spawn, now);
                     p.at = Some(self.spawn);
-                    let _ = Self::send_to(&tx, &ToClient::Correct { at: self.spawn });
                     // a respawn is a fresh start: no fall in progress, not dead, and full health (health.md d.3);
                     // the tick's `health_flush` sends the health
                     p.fall.reset();
@@ -153,6 +227,10 @@ impl WorldState {
                     if let Some(h) = p.health.as_mut() {
                         h.heal(vox_core::health::MAX_HP);
                     }
+                    self.correct(conn, self.spawn);
+                    // and a token that names the spawn: the one before names the fight they left, and a
+                    // dropped link would take this full health back to it
+                    self.issue_resume(conn);
                 }
             }
             // where they are and how far they see: what comes into view is queued, nearest first;
@@ -229,35 +307,41 @@ impl WorldState {
                 }
                 self.send_weather();
             }
-            ToServer::Pose { at, blob } => {
+            ToServer::Pose { at, mut blob } => {
+                let fastest = self.fastest_speed();
+                let out = at.iter().all(|v| v.is_finite()) && self.fallen_out(at[1]);
+                let Some(p) = self.players.get_mut(&conn) else { return };
+                // (with `--shadow-walk off` a player the server does not own gets no walk)
+                if self.cfg.shadow_walk || p.walk.is_some() {
+                    walk::claim(&mut p.walk, at, self.cfg.scale(), self.cfg.bounds);
+                }
+                // the server steps this player's body itself (`--authoritative-moves`): the pose is only
+                // what they say, and it moves nothing
+                let owned = p.walk.as_ref().is_some_and(|w| w.owned);
                 let b = self.cfg.bounds;
                 // a witness goes anywhere (witness.md section 3): its moves are not checked, and it
                 // reaches no objective; the bounds and the fall to Limbo are the same for it
                 let witness = p.witness;
+                // where they say they are must be somewhere they could have got to
+                let inside = walk::pose_inside(b, at);
+                // an owned body is where the server has it, so such a pose is only dropped: a `Correct`
+                // would reset its fall and let it jump again in mid-air
+                if owned && !inside {
+                    return;
+                }
                 // a fall 64 blocks under the floor goes to Limbo, once per fall, where this world has
                 // one (a Limbo itself has no fall to take). Once they are back in bounds the next
                 // fall counts again; until then the pose is corrected as any out-of-bounds one is.
-                if at.iter().all(|v| v.is_finite())
-                    && at[1] < (b.lo[1] - 64) as f32
-                    && self.cfg.limbo.is_some()
-                    && !is_limbo(&self.applied)
-                    && !p.fell
-                {
+                // (an owned player's fall is the server body's, `owned_reads`)
+                if out && !owned && !p.fell {
                     p.fell = true;
                     let (account, tx) = (p.account, p.tx.clone());
                     return self.to_limbo(conn, account, &tx);
                 }
-                // where they say they are must be somewhere they could have got to
-                let inside = at.iter().all(|v| v.is_finite())
-                    && (at[0] as i32) > b.lo[0] - 64
-                    && (at[0] as i32) < b.hi[0] + 64
-                    && (at[2] as i32) > b.lo[2] - 64
-                    && (at[2] as i32) < b.hi[2] + 64
-                    && (at[1] as i32) > b.lo[1] - 64
-                    && (at[1] as i32) < b.hi[1] + 128;
                 let checked = if !inside {
                     Err(p.moves.last().unwrap_or(self.spawn))
-                } else if self.cfg.trust_moves || witness {
+                } else if owned || self.cfg.trust_moves || witness {
+                    // (an owned player's moves are checked on the simulated places, `walk_step`)
                     Ok(())
                 } else {
                     // the world's falling, from the settings it runs on (the same numbers the client's
@@ -267,12 +351,9 @@ impl WorldState {
                 };
                 match checked {
                     Ok(()) => {
-                        // the velocity from a baseline pose at least VELOCITY_MIN_DT old (`check_prepare` reads
-                        // it); the baseline stays until then. A pose that jumps farther than the fastest plausible
-                        // speed over PREPARE_SECS is a teleport (a correction, a doorway), not a velocity: the
-                        // baseline moves to it and the velocity is zero.
-                        let scale = self.cfg.scale();
-                        let fastest = scale.blocks(vox_core::moves::Falling::from_settings(&self.applied).max_fall).max(scale.blocks(FOOT_SPEED_M));
+                        if !owned {
+                            p.fell = false;
+                        }
                         // a witness's teleport (witness.md section 6): a pose farther than a player could go over
                         // PREPARE_SECS from where it stood. Its moves are not checked, so this is only logged.
                         if let (true, Some(from)) = (witness, p.at) {
@@ -281,50 +362,34 @@ impl WorldState {
                                 audit_paced(p, now, &format!("teleport from {} to {}", at_text(from), at_text(at)));
                             }
                         }
-                        match p.last_pose {
-                            Some((_, t)) if now - t < VELOCITY_MIN_DT => {}
-                            Some((from, t)) => {
-                                let dt = (now - t) as f32;
-                                let jump = (0..3).map(|i| (at[i] - from[i]).powi(2)).sum::<f32>().sqrt();
-                                p.velocity = if jump > fastest * PREPARE_SECS { [0.0; 3] } else { std::array::from_fn(|i| (at[i] - from[i]) / dt) };
-                                p.last_pose = Some((at, now));
-                            }
-                            None => {
-                                p.velocity = [0.0; 3];
-                                p.last_pose = Some((at, now));
-                            }
+                        if owned {
+                            self.back_to_start(conn, at, now);
                         }
-                        p.at = Some(at);
-                        p.fell = false;
-                        found_at = Some(at);
-                        // a planet tile keeps the pose for its neighbours' ghosts (ghosts.rs, export_ghosts): a copy,
-                        // since the blob moves into the broadcast below, and a count that says it changed
-                        if self.cfg.tile.as_ref().is_some_and(|t| t.planet.is_some()) {
-                            p.blob = blob.clone();
+                        // kept on every world: the fast tick sends it to those it is for (`replicate::pose_flush`),
+                        // and a planet tile's neighbours' ghosts read it too (ghosts.rs, export_ghosts). A pose that
+                        // comes before the next flush replaces this one: the newest wins. An owned player's
+                        // place in it is the server's (metres); a blob too short to hold one is dropped.
+                        let size = self.cfg.block_size;
+                        let Some(p) = self.players.get_mut(&conn) else { return };
+                        if !owned || p.at.is_some_and(|a| wire::set_pose_blob_at(&mut blob, a.map(|v| v * size))) {
+                            p.blob = blob;
                             p.pose_n += 1;
+                            // others can be shown them: their body may be stepped (`walk_step`)
+                            if let Some(w) = p.walk.as_mut() {
+                                w.shown = Some(now);
+                            }
                         }
-                        // a fall onto a floor hurts (health.md section c): the drop from the highest point since the
-                        // last floor, read from the server's blocks under the feet, never from the pose's own flags.
-                        // Only a player with health keeps a fall (not a witness, not in a world with damage off). The
-                        // moves check is not what this reads, so `--trust-moves` falls are counted too (section h).
-                        let fell_by = if p.health.is_some() { p.fall.step(at[1], ground_under(&self.world, &self.rules, &mut self.flora, &self.cfg.palette, at), self.cfg.block_size) } else { 0 };
-                        // a witness's pose goes to the others as a player's does; they draw it as a ghost (witness.md section 4)
-                        let m = ToClient::Pose { player: p.id, blob };
-                        self.broadcast(&m, Some(conn));
-                        if !witness && !self.reached && self.objective.as_ref().is_some_and(|o| o.holds(at)) {
-                            self.reach(None);
-                        }
-                        // after the pose is kept and shown: a fatal fall sends them to Limbo or the spawn (health.md d)
-                        if fell_by > 0 {
-                            self.hurt(conn, fell_by);
+                        // a witness's pose goes to the others as a player's does, in the flush; they draw it as a
+                        // ghost (witness.md section 4). An owned player's place is read in the fast tick.
+                        if !owned {
+                            self.here(conn, at, now);
                         }
                     }
                     Err(back) => {
                         // not shown to anyone; they're told to go back
                         if now - p.corrected_at >= 0.5 {
                             p.corrected_at = now;
-                            let tx = p.tx.clone();
-                            let _ = Self::send_to(&tx, &ToClient::Correct { at: back });
+                            self.correct(conn, back);
                         }
                     }
                 }
@@ -419,10 +484,6 @@ impl WorldState {
         }
         if let Some((cell, account)) = lit_by {
             self.ignite_around(cell, account);
-        }
-        if let Some(at) = found_at {
-            self.find_waypoints(conn, at, now);
-            self.laws_flight(conn, at, now);
         }
     }
 }

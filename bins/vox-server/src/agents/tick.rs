@@ -69,6 +69,12 @@ pub(crate) struct AgentWorld {
     pub(crate) gossip: super::gossip::Gossip,
     /// what each player was last told of their tame animals, by player id (`send_companions`)
     pub(crate) companions: BTreeMap<u32, Vec<vox_core::wire::Companion>>,
+    /// what each player was last told of their quests (`quest_send`)
+    pub(crate) quest_sent: super::quest_send::QuestSent,
+    /// the quest books of the players here, kept in the directory (`quests`)
+    pub(crate) quests: crate::quests::QuestRuntime,
+    /// the fight's state: players' stamina and cooldowns, wind-ups, shots in the air (`world/combat.rs`)
+    pub(crate) combat: crate::world::combat::CombatWorld,
 }
 
 /// What a player was last sent about one agent.
@@ -163,6 +169,9 @@ impl AgentWorld {
             taming: Default::default(),
             gossip: Default::default(),
             companions: BTreeMap::new(),
+            quest_sent: Default::default(),
+            quests: Default::default(),
+            combat: Default::default(),
         }
     }
 
@@ -208,17 +217,22 @@ impl AgentWorld {
     pub(crate) fn forget_player(&mut self, player: u32) {
         self.told.remove(&player);
         self.talks.remove(&player);
+        self.quest_sent.forget(player);
         self.memory.forget_guest(player);
+        self.combat.forget(player);
+    }
+}
+
+impl AgentWorld {
+    /// Is `c` a cell of a colliding prop? Combat's shots read it, so it must be current in a world
+    /// with no agents too (`WorldState::follow_props`).
+    pub(crate) fn prop_at(&self, c: vox_core::Cell) -> bool {
+        self.props.contains(c)
     }
 }
 
 #[cfg(test)]
 impl AgentWorld {
-    /// Do the agents take `c` for a colliding prop's cell?
-    pub(crate) fn prop_at(&self, c: vox_core::Cell) -> bool {
-        self.props.contains(c)
-    }
-
     /// The agents' clock.
     pub(crate) fn clock(&self) -> u64 {
         self.tick
@@ -231,7 +245,12 @@ impl WorldState {
     /// nav layers are built (one, more while the agents' time lasts, at most
     /// [`MAX_LAYER_BUILDS`]) and the layers whose blocks changed are marked for rebuilding.
     pub(crate) fn agent_step(&mut self) {
+        // before the early returns: a world with no agents still has players with quests
+        self.agents.quests.pump_all();
+        // before combat and before the early returns: a shot meets the props of a world with no agents
+        self.follow_props();
         self.agent_strikes(); // the blows the last step struck
+        self.agents.combat.advance(); // combat's clock; its step is the fast tick's
         let start = cpu_now();
         // rows read at open are checked against the ground, which needs the props first
         let restoring = self.agents.agents.restoring();
@@ -239,37 +258,20 @@ impl WorldState {
             let WorldState { agents: aw, entities, .. } = self;
             aw.agents.sync(placed(entities), &|_| false, aw.tick);
             // a world with no agents pays for the scan alone (not the time of day, which reads
-            // the settings). The props' changes stay where they are (`Moved` is capped), so
-            // agents placed later start from them.
+            // the settings). Its props' cells are already followed (`follow_props`).
             if aw.agents.len() == 0 {
                 return;
             }
         }
         let hour = self.script_time();
         let floor = self.endless_floor();
-        let WorldState { agents: aw, world, players, entities, props, .. } = self;
+        let WorldState { agents: aw, world, players, entities, .. } = self;
         // the floor is a setting, not a block: no chunk's version says it moved
         if floor != aw.floor {
             aw.floor = floor;
             aw.agents.clear_layers();
         }
 
-        // a prop placed, moved or removed: the occupancy again, and the layers it reaches
-        let moved = props.take_moved();
-        if moved.all || !moved.cells.is_empty() {
-            let mut occ = Occupancy::default();
-            for (_, c) in entities.map.values() {
-                if let Component::Prop(p) = c {
-                    occ.extend(props.colliding_cells(p));
-                }
-            }
-            aw.props = occ;
-            if moved.all {
-                aw.agents.clear_layers();
-            } else {
-                aw.agents.mark_stale_cells(moved.cells);
-            }
-        }
         let ground = Ground { world, water: aw.water, floor, props: &aw.props };
         if restoring {
             aw.agents.sync(placed(entities), &|c| ground.solid(c), aw.tick);
@@ -320,6 +322,31 @@ impl WorldState {
     }
 }
 
+impl WorldState {
+    /// A prop placed, moved or removed: the occupancy again, and the nav layers it reaches. Run
+    /// every agent step, agents or not, so the shots' solid test and agents placed later both
+    /// start from the props as they are.
+    fn follow_props(&mut self) {
+        let WorldState { agents: aw, entities, props, .. } = self;
+        let moved = props.take_moved();
+        if !moved.all && moved.cells.is_empty() {
+            return;
+        }
+        let mut occ = Occupancy::default();
+        for (_, c) in entities.map.values() {
+            if let Component::Prop(p) = c {
+                occ.extend(props.colliding_cells(p));
+            }
+        }
+        aw.props = occ;
+        if moved.all {
+            aw.agents.clear_layers();
+        } else {
+            aw.agents.mark_stale_cells(moved.cells);
+        }
+    }
+}
+
 /// The placed agents: each `Agent` entity's id, home and component.
 fn placed(entities: &crate::entities::Entities) -> impl Iterator<Item = (vox_core::entity::EntityId, [f32; 3], &vox_core::agent::Agent)> {
     entities.map.iter().filter_map(|(id, (_, c))| match c {
@@ -339,6 +366,8 @@ impl WorldState {
     /// message is queued. A player whose queue cannot take it is dropped, as `broadcast` drops one:
     /// an `Appear` or `Gone` lost would leave their view wrong for good. Watchers are not sent any.
     pub(crate) fn agent_send(&mut self) {
+        // before the early return below: a world with no agents still has doorways and quests
+        self.send_quests_all();
         // every two seconds each signed-in player is told their tame animals, if that changed
         if self.agents.tick % 20 == 0 && self.agents.agents.len() > 0 {
             let conns: Vec<u64> = self.players.keys().copied().collect();

@@ -32,7 +32,7 @@ const CONTROLS_LAYOUT: u32 = 3;
 pub const ACTIONS: &[&str] = &[
     "Forward", "Backward", "Left", "Right", "Jump", "Down", "Sprint", "Break", "Place", "Pick", "HotbarNext", "HotbarPrev",
     "Inventory", "Menu", "Chat", "View", "Fly", "Confirm", "Back", "TabNext", "TabPrev", "Alternate", "QuickWheel",
-    "EmoteWheel", "LockOn", "PushToTalk", "VoiceChannel", "BuildMode",
+    "EmoteWheel", "LockOn", "PushToTalk", "VoiceChannel", "BuildMode", "CombatMode", "QuickUse", "Journal",
 ];
 
 /// The key names after `key:` (`vox_world::input::bindings`' `KEYS`).

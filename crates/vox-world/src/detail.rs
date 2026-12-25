@@ -91,6 +91,17 @@ impl Profile {
         }
     }
 
+    /// How far full detail reaches from above, metres: what the screen shows of the ground at the
+    /// farthest zoom (audit 5.8: phone 32, browser and Deck 48, desktop 64, `high` 96).
+    pub fn topdown_view_m(self) -> f32 {
+        match self {
+            Profile::Mobile => 32.0,
+            Profile::Browser | Profile::Deck => 48.0,
+            Profile::Desktop => 64.0,
+            Profile::High => 96.0,
+        }
+    }
+
     pub fn detail(self) -> Detail {
         match self {
             Profile::Desktop => Detail {
@@ -122,6 +133,10 @@ impl Profile {
                 haze: false,
                 clouds: 2,
                 cloud_shadows: true,
+                volumetric_fog: true,
+                depth_of_field: true,
+                anti_alias: AntiAlias::Msaa,
+                anisotropy: 8,
                 foliage: 2,
             },
             // measured on a Ryzen 7 9800X3D and an RTX 5080 (docs/design/load-performance.md): the
@@ -153,6 +168,10 @@ impl Profile {
                 haze: false,
                 clouds: 3,
                 cloud_shadows: true,
+                volumetric_fog: true,
+                depth_of_field: true,
+                anti_alias: AntiAlias::Msaa,
+                anisotropy: 8,
                 foliage: 3,
             },
             // a Steam Deck in orbit ran 10 to 20 fps on the desktop profile, with the GPU at 17 ms
@@ -188,6 +207,10 @@ impl Profile {
                 haze: false,
                 clouds: 1,
                 cloud_shadows: false,
+                volumetric_fog: true,
+                depth_of_field: true,
+                anti_alias: AntiAlias::Off,
+                anisotropy: 4,
                 foliage: 1,
             },
             Profile::Browser => Detail {
@@ -214,6 +237,10 @@ impl Profile {
                 haze: false,
                 clouds: 1,
                 cloud_shadows: false,
+                volumetric_fog: true,
+                depth_of_field: false,
+                anti_alias: AntiAlias::Fxaa,
+                anisotropy: 4,
                 foliage: 1,
             },
             Profile::Mobile => Detail {
@@ -240,6 +267,10 @@ impl Profile {
                 haze: false,
                 clouds: 0,
                 cloud_shadows: false,
+                volumetric_fog: true,
+                depth_of_field: false,
+                anti_alias: AntiAlias::Fxaa,
+                anisotropy: 2,
                 foliage: 0,
             },
         }
@@ -316,11 +347,48 @@ pub struct Detail {
     /// the clouds' shadows drift over the world's blocks (`block.wesl`). On for the desktop and
     /// `high`, off elsewhere: one more layer of noise for every block pixel
     pub cloud_shadows: bool,
+    /// the camera may draw the fog volume (still only at the `High` level, and only where the
+    /// weather is foggy: `outdoors::weather_look`). Off from above: a top-down pixel is far from
+    /// the fog's box, and the pass costs the frame what it cannot show there
+    pub volumetric_fog: bool,
+    /// the camera may keep its near-plane defocus (`vox-client`'s `near_focus`). Off from above,
+    /// where it softens the character under the cursor for nothing
+    pub depth_of_field: bool,
+    /// how the world camera smooths edges. A multisampled target costs every pass its samples,
+    /// which a browser, a phone or an integrated GPU pays for in per-pixel work (audit 2026-12-19
+    /// item 9: about 14 of High's 18 ms extra at 1080p on the 890M were post and MSAA); a voxel
+    /// image has few long diagonals, so FXAA after the resolve is enough there. The far march needs a multisampled camera (`far_march`), so on the FXAA rows `march=1` draws no march.
+    pub anti_alias: AntiAlias,
+    /// the block texture arrays' anisotropic filtering, 1 to 16 (8 on the desktop and `high`, 4 in
+    /// a browser and on the Deck, 2 on a phone): fewer taps for the ground at grazing angles
+    pub anisotropy: u16,
     /// how much foliage the client draws and how far (`foliage::Lods::for_level`): 3 high (trees
     /// in full to 24 m, block-size to 56 m, leaf cards to 128 m), 2 full (18, 44, 96), 1 lite
     /// (10, 26, 72: the Deck's, where the GPU's fill is what the frame lacks), 0 minimal (6, 16,
     /// 40, no sway, a phone). The sway in the vertex shader is on from 1 up
     pub foliage: u8,
+}
+
+/// How a camera smooths edges: a preset's choice ([`Detail::anti_alias`]), and what
+/// [`crate::aa::Aa::resolve`] settles on for the world camera.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AntiAlias {
+    /// Bevy's 4x multisampling
+    Msaa,
+    /// no multisampling and FXAA over the finished image
+    Fxaa,
+    /// no multisampling and SMAA over the finished image (only ever asked for by `--aa smaa`)
+    Smaa,
+    /// none
+    Off,
+}
+
+impl AntiAlias {
+    /// What a draw level leaves of it: `Low` draws without multisampling (the Deck's reason was
+    /// its small GPU, the browser's the same), while FXAA is one cheap pass and stays.
+    pub fn at(self, level: Level) -> AntiAlias {
+        if self == AntiAlias::Msaa && level == Level::Low { AntiAlias::Off } else { self }
+    }
 }
 
 impl Default for Detail {
@@ -333,6 +401,25 @@ impl Detail {
     /// The resource if the app has one, else the platform's default.
     pub fn of(d: Option<&Detail>) -> Detail {
         d.copied().unwrap_or_default()
+    }
+
+    /// The rows for the camera (docs/design/audit-2026-12-19-engine-rendering.md, 5.8).
+    /// `from_above` is the view from above ([`crate::client::WorldClient::topdown_view`]): there
+    /// the far rings are off, full detail reaches only as far as the screen does, and volumetric
+    /// fog and depth of field are off: the rings' 10,000 entities and shadow casters cost the
+    /// frame more than a view of the ground near you can use. The radius only ever shrinks, so a
+    /// smaller `view_m` the player set is kept. Any other camera gets the profile's own rows.
+    pub fn for_camera(self, from_above: bool) -> Detail {
+        if !from_above {
+            return self;
+        }
+        Detail {
+            view_m: self.view_m.min(self.profile.topdown_view_m()),
+            lod_rings: 0,
+            volumetric_fog: false,
+            depth_of_field: false,
+            ..self
+        }
     }
 
     /// This profile's numbers with `key=value` overrides applied, in order (a later pair wins).
@@ -461,6 +548,29 @@ pub fn start_level(quality: Option<&str>, profile: Profile) -> (Level, bool, Opt
             None => (default, auto, Some(format!("{q:?} is not low, medium, high or auto; using the default"))),
         },
     }
+}
+
+/// Sets the anisotropic filtering of a texture array's sampler to `clamp` ([`Detail::anisotropy`]).
+/// The arrays are decoded with 8x (`materials::decode_array`) because the file does not know the
+/// device; a clamp over 1 needs the linear filters they already have.
+pub fn set_anisotropy(image: &mut Image, clamp: u16) {
+    if let bevy::image::ImageSampler::Descriptor(d) = &mut image.sampler {
+        d.anisotropy_clamp = clamp.clamp(1, 16);
+    }
+}
+
+/// Whether an adapter draws on the CPU (a software rasteriser: llvmpipe, SwiftShader, WARP). Named by
+/// its adapter name, the way the browser and the desktop both report it.
+pub fn is_software_adapter(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    ["llvmpipe", "softpipe", "lavapipe", "swiftshader", "software", "basic render", "warp"].iter().any(|s| n.contains(s))
+}
+
+/// The highest draw level an adapter holds at its default: `Low` for a software rasteriser (it
+/// cannot run shadows or the post stack at a usable rate), else `High`. Only a default: a level
+/// the player named is kept.
+pub fn adapter_cap(name: &str) -> Level {
+    if is_software_adapter(name) { Level::Low } else { Level::High }
 }
 
 /// A bool setting: 1, 0, true, false, on or off (any case).
@@ -619,6 +729,85 @@ mod tests {
         assert_eq!(m.far_depth, 6);
         assert_eq!(m.far_kbps, 384);
         assert_eq!(m.far_mb, 8);
+    }
+
+    #[test]
+    fn for_camera_from_above_has_no_rings_and_a_smaller_view() {
+        for p in [Profile::Desktop, Profile::High, Profile::Deck, Profile::Browser, Profile::Mobile] {
+            let d = p.detail();
+            let top = d.for_camera(true);
+            assert_eq!(top.lod_rings, 0, "{p:?}");
+            assert!(!top.volumetric_fog && !top.depth_of_field, "{p:?}");
+            assert_eq!(top.view_m, d.view_m.min(p.topdown_view_m()), "{p:?}");
+            assert!(top.view_m <= d.view_m, "{p:?}");
+            // the rest is the profile's own
+            assert_eq!(Detail { view_m: d.view_m, lod_rings: d.lod_rings, volumetric_fog: d.volumetric_fog, depth_of_field: d.depth_of_field, ..top }, d, "{p:?}");
+        }
+        assert_eq!(Profile::Desktop.detail().for_camera(true).view_m, 64.0);
+        assert_eq!(Profile::High.detail().for_camera(true).view_m, 96.0);
+    }
+
+    #[test]
+    fn the_post_stack_follows_the_tier() {
+        // multisampling only where the GPU is big; FXAA in the browser and on a phone; the Deck none
+        assert_eq!(Profile::Desktop.detail().anti_alias, AntiAlias::Msaa);
+        assert_eq!(Profile::High.detail().anti_alias, AntiAlias::Msaa);
+        assert_eq!(Profile::Deck.detail().anti_alias, AntiAlias::Off);
+        assert_eq!(Profile::Browser.detail().anti_alias, AntiAlias::Fxaa);
+        assert_eq!(Profile::Mobile.detail().anti_alias, AntiAlias::Fxaa);
+        // the browser keeps Medium (shadows, bloom, grade) but not the defocus
+        assert!(!Profile::Browser.detail().depth_of_field && !Profile::Mobile.detail().depth_of_field);
+        assert!(Profile::Desktop.detail().depth_of_field);
+        // anisotropy falls with the tier and stays in the range the sampler takes
+        let a = |p: Profile| p.detail().anisotropy;
+        assert!(a(Profile::High) >= a(Profile::Deck) && a(Profile::Deck) >= a(Profile::Mobile));
+        for p in [Profile::Desktop, Profile::High, Profile::Deck, Profile::Browser, Profile::Mobile] {
+            assert!((1..=16).contains(&a(p)), "{p:?}");
+        }
+    }
+
+    #[test]
+    fn anisotropy_is_set_and_stays_in_range() {
+        use bevy::image::{ImageSampler, ImageSamplerDescriptor};
+        let mut img = Image { sampler: ImageSampler::Descriptor(ImageSamplerDescriptor::linear()), ..Image::default() };
+        set_anisotropy(&mut img, 2);
+        let ImageSampler::Descriptor(d) = &img.sampler else { panic!("a descriptor sampler") };
+        assert_eq!(d.anisotropy_clamp, 2);
+        set_anisotropy(&mut img, 0);
+        let ImageSampler::Descriptor(d) = &img.sampler else { panic!("a descriptor sampler") };
+        assert_eq!(d.anisotropy_clamp, 1, "never below 1");
+    }
+
+    #[test]
+    fn low_drops_multisampling_but_keeps_fxaa() {
+        assert_eq!(AntiAlias::Msaa.at(Level::Low), AntiAlias::Off);
+        assert_eq!(AntiAlias::Msaa.at(Level::Medium), AntiAlias::Msaa);
+        assert_eq!(AntiAlias::Fxaa.at(Level::Low), AntiAlias::Fxaa);
+        assert_eq!(AntiAlias::Off.at(Level::High), AntiAlias::Off);
+    }
+
+    #[test]
+    fn a_software_adapter_is_capped_at_low() {
+        for n in ["llvmpipe (LLVM 17.0.6, 256 bits)", "SwiftShader Device (Subzero)", "Microsoft Basic Render Driver", "Microsoft Direct3D12 (WARP)", "lavapipe"] {
+            assert_eq!(adapter_cap(n), Level::Low, "{n}");
+        }
+        for n in ["NVIDIA GeForce RTX 4070", "AMD Radeon 890M Graphics (RADV GFX1150)", "Apple M2", "Intel(R) Arc(tm) Graphics", ""] {
+            assert_eq!(adapter_cap(n), Level::High, "{n}");
+        }
+    }
+
+    #[test]
+    fn for_camera_leaves_the_other_views_alone() {
+        for p in [Profile::Desktop, Profile::High, Profile::Deck, Profile::Browser, Profile::Mobile] {
+            assert_eq!(p.detail().for_camera(false), p.detail(), "{p:?}");
+        }
+    }
+
+    #[test]
+    fn for_camera_keeps_a_view_the_player_made_smaller() {
+        let (d, problems) = Profile::Desktop.detail().with_overrides(&ov(&["view_m=40"]));
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(d.for_camera(true).view_m, 40.0);
     }
 
     #[test]

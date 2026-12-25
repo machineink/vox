@@ -1,17 +1,26 @@
 //! Anti-aliasing for the 3D view: what `settings.toml`'s `anti_aliasing` (or `--aa`, `VOX_AA`) asks for.
 //!
-//! The default is the preset's own: multisampling (MSAA) where it is on today, off on Low and the
-//! Deck. FXAA and SMAA are Bevy's post-process filters; they run after tonemapping, on a camera with
-//! multisampling off, so they cost far less than MSAA at the price of a softer picture (FXAA) or one
-//! more set of passes (SMAA). They are not combined with an upscaler: FSR 2 and DLSS do their own
-//! anti-aliasing, and FSR 1 is best fed by multisampling, which already works at its low render size
-//! (AMD's advice is to anti-alias before the upscale, and these filters run after it).
+//! The default (`auto`) is the preset's own ([`Detail::anti_alias`](crate::detail::Detail)):
+//! multisampling (MSAA) on the desktop and `high`, FXAA in a browser and on a phone, none on the
+//! Deck, and no multisampling at the `Low` level. A choice made by name wins over the preset and
+//! the level. FXAA and SMAA are Bevy's post-process filters; they run after tonemapping, on a
+//! camera with multisampling off, so they cost far less than MSAA at the price of a softer picture
+//! (FXAA) or one more set of passes (SMAA). No filter is combined with an upscaler: FSR 2 and DLSS
+//! do their own anti-aliasing (and no multisampling either), and FSR 1 is best fed by
+//! multisampling, which already works at its low render size (AMD's advice is to anti-alias before
+//! the upscale, and these filters run after it).
+//!
+//! [`Aa::resolve`] is the one place that decides; the client applies its answer to the world camera.
 //!
 //! The far ray march (`far_march`) reads the multisampled depth, so it runs only on a multisampled
 //! camera: with FXAA, SMAA or Off the far field is drawn as rings instead, which is what happens
 //! wherever the march is not on.
 
 use bevy::prelude::*;
+
+use crate::Level;
+use crate::detail::AntiAlias;
+use crate::upscale::Mode;
 
 /// The anti-aliasing asked for.
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -54,30 +63,46 @@ impl Aa {
         }
     }
 
-    /// The multisampling this choice gives the camera; `None` leaves what the preset set. A filter
-    /// needs it off, and so does an upscaler (it does its own anti-aliasing).
-    pub fn msaa(self, upscaler_on: bool) -> Option<Msaa> {
-        match self {
-            Aa::Auto => None,
-            Aa::Msaa if !upscaler_on => Some(Msaa::Sample4),
-            Aa::Msaa => None,
-            Aa::Off | Aa::Fxaa | Aa::Smaa => Some(Msaa::Off),
+    /// What the world camera gets, from this choice, the preset's own, the draw level and the
+    /// upscaler. A temporal upscaler (FSR 2, or DLSS, which falls back to it) takes none. Else a
+    /// choice made by name wins; `auto` is the preset at this level. Under any upscaler there is
+    /// no filter over the image.
+    pub fn resolve(self, preset: AntiAlias, level: Level, upscaler: Mode) -> AntiAlias {
+        if matches!(upscaler, Mode::Fsr2 | Mode::Dlss) {
+            return AntiAlias::Off;
+        }
+        let want = match self {
+            Aa::Auto => preset.at(level),
+            Aa::Off => AntiAlias::Off,
+            Aa::Msaa => AntiAlias::Msaa,
+            Aa::Fxaa => AntiAlias::Fxaa,
+            Aa::Smaa => AntiAlias::Smaa,
+        };
+        match want {
+            AntiAlias::Fxaa | AntiAlias::Smaa if upscaler != Mode::Off => AntiAlias::Off,
+            other => other,
         }
     }
+}
 
-    /// Puts the filter on the camera, unless an upscaler is on (it has its own).
-    pub fn apply_filter(self, cam: &mut EntityCommands, upscaler_on: bool) {
-        if upscaler_on {
-            return;
-        }
+impl AntiAlias {
+    /// Puts this on a camera, taking off whatever it had before: never multisampling and a filter
+    /// at once.
+    pub fn apply(self, cam: &mut EntityCommands) {
+        cam.remove::<(bevy::anti_alias::fxaa::Fxaa, bevy::anti_alias::smaa::Smaa)>();
         match self {
-            Aa::Fxaa => {
-                cam.insert(bevy::anti_alias::fxaa::Fxaa::default());
+            AntiAlias::Msaa => {
+                cam.insert(Msaa::Sample4);
             }
-            Aa::Smaa => {
-                cam.insert(bevy::anti_alias::smaa::Smaa::default());
+            AntiAlias::Fxaa => {
+                cam.insert((Msaa::Off, bevy::anti_alias::fxaa::Fxaa::default()));
             }
-            _ => {}
+            AntiAlias::Smaa => {
+                cam.insert((Msaa::Off, bevy::anti_alias::smaa::Smaa::default()));
+            }
+            AntiAlias::Off => {
+                cam.insert(Msaa::Off);
+            }
         }
     }
 }
@@ -87,15 +112,50 @@ mod tests {
     use super::*;
 
     #[test]
-    fn words_and_what_they_do_to_the_camera() {
+    fn words() {
         for w in Aa::WORDS {
             assert_eq!(Aa::parse(w).map(Aa::name), Some(w));
         }
         assert_eq!(Aa::from_word(Some("taa")).0, Aa::Auto);
         assert!(Aa::from_word(Some("taa")).1.is_some());
-        assert_eq!(Aa::Auto.msaa(false), None, "the preset's own");
-        assert_eq!(Aa::Fxaa.msaa(false), Some(Msaa::Off));
-        assert_eq!(Aa::Msaa.msaa(false), Some(Msaa::Sample4));
-        assert_eq!(Aa::Msaa.msaa(true), None, "an upscaler decides its own multisampling");
+    }
+
+    #[test]
+    fn one_answer_for_the_camera() {
+        use AntiAlias::{Fxaa, Msaa, Off, Smaa};
+        use Level::{High, Low, Medium};
+        // (asked, preset, level, upscaler, the camera gets)
+        let table = [
+            // auto is the preset's own, and Low drops only its multisampling
+            (Aa::Auto, Msaa, High, Mode::Off, Msaa),
+            (Aa::Auto, Msaa, Medium, Mode::Off, Msaa),
+            (Aa::Auto, Msaa, Low, Mode::Off, Off),
+            (Aa::Auto, Fxaa, Low, Mode::Off, Fxaa),
+            (Aa::Auto, Off, High, Mode::Off, Off),
+            // a choice by name wins over the preset and the level
+            (Aa::Off, Msaa, High, Mode::Off, Off),
+            (Aa::Off, Fxaa, High, Mode::Off, Off),
+            (Aa::Msaa, Off, High, Mode::Off, Msaa),
+            (Aa::Msaa, Fxaa, Low, Mode::Off, Msaa),
+            (Aa::Fxaa, Msaa, High, Mode::Off, Fxaa),
+            (Aa::Smaa, Fxaa, Low, Mode::Off, Smaa),
+            // FSR 1 and bilinear: multisampling stays, no filter over the image
+            (Aa::Auto, Msaa, High, Mode::Fsr1, Msaa),
+            (Aa::Auto, Msaa, Low, Mode::Fsr1, Off),
+            (Aa::Auto, Fxaa, High, Mode::Fsr1, Off),
+            (Aa::Auto, Off, High, Mode::Fsr1, Off),
+            (Aa::Msaa, Off, High, Mode::Fsr1, Msaa),
+            (Aa::Fxaa, Msaa, High, Mode::Fsr1, Off),
+            (Aa::Smaa, Msaa, High, Mode::Bilinear, Off),
+            // a temporal upscaler does its own, whatever was asked
+            (Aa::Auto, Msaa, High, Mode::Fsr2, Off),
+            (Aa::Msaa, Msaa, High, Mode::Fsr2, Off),
+            (Aa::Fxaa, Fxaa, High, Mode::Fsr2, Off),
+            (Aa::Smaa, Msaa, High, Mode::Dlss, Off),
+            (Aa::Msaa, Msaa, Medium, Mode::Dlss, Off),
+        ];
+        for (asked, preset, level, upscaler, gets) in table {
+            assert_eq!(asked.resolve(preset, level, upscaler), gets, "{asked:?} {preset:?} {level:?} {upscaler:?}");
+        }
     }
 }

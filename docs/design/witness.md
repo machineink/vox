@@ -332,7 +332,8 @@ vox-client --witness --world <url> --script <file> --out <dir>
 With `--witness` and no `--directory`, the client joins as a guest named by `--name`, which a local
 world started with `--witnesses` takes as a witness (section 2, "Local play").
 
-`--witness` starts the client in witness mode: no intro (as `--no-intro`), no settings written, and the
+`--witness` starts the client in witness mode, one of two ways to run a script (the other is player mode,
+below): no intro (as `--no-intro`), no settings written, and the
 witness token in place of the player's (the client's `--token` and `VOX_TOKEN` are for launch codes:
 `bins/vox-client/src/main.rs:111-114`). `--script` runs a script. `--out` is a folder for the log and the
 pictures. The client needs a display and a GPU, as `tools/dev/support_e2e.sh` does; a headless runner
@@ -341,6 +342,32 @@ needs a virtual display (**unverified**: not tried here).
 `tools/dev/witness.sh --start <world-id> <script>` starts the client in that world (`/w/<world-id>/ws`)
 instead of the default start. A script that starts in a planet tile (such as `atlas-home-5-35`) does not
 go through `home` first. The id is checked to be lower-case letters, digits and dashes.
+
+### Player mode
+
+The local rig for it is `tools/dev/m1_accept.sh`: it makes the player account and runs the host with
+`--instances`, `--trust-moves` and `--solo-dungeons`.
+
+A witness may not enter a dungeon (the directory refuses it one), and the server allows it only a few
+messages (it may not cast an ability or pick up a drop). To walk a quest the way a player does, a script
+runs as a normal signed-in player:
+
+```
+VOX_PLAY_PASSWORD=<password> vox-client --play-login <name> --directory <url> --world <url> \
+           --script <file> --out <dir>
+```
+
+- `--play-login <name>` signs in to the directory with `POST /api/signin` and then `POST /api/token`: the
+  player's own launch token, not a witness token. It needs `--directory` and `--script`, and it cannot be
+  used with `--witness` (each is an error, exit code 2). `--witness` alone behaves as before.
+- The password is read only from `VOX_PLAY_PASSWORD`, never from the command line. It is sent only to the
+  `--directory` given (in either form, `--directory <url>` or `--directory=<url>`), over `https://` (plain
+  `http://` only for `127.0.0.1` and `localhost`), and never to the log. The token is not saved or logged
+  either, and the session is signed out once the token is fetched.
+- As with `--witness`, no intro is played and no settings are written.
+- A teleport (`goto`, `goto_agent`, `goto_portal`, `goto_marker`, a `pickup` or `fight` that closes in)
+  is checked by the server's move rules for a player, which a witness skips. A world that runs the script
+  needs `--trust-moves`, or the server sends the player back.
 
 ### Script commands
 
@@ -362,6 +389,24 @@ One command per line. `#` starts a comment. Numbers are blocks, as the client's 
 | `shot name` | Save `<out>/<name>.png` | the screenshot system (`bins/vox-client/src/lib.rs:362-435`) |
 | `fail text` | Stop with the exit code 1 and `text` | none |
 
+The play commands are for a player-mode script (`bins/vox-client/src/witness/play.rs`). A name may have
+spaces and matches a part of an agent's name, in any case.
+
+| Command | Does | Built on |
+| --- | --- | --- |
+| `camera <mode>` | Set the camera mode (`camera diablo`) | `world:camera` |
+| `talk <name>` | Talk to the nearest talkable agent with that name; fails, listing the names seen, if there is none | `ToServer::Talk` |
+| `choose <n>` | Pick line `n` (from 1) of the open dialogue; fails with `choose: no open dialogue` if none is open (wait for the line first: `until dialogue <text> s`) | `ToServer::Choose` |
+| `goto_agent <name>` | Teleport one block from the nearest agent with that name; fails, listing the names seen, if there is none | `world:goto` |
+| `goto_portal <name>` | Teleport one block from the nearest portal in this world whose name contains the text (any case) | `world:goto` |
+| `goto_marker <quest>` | Teleport to the quest's marker; fails, listing the quests and markers seen, if it has none | `world:goto` |
+| `fight <name> <s>` | Face the nearest agent with that name and cast the first ability of the warrior kit at it, once per its ready interval (the longer of the cooldown and cast plus recovery), going to it when it is out of reach. Ends when the agent is gone after it was seen; fails after `s` seconds | `ToServer::Ability` |
+| `pickup` | Ask for the drops within 3 m, after going to the nearest one if none is; at most three rounds, and it never fails (check with `bag gained`). With no drops left it passes at once | `ToServer::Pickup` |
+
+The play verbs reach the server through the client's own commands (`talk:<agent>`, `choose:<agent>:<i>`,
+`pickup:<drop>`, `ability:<id>:<agent>:<x>:<y>:<z>`; `crates/vox-world/src/client/commands.rs`), because
+the script runner cannot send messages itself.
+
 Conditions (the names are the control page's state: `commands.rs:136-180`):
 
 - `status <text>`: the `status` field starts with `<text>`. It is `In <world>` when the world has
@@ -375,6 +420,16 @@ Conditions (the names are the control page's state: `commands.rs:136-180`):
   client sets `url` when a trip *starts*, before any connection is made (`client/mod.rs:1073`; the test at
   `receive.rs:1179-1180` asserts `url` and `travelling()` together). `until url /w/7781/ws` passes while
   the connection is still being made, which is the very bug being hunted.
+
+Play conditions, from the client's quest log, dialogue, agents and bag:
+
+- `quest <id> step <step>`: the quest is on the step with that id; `quest <id> done`: it is finished.
+- `dialogue <text>`: the open dialogue's line contains `<text>` (case matters).
+- `agent <name> within <n>`: an agent with that name is within `n` blocks.
+- `portal <name> within <n>`: a doorway with that name is within `n` blocks.
+- `bag <item> <n>`: the bag holds at least `n` of the item (`coin_copper` is the purse).
+- `bag gained <item> <n>`: it holds at least `n` more than when the first inventory arrived. Use this for
+  coins: a new account starts with 100, so the plain form passes at once.
 
 `not` may precede any condition. **Arrived** means `until ready`, then `expect not travelling`, then
 `expect status In`. Every `goto`, `land`, `through`, `edge` and `walk` is preceded by `until ready` and

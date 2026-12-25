@@ -252,7 +252,8 @@ impl WorldClient {
         self.ways.found = Some(now);
     }
 
-    /// `ToClient::Arrived`: you are at `at` (feet, blocks) facing `yaw` (degrees, as level files),
+    /// `ToClient::Arrived` (a waypoint trip, or joining at the entrance of a party's own copy of a
+    /// generated dungeon): you are at `at` (feet, blocks) facing `yaw` (degrees, as level files),
     /// still. The body is held there until the ground has streamed in ([`Self::holding_arrival`]).
     pub(crate) fn arrived(&mut self, at: [f32; 3], yaw: f32, e: &WorldEntities) {
         if !at.iter().all(|v| v.is_finite()) || !yaw.is_finite() {
@@ -261,6 +262,8 @@ impl WorldClient {
         self.body.pos = at;
         self.vy = 0.0;
         self.move_v = [0.0; 2];
+        // the commands logged were for where you stood before the trip
+        self.predict.clear_cmds();
         self.goal = None;
         self.focus = None;
         // the camera looks the way the waypoint faces; the body faces away from it (-Z forward)
@@ -271,9 +274,10 @@ impl WorldClient {
         self.ways.arriving = Some((at, now));
         self.ways.released = None;
         let name = waypoints(e).find(|(_, w)| w.at == at).map_or_else(String::new, |(_, w)| w.name.clone());
-        self.stat_event("waypoint", format!("arrived at {name}"));
-        crate::note!("[world] travelled to the waypoint {name}");
+        // none: the entrance of a party's own copy of a dungeon, where the world put us on joining
         if !name.is_empty() {
+            self.stat_event("waypoint", format!("arrived at {name}"));
+            crate::note!("[world] travelled to the waypoint {name}");
             self.notice(format!("Travelled to {name}"));
         }
     }

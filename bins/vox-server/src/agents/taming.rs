@@ -86,7 +86,8 @@ impl Agents {
         let ids: Vec<EntityId> = self.live.keys().copied().collect();
         let speed = |p: &Presence, last: &BTreeMap<u32, [f32; 3]>| last.get(&p.0).map_or(0.0, |l| dist2(*l, p.1).sqrt());
         for id in ids {
-            let Some(at) = self.live.get(&id).map(|l| l.mover.at()) else { continue };
+            // a down agent neither gains trust nor follows its owner until it is back up
+            let Some(at) = self.live.get(&id).filter(|l| !l.is_down()).map(|l| l.mover.at()) else { continue };
             if let Some(owner) = self.owner(id) {
                 let here = players.iter().find(|p| p.2 == Some(owner)).map(|p| f64::from(p.0));
                 // a companion warns its owner of strangers: any other player within 6 m
@@ -174,7 +175,7 @@ impl Agents {
     /// not live, farther than [`ORDER_REACH_M`], or the order is unknown. A `scout` order only
     /// means something to an animal whose def lets it find (`finder` on its blackboard at all).
     pub(crate) fn order(&mut self, id: EntityId, account: u64, from: [f32; 3], order: u8) -> bool {
-        let Some(at) = self.live.get(&id).map(|l| l.mover.at()) else { return false };
+        let Some(at) = self.live.get(&id).filter(|l| !l.is_down()).map(|l| l.mover.at()) else { return false };
         let reach = in_blocks(ORDER_REACH_M);
         if self.owner(id) != Some(account) || dist2(at, from) > reach * reach {
             return false;

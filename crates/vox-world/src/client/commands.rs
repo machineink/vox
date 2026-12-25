@@ -2,6 +2,27 @@
 
 use super::*;
 
+/// The message a play verb (`talk`, `choose`, `pickup`, `ability`) sends, from its `:`-split parts,
+/// or `None` for a missing or non-numeric argument. The witness script's runner pushes these as
+/// commands because only this crate may send (`WorldClient::send` is `pub(crate)`). Numbers are
+/// checked here as the server checks them again: a drop or agent id is a whole number, an aim a
+/// finite number of blocks.
+pub(super) fn play_message(parts: &[&str]) -> Option<ToServer> {
+    let word = |i: usize| parts.get(i).map(|v| v.trim());
+    let id = |i: usize| word(i)?.parse::<u32>().ok();
+    let block = |i: usize| word(i)?.parse::<f32>().ok().filter(|v| v.is_finite());
+    match *parts.first()? {
+        "talk" => Some(ToServer::Talk { agent: id(1)? }),
+        "choose" => Some(ToServer::Choose { agent: id(1)?, choice: word(2)?.parse::<u8>().ok()? }),
+        "pickup" => Some(ToServer::Pickup { drop: id(1)? }),
+        "ability" => {
+            let ability = word(1).filter(|a| !a.is_empty())?;
+            Some(ToServer::Ability { id: ability.to_string(), aim: [block(3)?, block(4)?, block(5)?], target: Some(id(2)?), seq: 0 })
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn run_command(w: &mut WorldClient, cmd: &str) {
     let parts: Vec<&str> = cmd.split(':').collect();
     let num = |i: usize| parts.get(i).and_then(|v| v.trim().parse::<f32>().ok());
@@ -24,6 +45,16 @@ pub(super) fn run_command(w: &mut WorldClient, cmd: &str) {
                 w.move_v = [0.0; 2];
             }
         }
+        // the witness script's play verbs (`witness/play.rs`); the page has no use for them
+        verb @ ("talk" | "choose" | "pickup" | "ability") => match play_message(&parts) {
+            Some(m) => w.send(&m),
+            None => w.notice(match verb {
+                "talk" => "world:talk:<agent>",
+                "choose" => "world:choose:<agent>:<n from 0>",
+                "pickup" => "world:pickup:<drop>",
+                _ => "world:ability:<id>:<agent>:<x>:<y>:<z>",
+            }),
+        },
         "look" => {
             if let (Some(y), Some(p)) = (num(1), num(2)) {
                 w.cam_yaw = y.to_radians();
@@ -59,7 +90,8 @@ pub(super) fn run_command(w: &mut WorldClient, cmd: &str) {
             _ => w.notice("world:camera:diablo|behind|auto|fixed:<name>"),
         },
         "zoom" => {
-            if let Some(z) = num(1) {
+            // `clamp` keeps a NaN, and a NaN zoom would poison the camera and the click reach
+            if let Some(z) = num(1).filter(|z| z.is_finite()) {
                 w.zoom = z.clamp(4.0, 45.0);
             }
         }
@@ -177,4 +209,54 @@ pub fn json(w: &WorldClient) -> serde_json::Value {
         "refused": w.refused,
         "notice": w.notice.as_ref().map(|n| n.0.clone()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_zoom_that_is_not_a_finite_number_leaves_the_zoom_alone() {
+        let mut w = WorldClient::new(None, "test".into());
+        let before = w.zoom;
+        for bad in ["NaN", "inf", "-inf"] {
+            run_command(&mut w, &format!("zoom:{bad}"));
+            assert_eq!(w.zoom, before, "zoom:{bad}");
+        }
+        run_command(&mut w, "zoom:30");
+        assert_eq!(w.zoom, 30.0);
+        run_command(&mut w, "zoom:1000");
+        assert_eq!(w.zoom, 45.0, "a finite number is still clamped");
+    }
+
+    fn play(text: &str) -> Option<ToServer> {
+        let parts: Vec<&str> = text.split(':').collect();
+        play_message(&parts)
+    }
+
+    #[test]
+    fn commands_play_talk_choose_and_pickup_read_their_ids() {
+        assert!(matches!(play("talk:7"), Some(ToServer::Talk { agent: 7 })));
+        assert!(matches!(play("choose:7:0"), Some(ToServer::Choose { agent: 7, choice: 0 })));
+        assert!(matches!(play("pickup:12"), Some(ToServer::Pickup { drop: 12 })));
+    }
+
+    #[test]
+    fn commands_play_ability_reads_the_id_target_and_aim() {
+        let Some(ToServer::Ability { id, aim, target, seq }) = play("ability:cleave:9:1.5:-2:30") else {
+            panic!("a full ability command is a message");
+        };
+        assert_eq!((id.as_str(), aim, target, seq), ("cleave", [1.5, -2.0, 30.0], Some(9), 0));
+    }
+
+    #[test]
+    fn commands_play_a_missing_or_bad_argument_is_nothing() {
+        for bad in [
+            "talk", "talk:", "talk:x", "talk:-1", "choose:7", "choose:7:x", "choose:7:256", "pickup", "pickup:1.5",
+            "ability", "ability:cleave", "ability:cleave:9:1:2", "ability::9:1:2:3", "ability:cleave:x:1:2:3",
+            "ability:cleave:9:NaN:2:3", "ability:cleave:9:1:inf:3", "goto:1:2:3", "",
+        ] {
+            assert!(play(bad).is_none(), "{bad:?}");
+        }
+    }
 }

@@ -56,6 +56,28 @@ pub enum BrainRef {
 /// The farthest a def's `herd` may reach, metres.
 pub const MAX_HERD_M: f32 = 32.0;
 
+/// Most abilities one def may list.
+pub const MAX_ABILITIES: usize = 6;
+/// Longest ability id, in bytes.
+pub const MAX_ABILITY_ID: usize = 32;
+/// Aggro range when a def's `combat` block does not say, metres.
+pub const DEFAULT_AGGRO_M: f32 = 12.0;
+
+/// What an agent does in a fight, from a def's `combat` block. Loot is not here: the one link
+/// from a def id to its table is `data/loot.json`'s `agents` map.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CombatStats {
+    /// half-hearts, 1 to 255
+    pub max_hp: u8,
+    /// ids of up to [`MAX_ABILITIES`] abilities, checked for form only: the server checks that
+    /// each exists when it loads the world, as the abilities are in another file
+    pub abilities: Vec<String>,
+    /// how far away it notices a player, metres: 2 to 64
+    pub aggro_m: f32,
+    /// seconds until it comes back after it dies, 5 to 3600; none: gone until the world restarts
+    pub respawn_s: Option<f32>,
+}
+
 /// One agent definition, as a defs file names it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AgentDef {
@@ -82,6 +104,8 @@ pub struct AgentDef {
     /// who it is to the world's laws, beside what its placed params say (from a profession, or its own)
     pub roles: Vec<String>,
     pub factions: Vec<String>,
+    /// health, abilities, aggro and respawn; none for an agent that does not fight
+    pub combat: Option<CombatStats>,
 }
 
 /// The agent definitions of one defs file, by id.
@@ -190,7 +214,7 @@ impl Lines {
 
 fn parse_def(v: &serde_json::Value, path: &str) -> Result<AgentDef, String> {
     let obj = v.as_object().ok_or_else(|| format!("{path}: expected an object"))?;
-    only_keys(obj, &["id", "name", "look", "profile", "brain", "dialogue", "speed", "herd", "needs", "moods", "blackboard", "roles", "factions"], path)?;
+    only_keys(obj, &["id", "name", "look", "profile", "brain", "dialogue", "speed", "herd", "needs", "moods", "blackboard", "roles", "factions", "combat"], path)?;
     let id = string(obj, "id", path)?;
     if !is_id(&id) {
         return Err(format!("{path}.id: an id is 1 to {MAX_ID} of a-z, 0-9, _ and -, with at most one ':' between a pack and a name"));
@@ -224,16 +248,49 @@ fn parse_def(v: &serde_json::Value, path: &str) -> Result<AgentDef, String> {
         }
     };
     let (roles, factions) = (names(obj, "roles", path)?, names(obj, "factions", path)?);
-    Ok(AgentDef { id, name, look, profile, brain, dialogue, speed, herd_m, needs, blackboard, roles, factions })
+    let combat = match obj.get("combat") {
+        None => None,
+        Some(c) => Some(parse_combat(c, &format!("{path}.combat"))?),
+    };
+    Ok(AgentDef { id, name, look, profile, brain, dialogue, speed, herd_m, needs, blackboard, roles, factions, combat })
+}
+
+/// A def's `combat` block: `{ "hp", "abilities"?, "aggro"?, "respawn"? }`. Unknown keys (`loot`
+/// among them) are refused.
+fn parse_combat(v: &serde_json::Value, path: &str) -> Result<CombatStats, String> {
+    let obj = v.as_object().ok_or_else(|| format!("{path}: expected an object"))?;
+    only_keys(obj, &["hp", "abilities", "aggro", "respawn"], path)?;
+    let max_hp = obj
+        .get("hp")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|h| u8::try_from(h).ok())
+        .filter(|h| *h >= 1)
+        .ok_or_else(|| format!("{path}.hp: a whole number, 1 to 255"))?;
+    let abilities = name_list(obj, "abilities", path, MAX_ABILITIES, MAX_ABILITY_ID)?;
+    let in_range = |key: &str, lo: f64, hi: f64| match obj.get(key) {
+        None => Ok(None),
+        Some(n) => match n.as_f64() {
+            Some(x) if x.is_finite() && (lo..=hi).contains(&x) => Ok(Some(x as f32)),
+            _ => Err(format!("{path}.{key}: {lo} to {hi}")),
+        },
+    };
+    let aggro_m = in_range("aggro", 2.0, 64.0)?.unwrap_or(DEFAULT_AGGRO_M);
+    let respawn_s = in_range("respawn", 5.0, 3600.0)?;
+    Ok(CombatStats { max_hp, abilities, aggro_m, respawn_s })
 }
 
 /// A list of at most 8 role or faction names (a-z, 0-9, _; 1 to 24 bytes each); none when absent.
 fn names(obj: &serde_json::Map<String, serde_json::Value>, key: &str, path: &str) -> Result<Vec<String>, String> {
+    name_list(obj, key, path, 8, 24)
+}
+
+/// A list of at most `max_count` names of a-z, 0-9 and _, each 1 to `max_len` bytes; none when absent.
+fn name_list(obj: &serde_json::Map<String, serde_json::Value>, key: &str, path: &str, max_count: usize, max_len: usize) -> Result<Vec<String>, String> {
     let Some(v) = obj.get(key) else { return Ok(Vec::new()) };
-    let bad = || format!("{path}.{key}: at most 8 names of a-z, 0-9 and _, 1 to 24 characters");
-    let list = v.as_array().filter(|l| l.len() <= 8).ok_or_else(bad)?;
+    let bad = || format!("{path}.{key}: at most {max_count} names of a-z, 0-9 and _, 1 to {max_len} characters");
+    let list = v.as_array().filter(|l| l.len() <= max_count).ok_or_else(bad)?;
     list.iter()
-        .map(|n| n.as_str().filter(|s| (1..=24).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')).map(str::to_string).ok_or_else(bad))
+        .map(|n| n.as_str().filter(|s| (1..=max_len).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')).map(str::to_string).ok_or_else(bad))
         .collect()
 }
 
@@ -297,7 +354,7 @@ fn is_token_byte(c: u8) -> bool {
 
 /// An agent id: `[pack:]name`, each part of [`is_token_byte`] characters, at most [`MAX_ID`]
 /// bytes in all. A `:` is allowed once, between two non-empty parts.
-fn is_id(s: &str) -> bool {
+pub(crate) fn is_id(s: &str) -> bool {
     if !(1..=MAX_ID).contains(&s.len()) {
         return false;
     }
@@ -458,4 +515,58 @@ mod tests {
         }
     }
 
+    /// GUARD with a `combat` block spliced in.
+    fn with_combat(block: &str) -> String {
+        GUARD.replace(r#""speed": 3.0"#, &format!(r#""speed": 3.0, "combat": {block}"#))
+    }
+
+    #[test]
+    fn a_combat_block_parses_and_keeps_its_fields() {
+        let d = AgentDefs::parse(&one(&with_combat(r#"{"hp": 40, "abilities": ["bite", "howl_2"], "aggro": 20, "respawn": 90.5}"#))).expect("parses");
+        let c = d.defs["guard"].combat.clone().expect("has combat");
+        assert_eq!(c, CombatStats { max_hp: 40, abilities: vec!["bite".into(), "howl_2".into()], aggro_m: 20.0, respawn_s: Some(90.5) });
+        let d = AgentDefs::parse(&one(&with_combat(r#"{"hp": 255}"#))).expect("parses");
+        let c = d.defs["guard"].combat.clone().expect("has combat");
+        assert_eq!(c, CombatStats { max_hp: 255, abilities: vec![], aggro_m: DEFAULT_AGGRO_M, respawn_s: None });
+        let edge = AgentDefs::parse(&one(&with_combat(&format!(r#"{{"hp": 1, "abilities": ["{}"], "aggro": 2, "respawn": 5}}"#, "a".repeat(32))))).expect("edges");
+        assert_eq!(edge.defs["guard"].combat.as_ref().map(|c| (c.aggro_m, c.respawn_s)), Some((2.0, Some(5.0))));
+        let six = AgentDefs::parse(&one(&with_combat(r#"{"hp": 1, "abilities": ["a","b","c","d","e","f"]}"#))).expect("six abilities");
+        assert_eq!(six.defs["guard"].combat.as_ref().map(|c| c.abilities.len()), Some(6));
+    }
+
+    #[test]
+    fn a_def_without_combat_has_none() {
+        assert_eq!(AgentDefs::parse(&one(GUARD)).unwrap().defs["guard"].combat, None);
+    }
+
+    #[test]
+    fn bad_combat_blocks_are_refused() {
+        let bad = |block: &str| AgentDefs::parse(&one(&with_combat(block))).is_err();
+        assert!(bad(r#"{"hp": 0}"#), "hp 0");
+        assert!(bad(r#"{"hp": 256}"#), "hp 256");
+        assert!(bad(r#"{"hp": 1.5}"#), "hp fraction");
+        assert!(bad(r#"{}"#), "no hp");
+        assert!(bad(r#"[1]"#), "not an object");
+        assert!(bad(r#"{"hp": 5, "abilities": ["a","b","c","d","e","f","g"]}"#), "7 abilities");
+        assert!(bad(r#"{"hp": 5, "abilities": ["Bite"]}"#), "bad id");
+        assert!(bad(r#"{"hp": 5, "abilities": [""]}"#), "empty id");
+        assert!(bad(&format!(r#"{{"hp": 5, "abilities": ["{}"]}}"#, "a".repeat(33))), "long id");
+        assert!(bad(r#"{"hp": 5, "colour": 1}"#), "unknown key");
+        assert!(bad(r#"{"hp": 5, "loot": "wolf"}"#), "loot is an unknown key");
+        assert!(bad(r#"{"hp": 5, "aggro": 1}"#), "aggro too small");
+        assert!(bad(r#"{"hp": 5, "aggro": 65}"#), "aggro too large");
+        assert!(bad(r#"{"hp": 5, "respawn": 4}"#), "respawn too small");
+        assert!(bad(r#"{"hp": 5, "respawn": 3601}"#), "respawn too large");
+        assert!(bad(r#"{"hp": 5, "respawn": null}"#), "respawn null");
+    }
+
+    #[test]
+    fn a_profession_can_carry_combat() {
+        let mut p = crate::agent_professions::Professions::default();
+        p.add("wolf", r#"{"profession":"wolf","version":1,"profile":"walker","brain":"guard_tree","speed":3.0,"combat":{"hp":30,"abilities":["bite"]}}"#).unwrap();
+        let text = one(r#"{"id": "grey", "name": "Grey", "look": "none", "profession": "wolf"}"#);
+        let d = AgentDefs::parse_with(&text, &p).expect("merges");
+        let c = d.defs["grey"].combat.clone().expect("takes the profession's combat");
+        assert_eq!((c.max_hp, c.abilities), (30, vec!["bite".to_string()]));
+    }
 }

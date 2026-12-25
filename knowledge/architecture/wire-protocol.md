@@ -1,9 +1,9 @@
 ---
 type: Architecture
-title: World Wire Protocol (PROTOCOL = 20)
-description: "The message set between a world server and its players, how it is encoded, and what each protocol version added (12: streaming by view; 15: content packs; 17: triggers, Use, UseBlock, signed packs, Charged; 18: release 0.5.0's ghosts, health, copy and paste, and agents; 19: binding block size; 20: Promote and resume tokens)."
+title: World Wire Protocol (PROTOCOL = 22)
+description: "The message set between a world server and its players, how it is encoded, and what each protocol version added (12: streaming by view; 15: content packs; 17: triggers, Use, UseBlock, signed packs, Charged; 18: release 0.5.0's ghosts, health, copy and paste, and agents; 19: binding block size; 20: Promote and resume tokens; 21: looks built by the server; 22: M1's combat, items, quests, Input and Moved)."
 tags: [architecture, protocol, networking, postcard]
-generated: { by: agent/mcp, at: "2026-12-16T07:42:42Z" }
+generated: { by: agent/mcp, at: "2026-12-24T17:32:55Z" }
 status: stable
 governance: constraint
 code_refs: [crates/vox-core/src/wire.rs, crates/vox-world/src/proto.rs]
@@ -11,7 +11,7 @@ code_refs: [crates/vox-core/src/wire.rs, crates/vox-world/src/proto.rs]
 
 # World Wire Protocol
 
-Defined in `crates/vox-core/src/wire.rs` (`pub const PROTOCOL: u32 = 20`). Each WebSocket **binary** message is one postcard-encoded value. Bump the constant whenever messages change in a way old players cannot read; the server refuses a wrong version. The history below up to 18 is as written then; 19 and 20 are summarised at the end.
+Defined in `crates/vox-core/src/wire.rs` (`pub const PROTOCOL: u32 = 22`). Each WebSocket **binary** message is one postcard-encoded value. Bump the constant whenever messages change in a way old players cannot read; the server refuses a wrong version. The history below up to 18 is as written then; 19 to 22 are summarised at the end.
 
 ## Messages
 **ToServer**:
@@ -67,12 +67,16 @@ New messages always go last, so older ones keep their numbers; a test pins each 
 | 18 | Release 0.5.0: ghosts, health, copy and paste, `Elsewhere`, agents, light, waypoints |
 | 19 | `Welcome.block_size` is binding (0.25 or 0.5 m; docs/design/world-block-size.md) |
 | 20 | `ToServer::Promote`, `ToClient::Resume`, `Hello.resume` (docs/design/crossings-and-shards.md; hard bump) |
+| 21 | The `avatar` bytes of `Joined` are a `Look` the server builds from the verified token (ADR 0022) |
+| 22 | M1: `Ability`, `Combat`, `Shots`; `Inventory`, `Drops`, `EquipItem`, `UnequipItem`, `UseItem`, `DropItem`, `Pickup`; `Quests`; `ToServer::Input` and `ToClient::Moved` for movement the server owns |
+
+**M1 (protocol 22).** `Input` carries numbered move commands (`first` and up to 16 of them) that the world steps with the client's own `vox_core::movement::step`; `Moved` answers where the body is after a command, and the client replays the rest. The server's place counts only with `--authoritative-moves` (off by default; its real-client gate is not passed, `status/m1-plan-2026-12-20`). `Arrived` (18) is also sent between `Welcome` and `Ready` to a player joining a party's own copy of a generated dungeon: its entrance is not where the doorway's ticket said.
 
 ## Separate protocol
 Shows use a different format in `crates/vox-world/src/proto.rs`, carried by `vox-relay`. See `architecture/show-networking`.
 
 ## Design rules
-- Poses are opaque to the server: it only needs where the player stands.
+- Poses are opaque to the server: it only needs where the player stands. They go out latest-wins on the 25 Hz fast tick, by distance (`world/replicate.rs`): each within 32 m, one in three to the view's edge, a party member's one in six beyond.
 - The server orders everything; clients predict and reconcile (`vox-core::predict`).
 - A promoted watcher keeps its streaming state; a resume token is admitted only with the same account's sign-in token, for the world that issued it.
 

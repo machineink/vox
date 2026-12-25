@@ -64,7 +64,9 @@ impl Falling {
 /// How much unspent movement may be saved up: lag bunches moves together.
 pub const SLACK_SECONDS: f32 = 2.0;
 /// Arriving within a metre of the spawn is always allowed (falling out of the world puts you
-/// back there). In blocks at [`crate::Scale::Quarter`]; [`Moves::check`] uses the world's.
+/// back there). A move the budget covers is paid for as anywhere else; one it doesn't is free,
+/// and leaves nothing saved up. In blocks at [`crate::Scale::Quarter`]; [`Moves::check`] uses the
+/// world's.
 pub const SPAWN_RADIUS: f32 = crate::in_blocks(SPAWN_RADIUS_M);
 /// [`SPAWN_RADIUS`] in metres.
 pub const SPAWN_RADIUS_M: f32 = 1.0;
@@ -111,11 +113,6 @@ impl Moves {
             return Ok(());
         };
         let per_block = 1.0 / block_size.max(0.01);
-        let near_spawn = (0..3).map(|i| (to[i] - spawn[i]).powi(2)).sum::<f32>().sqrt() <= SPAWN_RADIUS_M * per_block;
-        if near_spawn {
-            self.accept(to, now);
-            return Ok(());
-        }
         let cap = SLACK_SECONDS * per_block;
         let sideways = (self.sideways + MAX_SPEED * per_block * elapsed).min(MAX_SPEED * cap);
         let up = (self.up + MAX_RISE * per_block * elapsed).min(MAX_RISE * cap);
@@ -123,6 +120,14 @@ impl Moves {
         let flat = ((to[0] - from[0]).powi(2) + (to[2] - from[2]).powi(2)).sqrt();
         let rise = to[1] - from[1];
         if flat > sideways || rise > up || -rise > down {
+            // Not zeroed for every move by the spawn: that left nothing saved up to leave it with,
+            // so an honest player whose poses arrived bunched was refused there. Only the free
+            // move zeroes, so a teleport to the spawn gains nothing.
+            let near_spawn = (0..3).map(|i| (to[i] - spawn[i]).powi(2)).sum::<f32>().sqrt() <= SPAWN_RADIUS_M * per_block;
+            if near_spawn {
+                self.accept(to, now);
+                return Ok(());
+            }
             // refused: keep what was saved up, so a later honest move isn't refused too
             self.sideways = sideways;
             self.up = up;
@@ -208,6 +213,81 @@ mod tests {
         m.check([300.0, -60.0, 0.0], 100.0, B, SPAWN).unwrap();
         assert_eq!(m.check(SPAWN, 100.1, B, SPAWN), Ok(()), "fell out, back at the start");
         assert!(m.check([f32::NAN, 0.0, 0.0], 100.2, B, SPAWN).is_err());
+    }
+
+    #[test]
+    fn bunched_poses_leaving_the_spawn_are_accepted() {
+        // flying out at 7 m/s from the moment of arrival, 30 poses a second, three at a time:
+        // the first pose past the metre is the second of its bunch, with no time since the last
+        let mut m = Moves::default();
+        m.start(SPAWN, 100.0);
+        let mut x = SPAWN[0];
+        for bunch in 1..=10 {
+            for pose in 0..3 {
+                x += 7.0 / 30.0 / B;
+                let now = 100.0 + 0.1 * f64::from(bunch);
+                assert_eq!(m.check([x, 0.0, SPAWN[2]], now, B, SPAWN), Ok(()), "bunch {bunch} pose {pose}");
+            }
+        }
+        // and after standing there a while, a second and a half of flight all at once
+        let mut m = Moves::default();
+        m.start(SPAWN, 100.0);
+        for i in 1..=60 {
+            m.check(SPAWN, 100.0 + f64::from(i) / 30.0, B, SPAWN).unwrap();
+        }
+        for i in 1..=45 {
+            let to = [SPAWN[0] + i as f32 * 7.0 / 30.0 / B, 0.0, SPAWN[2]];
+            assert_eq!(m.check(to, 102.0, B, SPAWN), Ok(()), "pose {i}");
+        }
+    }
+
+    #[test]
+    fn a_free_teleport_to_the_spawn_gives_no_budget() {
+        let mut m = Moves::default();
+        m.start([500.0, 0.0, 0.0], 100.0);
+        // long enough to have saved up all there is, which is still far short of the way
+        m.check([500.0, 0.0, 0.0], 110.0, B, SPAWN).unwrap();
+        assert_eq!(m.check(SPAWN, 110.0, B, SPAWN), Ok(()));
+        assert_eq!((m.sideways, m.up, m.down), (0.0, 0.0, 0.0));
+        // so not a step past the metre, sideways, up or down
+        for axis in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, -1.0, 0.0]] {
+            let to: [f32; 3] = std::array::from_fn(|i| SPAWN[i] + axis[i] * crate::in_blocks(1.1));
+            assert_eq!(m.clone().check(to, 110.0, B, SPAWN), Err(SPAWN), "{to:?}");
+        }
+    }
+
+    #[test]
+    fn hopping_at_the_spawn_banks_no_more_than_standing_still() {
+        // places round the spawn: on it, at both sides inside the metre, above, below, and outside
+        let hops: [[f32; 3]; 8] = [
+            [0.0, 0.0, 0.0],
+            [0.9, 0.0, 0.0],
+            [-0.9, 0.0, 0.0],
+            [1.2, 0.0, 0.0],
+            [0.0, 0.9, 0.0],
+            [0.0, -0.9, 0.0],
+            [0.0, 1.2, 0.0],
+            [50.0, 0.0, 0.0],
+        ];
+        // from no time between poses to well past what fills the budget
+        for step in [0.0, 0.01, 0.1, 0.5, 3.0] {
+            let mut still = Moves::default();
+            still.start(SPAWN, 100.0);
+            let mut hopper = still.clone();
+            let mut t = 100.0;
+            for i in 0..400 {
+                t += step;
+                still.check(SPAWN, t, B, SPAWN).unwrap();
+                // every place after every other, in turn (refused hops are part of it)
+                let hop = hops[(i + i / hops.len()) % hops.len()];
+                let to = std::array::from_fn(|a| SPAWN[a] + crate::in_blocks(hop[a]));
+                let _ = hopper.check(to, t, B, SPAWN);
+                assert!(
+                    hopper.sideways <= still.sideways && hopper.up <= still.up && hopper.down <= still.down,
+                    "step {step} hop {i}: {hopper:?} has more than {still:?}"
+                );
+            }
+        }
     }
 
     #[test]

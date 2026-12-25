@@ -30,7 +30,8 @@ pub(crate) const LIGHT_FEED_PER_TICK: usize = 32;
 /// come nearer.
 pub(crate) const LIGHT_COLUMNS_MOST: usize = 2048;
 
-/// Chunks whose light goes out in one tick when a fill settles. A fill's chunks are sent whole
+/// Chunks whose light goes out in one call of `WorldState::light_send_step` when a fill settles (the
+/// tick calls it twice, so 32 a tick). A fill's chunks are sent whole
 /// (`WorldState::light_drain`), and one send encodes about 32k cells and then encodes the message
 /// again for each holder. A settled fill can move hundreds of chunks — the design's own cases are a
 /// 230-deep daylight shaft and a 64^3 box fill — so sending them all in the tick they settle is

@@ -37,6 +37,7 @@ pub(crate) mod memory;
 pub(crate) mod talk;
 pub(crate) mod taming;
 pub(crate) mod gossip;
+pub(crate) mod combat;
 
 use cache::{Cached, NavCache};
 use steer::{Mover, StepResult};
@@ -126,6 +127,10 @@ struct Live {
     /// the block it means to put down this tick (`take_places`), and the clock when it last did
     place: Option<(Cell, String)>,
     placed: Option<u64>,
+    /// its health and fighting state, when its def has a `combat` block (`combat.rs`)
+    vitals: Option<combat::Vitals>,
+    /// the ability it started this tick, for the world to resolve (`take_attacks`)
+    attack: Option<combat::AgentAttack>,
 }
 
 /// Feet that move less than this many blocks in a tick have not moved: the threshold for a walk,
@@ -217,9 +222,10 @@ impl Agents {
     }
 
     /// Where a live agent's feet are, in blocks.
+    /// None for an agent that is down: it is not shown, and nothing can be said to it.
     #[cfg(test)]
     pub(crate) fn position(&self, id: EntityId) -> Option<[f32; 3]> {
-        self.live.get(&id).map(|l| l.mover.at())
+        self.live.get(&id).filter(|l| !l.is_down()).map(|l| l.mover.at())
     }
 
     /// A live agent's mind.
@@ -236,7 +242,8 @@ impl Agents {
     /// Each live agent as the wire shows it: its def's name and look, its feet, its heading and
     /// its animation. An agent whose def the files no longer hold is left out.
     pub(crate) fn views(&self) -> impl Iterator<Item = AgentView<'_>> + '_ {
-        self.live.values().filter_map(|l| {
+        // an agent that is down is not shown: the players are told it is `Gone`
+        self.live.values().filter(|l| !l.is_down()).filter_map(|l| {
             let def = self.files.defs.defs.get(&l.def)?;
             Some(AgentView {
                 id: l.id,
@@ -259,9 +266,10 @@ impl Agents {
         }
     }
 
-    /// A live agent's def id, its dialogue (if its def names one) and its feet, in blocks.
+    /// A live agent's def id, its dialogue (if its def names one) and its feet, in blocks. None for
+    /// an agent that is down, so a talk with it ends on the next `talk_check`.
     pub(crate) fn talk_info(&self, id: EntityId) -> Option<(&str, Option<&vox_core::dialogue::Dialogue>, [f32; 3])> {
-        let l = self.live.get(&id)?;
+        let l = self.live.get(&id).filter(|l| !l.is_down())?;
         let def = self.files.defs.defs.get(&l.def)?;
         let dialogue = def.dialogue.as_ref().and_then(|d| self.files.dialogues.get(d));
         Some((&l.def, dialogue, l.mover.at()))
@@ -318,7 +326,9 @@ impl Agents {
             seen.insert(id);
             if let Some(l) = self.live.get_mut(&id) {
                 if l.def == agent.def {
-                    // an editor moved its home or changed its leash: the next goal heeds them
+                    // an editor moved its home or changed its leash: the next goal heeds them. A changed
+                    // `params.scale` is not applied to a live agent's `vitals.max` (resizing health
+                    // under a fight would be worse); it takes effect when the agent is made again.
                     l.home = agent.home;
                     l.leash = in_blocks(agent.leash_m);
                     l.actor = self.files.actor_of(agent);
@@ -363,6 +373,8 @@ impl Agents {
                 struck: None,
                 place: None,
                 placed: None,
+                vitals: def.combat.as_ref().map(|c| combat::Vitals::new(&agent.def, c, &agent.params)),
+                attack: None,
             };
             self.live.insert(id, live);
         }
@@ -391,6 +403,8 @@ impl Agents {
     ) {
         let Agents { live, files, cache, credit, expanded, .. } = self;
         let cache: &RefCell<NavCache> = cache;
+        // the downed come back, the hurt heal
+        combat::upkeep(live, tick);
 
         // wake: the agents nearest a player, up to MAX_AWAKE, ties by id
         let was_awake: BTreeSet<EntityId> = live.values().filter(|l| l.awake).map(|l| l.id).collect();
@@ -405,6 +419,7 @@ impl Agents {
         let wake2 = WAKE_RADIUS * WAKE_RADIUS;
         let mut near: Vec<(f32, EntityId)> = live
             .values()
+            .filter(|l| !l.is_down())
             .filter_map(|l| {
                 let d2 = players.iter().map(|(_, p)| dist2(l.mover.at(), *p)).fold(f32::INFINITY, f32::min);
                 (d2 <= wake2).then_some((d2, l.id))
@@ -468,6 +483,7 @@ impl Agents {
                 hour,
                 places: &files.places,
                 salt: u64::from(id.0) << 8 | hour as u64,
+                health: l.vitals.as_ref().map(|v| v.hp),
                 stuck: matches!(l.last, Some(StepResult::Stuck | StepResult::GaveUp)),
                 goal_done: match l.last {
                     Some(StepResult::Arrived) => Some(true),
@@ -506,6 +522,7 @@ impl Agents {
                         l.strike = Some(*reach);
                         l.struck = Some(tick);
                     }
+                    Intent::Ability(id) if talker.is_none() => l.try_ability(id, players, size.height, tick),
                     Intent::Place { cell, block } if l.placed.is_none_or(|t| tick >= t + PLACE_EVERY) => {
                         l.place = Some((*cell, block.clone()));
                         l.placed = Some(tick);
@@ -634,9 +651,11 @@ impl Agents {
             }
 
             // the move, pushed off the other awake agents
-            let speed = in_blocks(def.speed);
+            let slow = l.vitals.as_ref().map_or(1.0, |v| v.status.speed_factor(combat::now_s(tick)));
+            let speed = in_blocks(def.speed) * slow;
             let before = l.mover.at();
             let r = l.mover.step(|c| ground.solid(c), speed, &others, DT, tick);
+            l.shoved(|c| ground.solid(c), tick);
             let after = l.mover.at();
             l.observe(before, after);
             // a `face` turns an agent that is standing still toward the cell; a walk faces its way
@@ -681,6 +700,8 @@ struct AgentSenses<'a, G: NavWorld> {
     /// what picks one spot of a place with several: the agent and the hour, so it holds while the
     /// agent walks there and differs from agent to agent and hour to hour
     salt: u64,
+    /// its hp, when it has vitals
+    health: Option<u8>,
     stuck: bool,
     goal_done: Option<bool>,
 }
@@ -749,7 +770,7 @@ impl<G: NavWorld> Senses for AgentSenses<'_, G> {
     }
 
     fn health(&self) -> Option<u8> {
-        None
+        self.health
     }
 
     fn stuck(&self) -> bool {
@@ -874,7 +895,12 @@ fn blackboard(text: &str) -> BTreeMap<String, Value> {
 }
 
 #[cfg(test)]
+mod tests_combat;
+
+#[cfg(test)]
 mod tests_day;
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+mod quest_send;

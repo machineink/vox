@@ -95,6 +95,18 @@ impl Flora {
         self.cached_cells = 0;
     }
 
+    /// How the biome at block cell `[x, y, z]` changes moving, as the client reads it
+    /// (`WorldClient::biome_rules`): its speed on the block under the feet (`ground`, a block's
+    /// name, `None` in the air) and its gravity. A world with no biome there moves by the default rules.
+    /// Why here: the lookup is private to `Flora`, and the walk must agree with the client.
+    pub fn rules_at(&self, [x, y, z]: Cell, ground: Option<&str>) -> biome::Rules {
+        let h = self.lookup.height(x, z).unwrap_or(y.saturating_sub(1));
+        match self.lookup.at(x, z, h) {
+            Some(here) => biome::rules(here, ground),
+            None => biome::Rules::default(),
+        }
+    }
+
     /// The plant rooted in 4 m cell `cell` (`[x / CELL, z / CELL]` of a block), placed on the
     /// world's blocks now. `skips_root` says which blocks a root scan passes over: liquid and
     /// flame (`sim::Rules::root_skips`), so a root is never on them.

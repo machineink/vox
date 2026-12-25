@@ -1,17 +1,17 @@
 # Design: items, crops, carrying and trade
 
-Status: **phase 1 built (2026-12-19): 80 items with models**; phases 2 to 4 proposed. John asked for real
-crop blocks, villagers who carry and trade, and 80 items with models (2026-12-18).
+Status: **phase 1 built (2026-12-19)**, 84 items with models now (M1 added four); phases 2 to 4 proposed. John
+asked for real crop blocks, villagers who carry and trade, and 80 items with models (2026-12-18).
 
 Related: [animals.md](animals.md) section 5 (the inventory plan this follows), [controls-and-hud.md](controls-and-hud.md)
 (inventory phase 5), [props.md](props.md) (the model pipeline), [ai-navigation.md](ai-navigation.md) (agents).
 
-![the 80 items](img/items-sheet.png)
+![the items](img/items-sheet.png)
 
 ## 1. Items (built)
 
-An item is a thing held, not a block. `data/items.json` lists 80: id, name, group (crop, fruit, food, seed,
-animal, tool, material, valuable, household), the stack a slot holds (1 to 99) and a value in copper coins.
+An item is a thing held, not a block. `data/items.json` lists 84: id, name, group (crop, fruit, food, seed,
+animal, tool, material, valuable, household, weapon, ammo, consumable), the stack a slot holds (1 to 99) and a value in copper coins.
 `vox_core::item::Items` reads it as untrusted data. The copper coin is the unit (value 1); a silver coin is 10
 and a gold coin 100, so trade is whole numbers.
 
@@ -47,13 +47,16 @@ who has too much wheat pays less), which makes the farmers' fields matter.
 A dialogue choice with the effect `{"shop": "open"}` turns the talk into the agent's shop (`agents/shop.rs`),
 shown in the ordinary talk panel: "You have N coins." and a choice for each thing to buy or sell, one item at
 a time (three of each at most). No new wire message. A player's bag is the table `player_bag(account, item,
-count)`, coins being the item `coin_copper`, kept in the planet's database on a planet tile and in the world's
-own otherwise; a new account starts with 100 coins and a guest has no bag. A shopkeeper sells what it carries
+count)`, coins being the item `coin_copper`. A world on its own keeps it in the planet's database on a
+planet tile and in the world's own otherwise. A host keeps one for all its worlds, `<data>/bags.db`, and copies
+an account's bag (and the Character page's arrangement of it) from the planet's database the first time it is
+touched. An account's first touch gives 100 coins if there was no old bag, and a guest has no bag. A shopkeeper sells what it carries
 at 125 per cent of an item's value and buys at 80 per cent from its own purse. A farmer (village farmers
 now talk, `farm_talk`) sells what it carries at 70 per cent and buys nothing, so wheat bought at the farm
 and sold at the shop earns a small profit until the farm's stock runs out. Every trade is checked on the
-server and moves coins and items in one step. Not built: a bag panel on the client (the bag shows only as the
-coin count), paging past three offers, players trading with players, ways to earn items other than buying.
+server and moves coins and items in one step. Each shard keeps its own `bags.db` (`VOX_SHARDS` is 1 today), so with
+more than one shard an account would have a separate bag, and starter coins, on each. The client's Bag
+screen (Pause, Bag) lists it. Not built: paging past three offers, players trading with players.
 
 
 ## Crop blocks (2026-12-19, built; waiting for the pack to be signed)
@@ -69,7 +72,7 @@ new meshing; this keeps the work to data. Burning and walking are as for moss an
 
 **Why it waits.** `data/blocks.json` and `data/materials.json` are named by hash in the official signed pack,
 `data/packs/vox.signed` (now version 6). Until a new version is signed, a client that uses the old pack does not
-know the four names. The pack also holds the 80 items' files (`data/items/`), which version 6 lacks.
+know the four names. The pack also holds every item's files (`data/items/`), which version 6 lacks.
 Only the owner's key can sign it. Run, with your key file:
 
     tools/assets/sign_official.sh --key <key file>

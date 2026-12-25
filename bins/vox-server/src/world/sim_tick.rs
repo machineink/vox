@@ -41,7 +41,11 @@ impl WorldState {
     /// is that the rules give the same changes for the same Env sequence (`sim::tests`), and two
     /// servers agree while they see the same weather.
     pub(crate) fn sim_step(&mut self) {
-        if !self.cfg.fire && !self.cfg.snow && !self.cfg.wet && !self.cfg.decay && !self.cfg.circuits && !self.cfg.reactions && !self.cfg.water {
+        self.encounters_step();
+        // the drops' step (`drops.rs`) rides this clock, so it keeps running while anything lies on the floor
+        if !self.cfg.fire && !self.cfg.snow && !self.cfg.wet && !self.cfg.decay && !self.cfg.circuits && !self.cfg.reactions && !self.cfg.water && self.drops.is_idle() {
+            // an idle world keeps its clock current, so the next drop's holds are not eaten by catch-up
+            self.sim_at = Instant::now();
             return;
         }
         let tick = Duration::from_millis(sim::TICK_MS);
@@ -54,29 +58,58 @@ impl WorldState {
         self.sim_run(due);
     }
 
+    /// Puts out every fire: the `Burning` states are cleared (and sent) and the fire set emptied.
+    /// Used when a world's settings switch fire off while things burn.
+    fn put_out_fires(&mut self) {
+        let mut burning = Vec::new();
+        for k in self.world.state_chunks() {
+            let Some(states) = self.world.states(k) else { continue };
+            burning.extend(states.iter().filter(|(_, kind, v)| *kind == Kind::Burning && *v != 0).map(|(idx, _, _)| cell_at(k, idx)));
+        }
+        for cell in burning {
+            self.set_cell_state(cell, Kind::Burning, 0);
+        }
+        self.fire = sim::Fire::new();
+    }
+
     /// `ticks` sim ticks, without the clock: `sim_step` calls this, and the tests drive it.
+    ///
+    /// The optional steps (lightning, fire, snow, wetness, decay, water) are skipped while the tick
+    /// governor sheds them (`governor`) and while a world's settings switch them off (`Switches`).
+    /// The circuits, the reactions and the drops are never skipped: levers and doors must keep
+    /// working under load. A skipped tick still counts, so the clock and the dice stay in step.
     pub(crate) fn sim_run(&mut self, ticks: u32) {
+        let sw = sim_switches(&self.applied);
+        let shed = self.governor.shedding();
+        // a fire switched off is put out, as `--fire off` puts out the saved ones at open: left burning
+        // and never stepped it would burn forever. A shed fire only waits, so this is not for `shed`.
+        if !sw.fire && !self.fire.is_empty() {
+            self.put_out_fires();
+        }
+        let fire = sw.fire && !shed;
+        let weather = sw.weather && !shed;
         for _ in 0..ticks {
             self.sim_tick += 1;
             let tick = self.sim_tick;
             // lightning is rolled before the fire's tick, so a strike that lights a block is stepped
             // the same tick it is lit
-            if self.cfg.fire {
+            // lightning reads the weather's clock, which stops with the weather switch
+            if self.cfg.fire && fire && weather {
                 self.lightning_one(tick);
             }
-            if !self.fire.is_empty() {
+            if fire && !self.fire.is_empty() {
                 self.sim_one(tick);
             }
-            if self.cfg.snow {
+            if self.cfg.snow && weather {
                 self.snow_one(tick);
             }
-            if self.cfg.wet {
+            if self.cfg.wet && weather {
                 self.wet_one(tick);
             }
-            if self.cfg.decay {
+            if self.cfg.decay && !shed {
                 self.decay_one(tick);
             }
-            if self.cfg.water {
+            if self.cfg.water && sw.water && !shed {
                 self.water_one(tick);
             }
             if self.cfg.circuits {
@@ -86,6 +119,7 @@ impl WorldState {
             if self.cfg.reactions {
                 self.reaction_one(tick);
             }
+            self.drops_step();
         }
     }
 
@@ -123,7 +157,7 @@ impl WorldState {
         if self.reactions.is_empty() {
             return;
         }
-        let fire_on = self.cfg.fire;
+        let fire_on = self.cfg.fire && sim_switches(&self.applied).fire;
         let changes = {
             let view = reactions::View { world: &self.world, palette: &self.cfg.palette, rules: &self.rules, table: &self.reaction_table };
             let plots = &self.plots;
@@ -688,7 +722,7 @@ impl WorldState {
     /// build in them (`may_burn`). Only the states are set here; the first changes come on the
     /// next tick. A player's edit calls this, and so do the tests.
     pub(crate) fn ignite_around(&mut self, cell: [i32; 3], account: Option<u64>) {
-        if !self.cfg.fire {
+        if !self.cfg.fire || !sim_switches(&self.applied).fire {
             return;
         }
         for d in [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] {
@@ -743,7 +777,7 @@ impl WorldState {
     /// tile's area, at most `MAX_STRIKES`. Each strike lands on a seeded column in the tile's bounds,
     /// on its top block. A block that burns is lit with no starter, by the fire's own rules, and only
     /// where the plot rule lets anyone burn (`may_burn` with no account): a plot never burns from
-    /// lightning. Runs only with fire on.
+    /// lightning. Runs only with fire and weather on.
     pub(super) fn lightning_one(&mut self, tick: u64) {
         if !tick.is_multiple_of(LIGHTNING_EVERY) {
             return;

@@ -19,7 +19,8 @@ use crate::{
     voice::plugin::{VoiceSettings, VoiceState},
     input::{
         Action, ActiveDevice, Actions, UiMode,
-        hints::{Hint, HintStyle, hint_node},
+        devices::{Device, key_cap},
+        hints::{Hint, HintStyle, hint_node, spawn_cap},
     },
 };
 
@@ -60,6 +61,9 @@ struct HotbarIcon(usize);
 struct HotbarName;
 #[derive(Component)]
 struct HintRow;
+/// The hints row for the view from above with the mouse (its clicks do other things there).
+#[derive(Component)]
+struct HintRowAbove;
 #[derive(Component)]
 struct RespawnRoot;
 #[derive(Component)]
@@ -177,6 +181,22 @@ struct Shown {
 const HINTS_FIRST_S: f64 = 8.0;
 const HINTS_AGAIN_S: f64 = 5.0;
 
+/// The hearts row's height in pixels. Fixed, not left to its contents, because the row holds the
+/// 22 px low-health icon (hidden, but it keeps its room) whose line is 1.2 times its size; the
+/// ability bar (`combat_hud::BAR_BOTTOM`) counts this number when it clears the stack.
+pub(crate) const HEARTS_ROW_H: f32 = 27.0;
+
+/// The mouse hints of the view from above: left click walks, right click places, Shift and right
+/// click removes, the wheel zooms.
+const ABOVE_HINTS: [(&str, &str); 4] = [("LMB", "Walk"), ("RMB", "Place"), ("Shift+RMB", "Remove"), ("Wheel", "Zoom")];
+
+/// Which hints row shows, as (the usual row, the from-above row). Only the keyboard and mouse
+/// read the pointer from above; a gamepad has its own buttons there, so it keeps the usual row.
+fn hint_rows(on: bool, cam: CamMode, device: Device) -> (bool, bool) {
+    let above = cam == CamMode::Diablo && device == Device::KeyboardMouse;
+    (on && !above, on && above)
+}
+
 fn spawn(mut commands: Commands, style: Res<HintStyle>, hearts: Res<crate::heart_art::HeartImages>) {
     let font = |px: f32| TextFont { font: style.font.clone().into(), font_size: bevy::text::FontSize::Px(px), ..default() };
     let bold = |px: f32| TextFont { font: style.bold.clone().into(), font_size: bevy::text::FontSize::Px(px), ..default() };
@@ -244,11 +264,29 @@ fn spawn(mut commands: Commands, style: Res<HintStyle>, hearts: Res<crate::heart
                     row.spawn((hint_node(), Hint::new(a)));
                 }
             });
+            // from above with the mouse: the clicks and the wheel mean something else there
+            // (`client::controls`), so the caps are written out; the view key follows its binding
+            col.spawn((hint_node_row(), BackgroundColor(FRAME), HintRow, HintRowAbove, Visibility::Hidden)).with_children(|row| {
+                for (cap, label) in ABOVE_HINTS {
+                    row.spawn(hint_node()).with_children(|h| {
+                        spawn_cap(h, key_cap(cap), &style, 22.0);
+                        h.spawn((
+                            Text::new(label),
+                            TextFont { font: style.font.clone().into(), font_size: bevy::text::FontSize::Px(16.0), ..default() },
+                            TextColor(Color::srgb(0.96, 0.96, 0.98)),
+                            crate::input::hints::pixel_shadow(),
+                        ));
+                    });
+                }
+                for a in [Action::View, Action::Inventory, Action::Menu] {
+                    row.spawn((hint_node(), Hint::new(a)));
+                }
+            });
             col.spawn((Text::new(""), title(32.0), TextColor(Color::srgb(0.98, 0.98, 1.0)), crate::input::hints::pixel_shadow(), HotbarName));
             // the hearts, hidden until the world sends a health (`health_row`); they sit above the
             // hotbar's left edge
             col.spawn((
-                Node { width: Val::Px(HOTBAR_WIDTH), flex_direction: FlexDirection::Row, align_items: AlignItems::Center, column_gap: Val::Px(2.0), ..default() },
+                Node { width: Val::Px(HOTBAR_WIDTH), height: Val::Px(HEARTS_ROW_H), flex_direction: FlexDirection::Row, align_items: AlignItems::Center, column_gap: Val::Px(2.0), ..default() },
                 UiTransform::default(),
                 Visibility::Hidden,
                 HeartsRow,
@@ -322,10 +360,11 @@ fn update(
     mut icons: ResMut<BlockIcons>,
     mut shown: Local<Shown>,
     mut root: Query<&mut Visibility, (With<HotbarRoot>, Without<HotbarIcon>, Without<HintRow>)>,
-    mut rows: Query<&mut Visibility, (With<HintRow>, Without<HotbarIcon>, Without<HotbarRoot>)>,
-    mut slots: Query<(&HotbarSlot, &mut Node, &mut BackgroundColor)>,
+    mut rows: Query<(&mut Visibility, &mut Node, Has<HintRowAbove>), (With<HintRow>, Without<HotbarIcon>, Without<HotbarRoot>)>,
+    mut slots: Query<(&HotbarSlot, &mut Node, &mut BackgroundColor), Without<HintRow>>,
     mut pics: Query<(&HotbarIcon, &mut ImageNode, &mut Visibility), (Without<HotbarRoot>, Without<HintRow>)>,
     mut names: Query<&mut Text, With<HotbarName>>,
+    combat: Option<Res<crate::combat::ClientCombat>>,
 ) {
     let playing = w.active() && w.ready && !w.watch;
     let want = if playing && *mode == UiMode::Game && !idle.hidden { Visibility::Inherited } else { Visibility::Hidden };
@@ -394,7 +433,7 @@ fn update(
         }
     }
     // hints for the first few seconds, and again for a moment after switching device or
-    // closing a menu; not from above
+    // closing a menu
     if shown.device != Some(active.generation) {
         let first = shown.device.is_none();
         shown.device = Some(active.generation);
@@ -405,10 +444,20 @@ fn update(
         shown.hints_until = shown.hints_until.max(now + HINTS_AGAIN_S);
     }
     shown.in_menu = in_menu;
-    let hints = if now < shown.hints_until && w.cam_mode != CamMode::Diablo { Visibility::Inherited } else { Visibility::Hidden };
-    for mut v in &mut rows {
-        if *v != hints {
-            *v = hints;
+    // the rows' words are for walking and building; in combat mode the buttons do other things
+    let combat_on = combat.is_some_and(|c| c.on);
+    let (usual, above) = hint_rows(now < shown.hints_until && !combat_on, w.cam_mode, active.device);
+    for (mut v, mut node, is_above) in &mut rows {
+        let on = if is_above { above } else { usual };
+        let want = if on { Visibility::Inherited } else { Visibility::Hidden };
+        if *v != want {
+            *v = want;
+        }
+        // a hidden row still takes its place in the column; the row not in use is taken out of
+        // the layout, so the other one sits where the single row used to
+        let display = if on { Display::Flex } else { Display::None };
+        if node.display != display {
+            node.display = display;
         }
     }
 }
@@ -801,6 +850,9 @@ impl Plugin for HudPlugin {
             .add_plugins(crate::heart_art::HeartArtPlugin)
             .add_plugins(crate::sky_hud::SkyHudPlugin)
             .add_plugins(crate::minimap::MinimapPlugin)
+            .add_plugins(crate::combat::CombatPlugin)
+            .add_plugins(crate::drops::DropsPlugin)
+            .add_plugins(crate::hud_strip::StripPlugin)
             .init_resource::<HudIdle>()
             .add_systems(PreStartup, spawn_corner)
             .add_systems(Startup, (spawn, spawn_voice_mark))
@@ -830,6 +882,24 @@ mod tests {
         let (path, tint) = picture_for(&idx, "glass");
         assert_eq!(path, "blocks/tiles/glass.png", "a legacy tile is its own file");
         assert_eq!(tint, Color::WHITE);
+    }
+
+    #[test]
+    fn the_hints_show_at_start_in_the_default_camera() {
+        // a new start is in the view from above with the keyboard and mouse
+        let cam = crate::client::start_camera(&[], &|_| false);
+        assert_eq!(cam, CamMode::Diablo);
+        let (usual, above) = hint_rows(true, cam, Device::default());
+        assert!(above && !usual, "the from-above row shows, not the usual one");
+        assert_eq!(hint_rows(false, cam, Device::default()), (false, false), "after the first seconds both hide");
+    }
+
+    #[test]
+    fn the_usual_row_shows_in_the_other_views_and_on_a_gamepad() {
+        assert_eq!(hint_rows(true, CamMode::First, Device::KeyboardMouse), (true, false));
+        assert_eq!(hint_rows(true, CamMode::Behind, Device::KeyboardMouse), (true, false));
+        let pad = Device::Gamepad(crate::input::devices::Brand::Xbox);
+        assert_eq!(hint_rows(true, CamMode::Diablo, pad), (true, false));
     }
 
     #[test]
@@ -868,6 +938,15 @@ mod tests {
         assert_eq!(mic_text(true, true, VOICE_PARTY), "MIC Party");
         assert_eq!(mic_text(false, true, VOICE_PARTY), "", "voice off shows nothing");
         assert_eq!(mic_text(true, false, VOICE_PARTY), "", "silent shows nothing");
+    }
+
+    #[test]
+    fn hud_update_queries_do_not_conflict() {
+        // Bevy refuses two queries that can both reach one entity's `&mut Node` (B0001) when the
+        // system is initialised: the hotbar slots and the hint rows must stay disjoint
+        let mut world = World::new();
+        let mut sys = IntoSystem::into_system(update);
+        sys.initialize(&mut world);
     }
 
     #[test]

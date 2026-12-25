@@ -3,7 +3,7 @@
 //! The world's blocks arrive in chunks and are drawn chunk by chunk. You walk (or fly) your
 //! character around, first person by default, and build: break, place, pick, from the hotbar.
 //! Edits show at once and are undone if the server refuses them (vox-core's [`View`]).
-//! Everyone else in the world is drawn from their poses, played 100 ms behind.
+//! Everyone else in the world is drawn from their poses, played 0.1 to 0.4 s behind.
 //!
 //! Controls are actions ([`crate::input`]): the keyboard and mouse or a gamepad, rebindable;
 //! the HUD, quick wheel and menus are [`crate::hud`] and [`crate::menu`].
@@ -22,7 +22,7 @@ mod avatar;
 mod camera;
 mod chunks;
 mod commands;
-mod controls;
+pub(crate) mod controls;
 pub mod drag;
 pub mod pad_build;
 pub mod stamp;
@@ -30,9 +30,11 @@ pub mod feel;
 mod far;
 mod far_rings;
 mod hud;
+mod inbox;
 mod jobs;
 mod link;
 mod palette_map;
+mod predict_move;
 mod prepared;
 pub(crate) use prepared::{id_table, rekey_into};
 use prepared::{Crossing, HELD_FOR, MeshAct, Prepared, VIEW_LEAD_FALL_SHARE, VIEW_LEAD_FROM_M, VIEW_LEAD_MOST, VIEW_LEAD_S, chunk_shift, has_ground};
@@ -45,7 +47,7 @@ mod receive;
 mod rings;
 mod stats;
 mod camera_modes;
-pub use camera_modes::{CamMode, Shot};
+pub use camera_modes::{CamMode, Shot, start_camera};
 mod session;
 #[cfg(target_arch = "wasm32")]
 mod web_link;
@@ -176,6 +178,8 @@ struct Other {
     /// where this player's tile is from this one, in metres (`ToClient::Elsewhere`; zero on
     /// this tile): added to each pose's position (planet-edges.md)
     offset: Vec3,
+    /// when (`WorldClient::now`) the newest pose came; drives `Other::silent` (avatar.rs)
+    last_pose_at: f64,
 }
 
 /// The notice for a player who has joined. A witness's is taken back when its `Ghost` comes.
@@ -370,6 +374,8 @@ pub struct WorldClient {
     move_yaw: Option<f32>,
     /// walking to a point (clicked), in blocks
     goal: Option<Vec3>,
+    /// the talkable person a click is walking up to (`talk::ClickTalk`)
+    click_talk: crate::talk::ClickTalk,
     /// the ray under the mouse (blocks), from the last camera
     pick: Option<(Vec3, Vec3)>,
     pub body: Body,
@@ -380,6 +386,8 @@ pub struct WorldClient {
     /// the walk's horizontal velocity, blocks a second, eased toward the keys (`feel::approach`);
     /// zero on arrival, respawn and reset, like `vy`
     move_v: [f32; 2],
+    /// the fixed step: its accumulator, command log and the places the frame draws between
+    predict: predict_move::Predict,
     /// chunks of full detail round you to ask the world for (from the device's profile)
     pub stream_radius: u16,
     /// the chunk the last view was centred on (None: none sent on this connection yet)
@@ -471,6 +479,8 @@ pub struct WorldClient {
     /// left and the most. None until it says, and again after a new connection or world, and never
     /// set in a world with damage off (health.md section g)
     pub health: Option<(u8, u8)>,
+    /// the bag and the drops near you, as the server last said (`crate::items`)
+    pub items: crate::items::ItemsState,
     /// whether this world has damage on (its settings' `"damage": true`, `apply_settings`): flight is
     /// off here (`controls::fly_allowed`), as the server cannot tell a flight from a fall
     pub damage: bool,
@@ -587,12 +597,14 @@ impl Default for WorldClient {
             cam_dir: Vec3::NEG_Z,
             move_yaw: None,
             goal: None,
+            click_talk: Default::default(),
             pick: None,
             body: Body { pos: [0.5, 0.0, 0.5], half: HALF_WIDTH, height: HEIGHT },
             spawn: [0.5, 0.0, 0.5],
             vy: 0.0,
             velocity: [0.0; 3],
             move_v: [0.0; 2],
+            predict: Default::default(),
             door_states: HashMap::new(),
             light: HashMap::new(),
             stream_radius: stream_radius(crate::detail::Detail::default().view_m),
@@ -638,6 +650,7 @@ impl Default for WorldClient {
             voice_radius: crate::voice::plugin::NEARBY_RADIUS,
             rights: None,
             health: None,
+            items: Default::default(),
             damage: false,
             prepared: None,
             crossing: None,
@@ -658,6 +671,12 @@ impl WorldClient {
         let url = url.map(|u| ws_url(&u));
         let token_host = url.as_deref().map(url_host);
         WorldClient { url, name, token, token_host, ..default() }
+    }
+
+    /// Start in this camera: only `vox-client` picks one (`start_camera`), so Vox Stream stays in first person.
+    pub fn with_start_camera(mut self, mode: CamMode) -> Self {
+        self.cam_mode = mode;
+        self
     }
 
     /// Watch instead of play: see [`WorldClient::watch`].
@@ -902,7 +921,10 @@ impl WorldClient {
         self.body.pos = at;
         self.vy = 0.0;
         self.move_v = [0.0; 2];
+        // the commands logged were for a body that is no longer there
+        self.predict.clear_cmds();
         self.goal = None;
+        self.click_talk.clear();
         crate::note!("[world] moved {d:.1} blocks by the server");
         let dead = matches!(self.health, Some((0, _)));
         if self.session.correction_note(now, dead) {
@@ -1062,6 +1084,7 @@ impl WorldClient {
         if self.goal.is_some() {
             self.goal = None;
         }
+        self.click_talk.clear();
         self.focus = None;
     }
 
@@ -1147,6 +1170,26 @@ impl WorldClient {
         let at = if led { self.led(at, radius) } else { at };
         let rings = self.granted_rings.map_or(self.far_rings, |g| self.far_rings.min(g));
         vox_core::wire::View { centre: ChunkKey::of(at.map(|v| v.floor() as i32)), radius, rings, budget_kbps: self.far_budget_kbps }
+    }
+
+    /// How far the follow camera stands back now, m (`zoom` is where it is heading).
+    pub(crate) fn zoom_now(&self) -> f32 {
+        self.zoom_now
+    }
+
+    /// Whether the camera on the screen is the one from above: the Diablo view, not the watcher's
+    /// drift, the editor's orbit or a fixed shot (those look from elsewhere, so they keep the
+    /// profile's rings and the sky). The one test behind [`crate::detail::Detail::for_camera`] and
+    /// the sky and rain's top-down changes.
+    pub fn topdown_view(&self) -> bool {
+        self.cam_mode == CamMode::Diablo && !self.watch && self.view_from.is_none() && self.shot.is_none() && self.forced_shot.is_none() && self.shot_blend < 0.001
+    }
+
+    /// The detail rows in force for the camera: `detail` as the profile gives them, or from above
+    /// the top-down rows. Vox Stream has no `Detail` and keeps the defaults it always had.
+    pub fn detail_now(&self, detail: Option<&crate::detail::Detail>) -> crate::detail::Detail {
+        let d = crate::detail::Detail::of(detail);
+        if detail.is_some() { d.for_camera(self.topdown_view()) } else { d }
     }
 
     /// `at` moved ahead by the body's horizontal velocity for [`VIEW_LEAD_S`], at most
@@ -1425,6 +1468,7 @@ impl WorldClient {
         self.move_yaw = a.move_yaw;
         self.arrived_at = Some(a.pos);
         self.goal = None;
+        self.click_talk.clear();
         self.focus = None;
     }
 
@@ -1705,7 +1749,7 @@ impl WorldClient {
     /// the emote wheel's targets.
     pub fn others_at(&self) -> Vec<(u32, Vec3)> {
         let size = if self.block_size > 0.0 { self.block_size } else { vox_core::BLOCK_M };
-        self.others.iter().filter(|(_, o)| !o.ghost).filter_map(|(id, o)| o.places.back().map(|(_, at, _)| (*id, *at / size))).collect()
+        self.others.iter().filter(|(_, o)| !o.ghost && !o.silent(self.now())).filter_map(|(id, o)| o.places.back().map(|(_, at, _)| (*id, *at / size))).collect()
     }
 
     /// A stick's direction (x right, y up the screen) on the ground, as walking reads it: up
@@ -1817,7 +1861,7 @@ impl WorldClient {
     /// A test's other player, by number and name (no entity, no poses).
     #[cfg(test)]
     pub(crate) fn add_other_for_test(&mut self, player: u32, name: &str) {
-        self.others.insert(player, Other { name: name.into(), entity: None, stream: Stream::default(), places: VecDeque::new(), ghost: false, offset: Vec3::ZERO });
+        self.others.insert(player, Other { name: name.into(), entity: None, stream: Stream::default(), places: VecDeque::new(), ghost: false, offset: Vec3::ZERO, last_pose_at: 0.0 });
     }
 
     /// A test's world with the expanded base blocks and pack `cave-stone`'s two (`rock` and `vein`,
@@ -1847,7 +1891,7 @@ impl WorldClient {
     /// any) for the caller to despawn.
     pub(crate) fn joined(&mut self, player: u32, name: String, entity: Entity) -> Option<Entity> {
         self.notice(here_text(&name));
-        let old = self.others.insert(player, Other { name, entity: Some(entity), stream: Stream::default(), places: VecDeque::new(), ghost: false, offset: Vec3::ZERO });
+        let old = self.others.insert(player, Other { name, entity: Some(entity), stream: Stream::default(), places: VecDeque::new(), ghost: false, offset: Vec3::ZERO, last_pose_at: 0.0 });
         old.and_then(|o| o.entity)
     }
 
@@ -2176,6 +2220,7 @@ impl WorldClient {
         self.rights = None;
         // and its hearts and found waypoints: the server says them again
         self.health = None;
+        self.items = Default::default();
         self.ways = self.ways.next_world(self.now(), self.world == "limbo");
         self.you = Some(you);
         self.world = world;

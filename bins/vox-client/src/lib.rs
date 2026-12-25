@@ -269,14 +269,10 @@ pub fn app(start: Start, assets: String) -> App {
     // taken before `start` moves into the app
     let pack_driver = pack_driver(start.directory.clone());
     // a world's content packs are fetched from the directory the player signed in with
-    // (`--directory`, as `main` reads it for Steam); the browser fetches from its own origin
+    // (`Start::directory`, as the publisher list is: both always come from the same directory);
+    // the browser fetches from its own origin
     #[cfg(not(target_arch = "wasm32"))]
-    {
-        let args: Vec<String> = std::env::args().collect();
-        if let Some(d) = args.iter().position(|a| a == "--directory").and_then(|i| args.get(i + 1)) {
-            vox_world::packs::set_directory(d);
-        }
-    }
+    set_pack_directory(start.directory.as_deref());
     #[cfg_attr(not(target_arch = "wasm32"), allow(unused_variables))]
     let start_edit = start.edit;
     #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
@@ -300,6 +296,7 @@ pub fn app(start: Start, assets: String) -> App {
     if let Some(problem) = problem {
         vox_world::note!("[quality] {problem}");
     }
+    let quality_named = start.quality.as_deref().map(|q| q.trim().to_ascii_lowercase()).is_some_and(|q| !q.is_empty() && q != "auto");
     if profile == vox_world::detail::Profile::Deck {
         vox_world::note!("[detail] deck profile, {} quality{}", level.name(), if auto_quality_on { ", auto" } else { "" });
     }
@@ -331,7 +328,8 @@ pub fn app(start: Start, assets: String) -> App {
     let (upscale, quality_problems) = upscale.with_quality_word(start.upscale_quality.as_deref(), scale_word.is_some(), dlss_word.is_some());
     let (aa, aa_problem) = vox_world::aa::Aa::from_word(word(&start.aa, "VOX_AA").as_deref());
     if aa != vox_world::aa::Aa::Auto {
-        if upscale.active() && matches!(aa, vox_world::aa::Aa::Fxaa | vox_world::aa::Aa::Smaa) {
+        use vox_world::{aa::Aa, upscale::Mode};
+        if matches!(upscale.mode, Mode::Fsr2 | Mode::Dlss) && aa != Aa::Off || upscale.active() && matches!(aa, Aa::Fxaa | Aa::Smaa) {
             vox_world::note!("[display] anti-aliasing {}: not used with the {} upscaler, which does its own", aa.name(), upscale.mode.name());
         } else {
             vox_world::note!("[display] anti-aliasing {}", aa.name());
@@ -341,10 +339,17 @@ pub fn app(start: Start, assets: String) -> App {
         vox_world::note!("[display] {p}");
     }
     // the render scale of the window itself (the compositor upscales): only when no upscaler
-    // takes the scale over; pictures and measurement runs keep the window they ask for (they are
-    // compared with others')
+    // takes the scale over. The flag, else the environment; pictures keep the window they ask for,
+    // and a measurement run takes the flag only (a stray `VOX_RENDER_SCALE` must not move numbers
+    // that are compared with others'; the flag is how a run asks for a scale on purpose)
     #[cfg(not(target_arch = "wasm32"))]
-    let render_scale = if measuring || upscale.active() { None } else { display::render_scale(scale_word.as_deref()) };
+    let render_scale = if screenshot_size.is_some() || upscale.active() {
+        None
+    } else if measuring {
+        display::render_scale(start.render_scale.as_deref())
+    } else {
+        display::render_scale(scale_word.as_deref())
+    };
     #[cfg(target_arch = "wasm32")]
     let render_scale: Option<f32> = None;
     // the browser's canvas follows the page: only a desktop window is sized here
@@ -442,6 +447,8 @@ pub fn app(start: Start, assets: String) -> App {
     .add_plugins(vox_world::looks::LooksPlugin)
     .add_plugins(vox_world::spell_fx::SpellFxPlugin)
     .add_plugins(vox_world::talk::TalkPlugin)
+    // the quest tracker, top right (vox-client only: Vox Stream has no quests)
+    .add_plugins(vox_world::journal::JournalPlugin)
     // ground cover from the biome table (docs/design/procgen.md, pgn.19); its own call, the tuple above is at its limit
     .add_plugins(vox_world::cover::CoverPlugin)
     // wildlife drawn on a planet (docs/design/procgen.md, pgn.22); its own call, as the cover's is
@@ -466,6 +473,7 @@ pub fn app(start: Start, assets: String) -> App {
         // the start decides the token: on the desktop a launch code refused as expired is
         // `None` here, and must not fall back to the one `new` read from `--token`/`VOX_TOKEN`
         world::WorldClient::new(Some(start.url.clone()), start.name.clone())
+            .with_start_camera(world::start_camera(&std::env::args().collect::<Vec<_>>(), &|k| std::env::var_os(k).is_some()))
             .with_start_token(start.token.clone())
             .with_look(start.model.clone(), start.wear.clone())
             .watching(start.watch),
@@ -495,7 +503,7 @@ pub fn app(start: Start, assets: String) -> App {
         (load_me, walk, world::receive, world::attach, world::controls, world::remesh, world::far_rings, world::hide_far_chunks, world::hud, world::arrival_veil).chain(),
     )
     .add_systems(Update, (world::camera, world::weather).after(world::controls))
-    .add_systems(Update, (outdoors::update, outdoors::weather_look, outdoors::relief_to_blocks).chain().after(world::camera))
+    .add_systems(Update, (outdoors::update, outdoors::weather_look, outdoors::relief_to_blocks, outdoors::topdown_look).chain().after(world::camera))
     .add_systems(Update, portals::update.after(world::camera).after(world::receive))
     .add_systems(Update, (dress, pose::load_remotes, report, fit_ui_scale))
     .add_systems(
@@ -506,6 +514,10 @@ pub fn app(start: Start, assets: String) -> App {
     app.add_systems(Update, (web::fetch_wanted, web::fetch_packs, web::remember_position.after(world::controls)));
     if auto_quality_on {
         app.add_systems(Update, auto_quality);
+    }
+    // a level the player named is theirs; otherwise the adapter may cap it (software rasterisers)
+    if !quality_named {
+        app.add_systems(Update, adapter_tier);
     }
     // bevelled characters are opt-in (`--bevel on`): without it the bevel pass is not registered,
     // and no atlas is painted (the pass paints it on the first marked mesh)
@@ -523,6 +535,7 @@ pub fn app(start: Start, assets: String) -> App {
     }
     // the title screen (docs/design/menus.md), once the player is first in the world: the desktop
     // game's front page. Not when watching, nor in a measurement run or a picture
+    // (nor in a scripted run: `witness_app`)
     #[cfg(not(target_arch = "wasm32"))]
     if !start_watch && !plain_run {
         app.world_mut().resource_mut::<vox_world::menu::Menus>().title_once = true;
@@ -582,6 +595,10 @@ pub fn app(start: Start, assets: String) -> App {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn witness_app(app: &mut App, runner: witness::Runner) -> witness::Outcome {
     let outcome = runner.outcome();
+    // nobody is there to leave the title screen, and an open menu holds the body still: `walk` would do nothing
+    if let Some(mut menus) = app.world_mut().get_resource_mut::<vox_world::menu::Menus>() {
+        menus.title_once = false;
+    }
     app.insert_resource(runner).add_systems(Update, witness::run.after(world::receive).before(world::controls));
     outcome
 }
@@ -682,6 +699,7 @@ fn auto_quality(
     mut window: Local<(f32, u32)>,
     cams: Query<Entity, With<WorldCamera>>,
     mut commands: Commands,
+    smoothing: Smoothing,
 ) {
     let now = real.elapsed_secs();
     window.1 += 1;
@@ -694,12 +712,53 @@ fn auto_quality(
         render.level = next;
         vox_world::note!("[quality] stepped down to {} ({rate:.0} fps)", next.name());
         if next == Level::Low {
-            for cam in &cams {
-                commands.entity(cam).remove::<(Bloom, Hdr, ColorGrading, bevy::post_process::dof::DepthOfField)>().insert(Msaa::Off);
-            }
+            drop_post(&cams, &mut commands, &smoothing);
         }
     }
     *window = (now, 0);
+}
+
+/// What [`drop_post`] needs to settle the camera's edges at the `Low` level.
+type Smoothing<'w> = (Option<Res<'w, vox_world::detail::Detail>>, Res<'w, vox_world::aa::Aa>, Res<'w, vox_world::upscale::Settings>);
+
+/// Takes the HDR, bloom, grade and defocus passes off the world camera and smooths its edges as
+/// the `Low` level does (the `Low` level's camera): a preset's multisampling goes, a filter it
+/// gave stays, and an anti-aliasing asked for by name is kept.
+fn drop_post(cams: &Query<Entity, With<WorldCamera>>, commands: &mut Commands, (detail, aa, upscale): &Smoothing) {
+    let smooth = aa.resolve(vox_world::detail::Detail::of(detail.as_deref()).anti_alias, Level::Low, upscale.mode);
+    for cam in cams {
+        let mut cam = commands.entity(cam);
+        cam.remove::<(Bloom, Hdr, ColorGrading, bevy::post_process::dof::DepthOfField)>();
+        smooth.apply(&mut cam);
+    }
+}
+
+/// Picks the starting level from the adapter, once it is known: a software rasteriser (llvmpipe,
+/// SwiftShader, WARP) cannot run shadows and the post stack at a usable rate, so it starts at
+/// `Low`. It is only registered when the player did not name a level (`--quality low|medium|high`),
+/// so a named level is never overridden. `vox_world::detail::adapter_cap` names the adapters.
+fn adapter_tier(
+    info: Option<Res<bevy::render::renderer::RenderAdapterInfo>>,
+    mut render: ResMut<WorldRender>,
+    cams: Query<Entity, With<WorldCamera>>,
+    mut commands: Commands,
+    mut done: Local<bool>,
+    smoothing: Smoothing,
+) {
+    if *done {
+        return;
+    }
+    let Some(info) = info else { return };
+    if cams.is_empty() {
+        return;
+    }
+    *done = true;
+    let cap = vox_world::detail::adapter_cap(&info.name);
+    if cap < render.level {
+        vox_world::note!("[quality] {} is a software adapter; starting at {}", info.name, cap.name());
+        render.level = cap;
+        drop_post(&cams, &mut commands, &smoothing);
+    }
 }
 
 /// Bloom that only emissive surfaces and the sun reach.
@@ -778,24 +837,21 @@ fn setup(
         vox_world::outdoors::SkyGrade,
         Transform::from_xyz(0.0, 6.0, 10.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
+    let d = vox_world::detail::Detail::of(detail.as_deref());
     // the grade is part of the tonemapping pass, but it is still one more thing to run; Low leaves
     // it off, and so do the two passes below (HDR and bloom, defocus). The browser's default level is
-    // Medium, so it carries all of them.
+    // Medium (kept: shadows, bloom and the grade are the look), so it carries the grade and bloom;
+    // its profile and a phone's leave the defocus off (`Detail::depth_of_field`).
     if render.level >= Level::Medium {
-        cam.insert((Hdr, emissive_bloom(), ColorGrading::default(), near_focus()));
+        cam.insert((Hdr, emissive_bloom(), ColorGrading::default()));
+        if d.depth_of_field {
+            cam.insert(near_focus());
+        }
     }
-    // multisampling (Bevy's default is 4x) costs every pass its samples: Low and the Deck draw
-    // without it (at the Deck's 1280x800 the edges it smooths are a few pixels, and its GPU is
-    // the size of a phone's)
-    if render.level == Level::Low || detail.is_some_and(|d| d.profile == vox_world::detail::Profile::Deck) {
-        cam.insert(Msaa::Off);
-    }
-    // the anti-aliasing asked for, over the preset's (FXAA and SMAA are filters on an unmultisampled
-    // camera; an upscaler does its own)
-    if let Some(m) = aa.msaa(upscale.active()) {
-        cam.insert(m);
-    }
-    aa.apply_filter(&mut cam, upscale.active());
+    // multisampling (Bevy's default is 4x) costs every pass its samples: a profile says whether it
+    // pays for it (`Detail::anti_alias`), `--aa` may say otherwise, and an upscaler changes it
+    // again. One answer for all of them (`vox_world::aa`)
+    aa.resolve(d.anti_alias, render.level, upscale.mode).apply(&mut cam);
     commands.spawn((
         DirectionalLight { illuminance: 8000.0, shadow_maps_enabled: render.shadows, ..default() },
         Transform::from_xyz(4.0, 10.0, 6.0).looking_at(Vec3::ZERO, Vec3::Y),
@@ -1066,7 +1122,7 @@ fn queue_admits(count: usize, bytes: usize, size: usize) -> bool {
 /// hex digits). The test `the_official_pack_is_the_committed_signed_file` checks it against that file,
 /// so a new signed file (signed-packs.md, R6.2) changes this with it.
 #[cfg(any(target_arch = "wasm32", test))]
-const OFFICIAL_VOX_PACK: &str = "8932829d8faef885c9aba0e8600a39ecea4b7c1234017c01b5fd71bb3d125c44";
+const OFFICIAL_VOX_PACK: &str = "44fc595e32e7a685e85e4ee7dc7c4f022357834c4fd3653ca0f713740840ae99";
 
 /// The entry of the manifest `m` for `path`, if the pack holds that file. Its hash names where the
 /// file is fetched from. The pack's paths drop `assets/` (tools/assets/pack_official.sh), so
@@ -1075,6 +1131,15 @@ const OFFICIAL_VOX_PACK: &str = "8932829d8faef885c9aba0e8600a39ecea4b7c1234017c0
 fn entry_for<'a>(m: &'a vox_core::signed_pack::Manifest, path: &str) -> Option<&'a vox_core::signed_pack::Entry> {
     let pack_path = path.strip_prefix("assets/").unwrap_or(path);
     m.entries.iter().find(|e| e.path == pack_path)
+}
+
+/// Points the pack file fetches at the directory the player started with. Read from `Start`, not
+/// from the raw arguments, so every spelling of the flag that `main` accepts reaches the fetches too.
+#[cfg(not(target_arch = "wasm32"))]
+fn set_pack_directory(directory: Option<&str>) {
+    if let Some(d) = directory {
+        vox_world::packs::set_directory(d);
+    }
 }
 
 /// The pack driver for this target, with its fetcher (packs.rs; signed-packs.md, step R4.5).
@@ -1631,6 +1696,14 @@ mod web {
 mod tests {
     use super::*;
     use vox_core::auth::{self, Character, Claims};
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_start_directory_sets_the_pack_fetch_address() {
+        // the address is a process-wide set-once value, so this is the only test that sets it
+        set_pack_directory(Some("https://dir.example.test/"));
+        assert_eq!(vox_world::packs::directory(), "https://dir.example.test");
+    }
 
     #[test]
     fn a_path_maps_to_its_entrys_hash() {

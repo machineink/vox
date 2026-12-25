@@ -241,7 +241,7 @@ export function LoadoutView(p: ViewProps) {
             </SimpleGrid>
             {bag.loose.length > 0 && (
               <Text size="xs" c="dimmed" mt="xs">
-                No room for: {bag.loose.map((l) => `${l.name} (${l.count})`).join(", ")}.
+                Not in a slot: {bag.loose.map((l) => `${l.name} (${l.count})`).join(", ")}.
               </Text>
             )}
             <Paper withBorder p="sm" mt="md" mih={104}>

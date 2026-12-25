@@ -20,6 +20,7 @@ them in the controls menu (press Esc to open the menu).
 | Lock on, in the emote wheel | Right mouse button |
 | Fly | F |
 | Inventory | E |
+| Use potion (drink the first healing potion in your bag) | H |
 | Performance overlay (full, compact, one line, hidden) | F3 |
 | Change view (first person, behind the shoulder, from above) | F5 |
 | Menu (pause; also backs out of a menu) | Esc |
@@ -33,18 +34,28 @@ frames a second, frame time, a short graph and the slowest frames. F3 steps it t
 line (frame rate, frame time, GPU time, video and system memory, ping, quality), then hidden, then
 the full panel (your CPU and GPU, memory, and what the game is loading), then the compact one.
 
-You start in first person: look around with the mouse (the first click captures it). The mouse
-wheel cycles the quick blocks. The hotbar at the bottom centre shows the nine of them; the lit slot is the block in your hand.
+You start in the view from above. The mouse is a pointer there, and the wheel zooms. In first
+person or behind the shoulder the mouse looks round (the first click captures it) and the mouse
+wheel cycles the quick blocks. The hotbar at the bottom centre shows the nine of them; the lit slot is the block in
+your hand.
 
 ### From above
 
-Press F5 to change the view: first person, behind the shoulder, then from above. From
-above, the mouse is a pointer instead:
+Press F5 to change the view. It cycles: from above, then first person, then behind the shoulder.
+From above, the mouse is a pointer:
 
 - Left click walks to the point under the pointer.
 - Right click places a block; Shift + right click removes one.
 - The wheel zooms; Shift + wheel changes the quick block.
 - Q and R turn the view.
+- Left click on loot lying on the ground takes it if you are close, and walks you up to it if not.
+- In a world where you can be hurt, a strip down the right edge shows your weapon, your ammo,
+  your potions and your coins. H drinks a potion. The strip and the key work in every view.
+- Z turns combat mode on and off. It works only from above, in a world where you can be hurt.
+  In combat mode a left click picks the agent under the pointer and attacks, a right click uses
+  your second ability, and the number keys 1 to 6 use your abilities. Clicks do not build, and the
+  number keys do not pick blocks. Shift + left click still walks to the point and takes loot.
+  Leaving the view from above turns combat mode off. In build mode (C), Z undoes instead.
 
 ## Controller
 

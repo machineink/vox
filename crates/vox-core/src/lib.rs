@@ -3,6 +3,7 @@
 //! - [`world`]: blocks in 32³ chunks, the world's bounds, edits and the checks on them.
 //! - [`ray`]: which block the crosshair is on (a voxel walk).
 //! - [`body`]: moving a box through the blocks (walking, falling, bumping into walls).
+//! - [`walk_shape`]: which shape a walking body meets in a cell, for the client and the server alike.
 //! - [`circuit`]: how charge moves through blocks in a tick (the solver, its rules and timers).
 //! - [`reaction`]: the data-driven table of reactions (`data/reactions.json`): its checks and predicates.
 //! - [`level`]: reading a level file (boxes of blocks) into a world.
@@ -28,6 +29,7 @@
 //! - [`light`]: a chunk's sky and block light, one byte a cell, run-length encoded and checked on decode.
 //! - [`predict`]: a player's view of the world: confirmed blocks plus their own edits that
 //!   the server hasn't answered yet.
+//! - [`combat`]: combat's state: who a fighter is, a stamina pool, cooldowns, the swing lock and status effects (a slow, a knock-back).
 //! - [`shard`]: which shard (host process) holds a planet's tile, the same in Rust and in the edge Worker.
 //!
 //! Positions in here are in blocks: block (x, y, z) spans x..x+1 etc. A block is [`BLOCK_M`]
@@ -44,17 +46,23 @@ pub mod blueprint;
 pub mod body;
 pub mod brain;
 pub mod circuit;
+pub mod combat;
 pub mod dialogue;
 pub mod edit;
 pub mod entitle;
 pub mod entity;
 pub mod item;
 pub mod flow;
+pub mod gear;
 pub mod generator;
 pub mod health;
+pub mod history;
 pub mod icicle;
+pub mod inventory;
 pub mod level;
 pub mod light;
+pub mod loot;
+pub mod movement;
 pub mod moves;
 pub mod nav;
 pub mod nav_route;
@@ -69,6 +77,7 @@ pub mod plants;
 pub mod portal;
 pub mod predict;
 pub mod probes;
+pub mod quest;
 pub mod reaction;
 pub mod rules;
 pub mod ray;
@@ -83,6 +92,7 @@ pub mod terrain;
 pub mod travel;
 pub mod tree64;
 pub mod trigger;
+pub mod walk_shape;
 pub mod weather;
 pub mod wildlife;
 pub mod wire;

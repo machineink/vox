@@ -20,6 +20,15 @@
    "profession": "villager"
   },
   {
+   "id": "warden",
+   "name": "Warden",
+   "look": {
+    "character": "cat_gardener"
+   },
+   "dialogue": "warden",
+   "profession": "villager"
+  },
+  {
    "id": "cow",
    "name": "Cow",
    "look": {

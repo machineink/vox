@@ -27,11 +27,17 @@ impl WorldClient {
 
     /// A player's pose (`ToClient::Pose`), stored with the player's offset to this tile added
     /// (`Elsewhere`), so a player across the edge is placed where they stand on the planet.
-    fn take_pose(&mut self, player: u32, p: Placed, now: f64) {
+    pub(super) fn take_pose(&mut self, player: u32, p: Placed, now: f64) {
         if let Some(o) = self.others.get_mut(&player) {
+            // back from a silence: drop the old poses, or the avatar is blended from where it was
+            if o.silent(now) {
+                o.stream.poses.clear();
+                o.places.clear();
+            }
             let tick = p.pose.tick;
             let at = Vec3::from(p.at) + o.offset;
             o.stream.push(p.pose, now);
+            o.last_pose_at = now;
             let i = o.places.partition_point(|q| q.0 < tick);
             o.places.insert(i, (tick, at, p.yaw));
             while o.places.len() > 120 {
@@ -466,12 +472,13 @@ pub fn receive(
     // (works_sound.rs) and the steam of a fire put out in water or of ice a reaction melts
     // (fire_draw.rs) are a client thing, not vox_stream's; nothing on the wire
     // (and the agents in view, agents.rs: their queue is kept here, nothing on the wire)
-    client_fx: (Option<ResMut<crate::works_sound::WorksSounds>>, Option<ResMut<crate::fire_draw::Steam>>, Option<ResMut<crate::agents::AgentViews>>),
+    client_fx: (Option<ResMut<crate::works_sound::WorksSounds>>, Option<ResMut<crate::fire_draw::Steam>>, Option<ResMut<crate::agents::AgentViews>>, Option<ResMut<crate::combat::ClientCombat>>),
     mut chunk_t: Query<&mut Transform, With<ChunkMesh>>,
 ) {
-    let (mut works, mut steam, mut agents) = client_fx;
+    let (mut works, mut steam, mut agents, mut combat) = client_fx;
     // how far this device sees (its profile can change: the page picks one for a phone)
-    let d = crate::detail::Detail::of(detail.as_deref());
+    // the rows for the camera we are in: from above there are no rings and a shorter reach
+    let d = w.detail_now(detail.as_deref());
     let radius = super::stream_radius(d.view_m);
     if w.stream_radius != radius {
         w.stream_radius = radius;
@@ -532,13 +539,8 @@ pub fn receive(
         }
     }
     let now = w.now();
-    // a burst of chunks (a join, a fast walk) is taken in over several frames, not in one: what the
-    // frame's share (the device's meshing budget) has no time for waits, in order, for the next. As
-    // with the packs (`holds`), only the link's data and its "Closed" wait; its other statuses are
-    // taken at once (a reconnect's "Connected" must say hello, and a dropped link forgets the data)
-    let taken_in = Instant::now();
-    let share = std::time::Duration::from_millis(u64::from(d.mesh_budget_ms));
-    let (mut handled, mut deferring) = (0usize, false);
+    // what there is no time for in this frame's share waits, in order (`inbox`)
+    let mut intake = super::inbox::Intake::new(std::time::Duration::from_millis(u64::from(d.mesh_budget_ms)));
     for m in msgs {
         // the world's blocks are not known until its packs are here: nothing it said after
         // `Packs` is used before then (content-packs.md, g). Its statuses are not held: a
@@ -551,16 +553,10 @@ pub fn receive(
             }
             continue;
         }
-        let waits = match &m {
-            Incoming::Data(_) => true,
-            Incoming::Status(s) => s == "Closed",
-        };
-        if waits && (deferring || (handled > 0 && taken_in.elapsed() >= share)) {
-            deferring = true;
+        if intake.waits(&m) {
             w.deferred.push(m);
             continue;
         }
-        handled += 1;
         match m {
             Incoming::Status(s) => on_status(&mut w, &av, s),
             Incoming::Data(b) => {
@@ -853,6 +849,12 @@ pub fn receive(
                             views.talkable.extend(v);
                         }
                     }
+                    ToClient::Combat(ev) => crate::combat::on_events(combat.as_deref_mut(), w.now(), ev),
+                    ToClient::Shots(s) => crate::combat::on_shots(combat.as_deref_mut(), s),
+                    ToClient::Inventory { coins, bag, equipped } => w.inventory_said(coins, bag, equipped),
+                    ToClient::Drops(v) => w.drops_said(v),
+                    ToClient::Quests(v) => if let Some(views) = agents.as_mut() { crate::journal::on_quests(views, v) },
+                    ToClient::Moved { seq, at, vy, move_v, grounded } => predict_move::on_moved(&mut w, seq, at, vy, move_v, grounded),
                     ToClient::Companions(v) => {
                         if v.len() <= wire::MAX_COMPANIONS
                             && let Some(views) = agents.as_mut()
@@ -904,6 +906,7 @@ pub fn receive(
                     // the signed packs' list stays until the new world's Welcome replaces it: a
                     // trip that fails and goes back to the old world is Welcomed again with it
                     ToClient::Travel { url, ticket, arrive, motion, frame, packs } => {
+                        crate::combat::on_travel(combat.as_deref_mut());
                         for act in w.travelled(local, &av, &url, ticket, arrive, motion, frame, packs) {
                             match act {
                                 MeshAct::Shift(e, by) => {
@@ -1161,6 +1164,10 @@ mod pack_tests;
 /// The hearts (`ToClient::Health`): what the arm leaves in `health`, and what a welcome clears.
 #[cfg(test)]
 mod health_tests;
+
+/// The bag and the drops (`ToClient::Inventory`, `Drops`): the item actions' messages, and a welcome clearing both.
+#[cfg(test)]
+mod items_tests;
 
 /// A witness (`ToClient::Ghost`): the state the three arms leave behind, as the client keeps it.
 #[cfg(test)]

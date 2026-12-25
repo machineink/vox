@@ -23,9 +23,13 @@ async fn serve() -> (Directory, String) {
 }
 
 async fn serve_with(instance_host: Option<String>) -> (Directory, String) {
+    serve_at(instance_host, PathBuf::from(":memory:")).await
+}
+
+async fn serve_at(instance_host: Option<String>, db: PathBuf) -> (Directory, String) {
     let w = |id: &str, name: &str, port: u16| WorldInfo { id: id.into(), name: name.into(), url: format!("/w/{port}/ws"), about: String::new() };
     let cfg = Config {
-        db: ":memory:".into(),
+        db,
         key: auth::key_from_seed([7; 32]),
         web: root().join("web"),
         assets: root().join("assets"),
@@ -357,6 +361,58 @@ async fn raid_parties_in_rules() {
     assert_eq!(parties, want);
 }
 
+/// A world keeps the first party that lists an account, so an instance's rules list its own party
+/// first, and inside the cap, however many newer parties there are.
+#[tokio::test]
+async fn party_of_an_instance_is_listed_first_in_its_rules() {
+    let db = std::env::temp_dir().join(format!("vox-directory-party-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&db);
+    let (_d, base) = serve_at(Some(solo_host().await), db.clone()).await;
+    let ann = P::new(&base, "Ann").await;
+    let bob = P::new(&base, "Bob").await;
+    let cy = P::new(&base, "Cyd").await;
+    for (asker, who, asker_name, who_name) in [(&ann, &bob, "Ann", "Bob"), (&cy, &ann, "Cyd", "Ann")] {
+        asker.post("/api/friends", json!({"name": who_name})).await;
+        assert_eq!(who.post("/api/friends/answer", json!({"name": asker_name, "accept": true})).await.0, 200);
+    }
+    // Ann is in an old party (hers, with Bob) and a newer one (Cy's)
+    for (leader, member, name) in [(&ann, &bob, "Bob"), (&cy, &ann, "Ann")] {
+        let (_, p) = leader.post("/api/crews", json!({"kind": "party", "name": format!("With {name}")})).await;
+        assert_eq!(leader.post("/api/crews/invite", json!({"crew": p["id"], "name": name})).await.0, 200);
+        assert_eq!(member.post("/api/crews/answer", json!({"crew": p["id"], "accept": true})).await.0, 200);
+    }
+    // Cy, in the newer one only, opens its dungeon
+    let (st, v) = travel(&base, SECRET, json!({ "world": "void", "account": cy.id, "to": "dungeon:crypt", "arrive": [0.0, 0.0, 4.0] })).await;
+    assert_eq!(st, 200, "{v}");
+    let instance = v["world"].as_str().unwrap().to_string();
+    let parties = |r: Value| -> Vec<Vec<u64>> { serde_json::from_value(r["parties"].clone()).unwrap() };
+    let sorted = |mut p: Vec<u64>| {
+        p.sort();
+        p
+    };
+    let got = parties(rules(&base, &instance).await);
+    assert_eq!(got.len(), 2);
+    assert_eq!(sorted(got[0].clone()), sorted(vec![ann.id, cy.id]), "the instance's own party first: {got:?}");
+    // any other world keeps the oldest first
+    let got = parties(rules(&base, "void").await);
+    assert_eq!(sorted(got[0].clone()), sorted(vec![ann.id, bob.id]), "{got:?}");
+    // 500 newer parties fill the cap: the instance's own is still listed, and still first
+    let raw = rusqlite::Connection::open(&db).unwrap();
+    for n in 0..500i64 {
+        let id = 1000 + n;
+        raw.execute("INSERT INTO crews (id, kind, name, leader, created) VALUES (?1, 'party', 'Crowd', 0, 0)", [id]).unwrap();
+        for account in [100_000 + 2 * n, 100_001 + 2 * n] {
+            raw.execute("INSERT INTO crew_members (crew, account, joined) VALUES (?1, ?2, 0)", [id, account]).unwrap();
+        }
+    }
+    let got = parties(rules(&base, &instance).await);
+    assert_eq!(got.len(), 500);
+    assert_eq!(sorted(got[0].clone()), sorted(vec![ann.id, cy.id]));
+    let got = parties(rules(&base, "void").await);
+    assert!(got.len() == 500 && !got.iter().any(|p| p.contains(&cy.id)), "elsewhere the cap keeps the newest");
+    let _ = std::fs::remove_file(&db);
+}
+
 /// A world's rules request with the doorway addresses it asks about (the `urls` query: a JSON array).
 async fn ask_rules(base: &str, world: &str, urls: Value) -> Value {
     Client::new().get(format!("{base}/api/world/{world}/rules")).query(&[("urls", urls.to_string())]).bearer_auth(SECRET).send().await.unwrap().json().await.unwrap()
@@ -446,6 +502,22 @@ async fn tickets_for_portals() {
     assert_eq!(travel(&base, SECRET, trip(":9999")).await.0, 404);
     assert_eq!(travel(&base, SECRET, json!({ "world": "void", "account": 999_999, "to": ":7781", "arrive": [0, 0, 0] })).await.0, 400);
     assert_ne!(travel(&base, SECRET, json!({ "world": "nowhere", "account": ann.id, "to": ":7781", "arrive": [0, 0, 0] })).await.0, 200);
+}
+
+#[tokio::test]
+async fn instances_per_hour_setting_raises_the_cap() {
+    let (d, base) = serve_with(Some(solo_host().await)).await;
+    d.set_instances_per_hour(5);
+
+    // a party of one is still a party
+    let ann = P::new(&base, "Ann").await;
+    assert_eq!(ann.post("/api/crews", json!({"kind": "party", "name": "Solo"})).await.0, 200);
+    let trip = |to: &str| json!({ "world": "void", "account": ann.id, "to": to, "arrive": [0.0, 0.0, 4.0] });
+    // five new dungeons open (the default would stop at three), the sixth is refused
+    for n in 1..=5 {
+        assert_eq!(travel(&base, SECRET, trip(&format!("dungeon:d{n}"))).await.0, 200, "open {n}");
+    }
+    assert_eq!(travel(&base, SECRET, trip("dungeon:d6")).await.0, 429);
 }
 
 #[tokio::test]
@@ -581,6 +653,115 @@ async fn tickets_between_tiles() {
     // off the map, or not a tile
     assert_eq!(travel(&base, SECRET, trip("atlas-earth-2-1", "/w/atlas-earth-3-1/ws")).await.0, 404);
     assert_eq!(travel(&base, SECRET, trip("atlas-earth-9-9", ":7780")).await.0, 400);
+}
+
+/// A stand-in host that answers 200 to every instance request, whatever it asks for, and holds nothing.
+async fn solo_host() -> String {
+    let host = axum::Router::new().route("/api/host/instance", axum::routing::post(|| async { axum::Json(json!({})) }));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, host).await.unwrap() });
+    url
+}
+
+#[tokio::test]
+async fn solo_dungeon_makes_a_party_of_one_and_reuses_it() {
+    let (d, base) = serve_with(Some(solo_host().await)).await;
+    d.set_solo_dungeons(true);
+    let ann = P::new(&base, "Ann").await;
+    let trip = |to: &str| json!({ "world": "void", "account": ann.id, "to": to, "arrive": [0.0, 0.0, 4.0] });
+    let (st, v) = travel(&base, SECRET, trip("dungeon:crypt")).await;
+    assert_eq!(st, 200, "{v}");
+    let id = v["world"].as_str().unwrap().to_string();
+    assert!(id.starts_with("crypt-"), "{id}");
+    // the party is hers alone, named for her
+    let crews = ann.get("/api/people").await.to_string();
+    assert!(crews.contains("Ann's party"), "{crews}");
+    // one member, and no raid started on it
+    let people = ann.get("/api/people").await;
+    let mine = &people["crews"][0];
+    assert_eq!((mine["members"].as_array().map(|m| m.len()), &mine["raid"]), (Some(1), &Value::Null), "{people}");
+    // a second trip reuses it: the same instance, and no second party
+    let (st, v) = travel(&base, SECRET, trip("dungeon:crypt")).await;
+    assert_eq!((st, v["world"].as_str()), (200, Some(id.as_str())));
+    assert_eq!(ann.get("/api/people").await.to_string().matches("Ann's party").count(), 1);
+}
+
+/// The world asks the directory for its rules the moment the host starts it, so the directory
+/// must already know the instance's name while the host is still making it.
+#[tokio::test]
+async fn a_new_instances_first_rules_fetch_succeeds() {
+    let dir = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, u16)>::new()));
+    let (dir2, seen2) = (dir.clone(), seen.clone());
+    let host = axum::Router::new().route(
+        "/api/host/instance",
+        axum::routing::post(move |axum::Json(v): axum::Json<Value>| {
+            let (dir, seen) = (dir2.clone(), seen2.clone());
+            async move {
+                // as the world does when it starts: ask for its rules, while the host is still making it
+                if v["make"] == true {
+                    let id = v["id"].as_str().unwrap().to_string();
+                    let base = dir.lock().unwrap().clone();
+                    let got = Client::new().get(format!("{base}/api/world/{id}/rules")).bearer_auth(SECRET).send().await.unwrap();
+                    seen.lock().unwrap().push((id, got.status().as_u16()));
+                }
+                axum::Json(json!({}))
+            }
+        }),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host_url = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, host).await.unwrap() });
+    let (d, base) = serve_with(Some(host_url)).await;
+    *dir.lock().unwrap() = base.clone();
+    d.set_solo_dungeons(true);
+    let ann = P::new(&base, "Ann").await;
+    let (st, v) = travel(&base, SECRET, json!({ "world": "void", "account": ann.id, "to": "dungeon:crypt", "arrive": [0.0, 0.0, 4.0] })).await;
+    assert_eq!(st, 200, "{v}");
+    let id = v["world"].as_str().unwrap().to_string();
+    assert_eq!(*seen.lock().unwrap(), vec![(id.clone(), 200)]);
+    // and later fetches go on succeeding
+    assert!(rules(&base, &id).await["parties"].is_array());
+}
+
+#[tokio::test]
+async fn solo_off_keeps_the_refusal() {
+    let (_d, base) = serve_with(Some(solo_host().await)).await;
+    let ann = P::new(&base, "Ann").await;
+    let trip = json!({ "world": "void", "account": ann.id, "to": "dungeon:crypt", "arrive": [0.0, 0.0, 4.0] });
+    assert_eq!(travel(&base, SECRET, trip).await.0, 403);
+    assert!(!ann.get("/api/people").await.to_string().contains("Ann's party"));
+}
+
+#[tokio::test]
+async fn solo_still_stops_at_three_opens_an_hour() {
+    let (d, base) = serve_with(Some(solo_host().await)).await;
+    d.set_solo_dungeons(true);
+    let ann = P::new(&base, "Ann").await;
+    let trip = |to: &str| json!({ "world": "void", "account": ann.id, "to": to, "arrive": [0.0, 0.0, 4.0] });
+    for n in 1..=3 {
+        assert_eq!(travel(&base, SECRET, trip(&format!("dungeon:d{n}"))).await.0, 200, "open {n}");
+    }
+    assert_eq!(travel(&base, SECRET, trip("dungeon:d4")).await.0, 429);
+}
+
+#[tokio::test]
+async fn solo_objective_is_not_a_raid() {
+    let (d, base) = serve_with(Some(solo_host().await)).await;
+    d.set_solo_dungeons(true);
+    let ann = P::new(&base, "Ann").await;
+    let (st, v) = travel(&base, SECRET, json!({ "world": "void", "account": ann.id, "to": "dungeon:crypt", "arrive": [0.0, 0.0, 4.0] })).await;
+    assert_eq!(st, 200, "{v}");
+    let id = v["world"].as_str().unwrap().to_string();
+    let before = ann.authority().await;
+    let inv_before = ann.get("/api/inventory").await;
+    let r = Client::new().post(format!("{base}/api/world/objective")).bearer_auth(SECRET).json(&json!({ "world": id, "players": [ann.id] })).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    assert_eq!(r.json::<Value>().await.unwrap(), json!({ "raid": false }));
+    // nothing was paid and no trophy was given
+    assert_eq!(ann.authority().await, before);
+    assert_eq!(ann.get("/api/inventory").await, inv_before);
 }
 
 // The wardrobe and bag tests ride in this binary (each file in tests/ is its own binary, and CI

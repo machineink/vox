@@ -129,6 +129,49 @@ pub fn hosted_config(db: impl Into<PathBuf>, palette: Vec<String>, blocks: &str,
     Ok(cfg)
 }
 
+/// The host's one bag database, `<data>/bags.db`: every world's and the page's (bag.rs).
+fn bag_path(data_dir: &std::path::Path) -> PathBuf {
+    data_dir.join("bags.db")
+}
+
+/// Points a world's config at the host's one bag database, `<data>/bags.db`, and lists the planets'
+/// databases to copy old bags from (`bag_imports`). Every base the host builds goes through it: a
+/// planet tile left out would keep a bag of its own in `atlas-<id>.db`, apart from Limbo's and the
+/// dungeons'.
+pub fn with_bags(mut cfg: Config, data_dir: &std::path::Path, imports: &[PathBuf]) -> Config {
+    cfg.bag_db = Some(bag_path(data_dir));
+    cfg.bag_import = imports.to_vec();
+    cfg
+}
+
+/// The base config of a `--world` world, an `--atlas` map or the instances: the shared flags and the
+/// host's bag database. main.rs's `configure` starts from it.
+pub fn world_base(data_dir: &std::path::Path, db: impl Into<PathBuf>, palette: Vec<String>, blocks: &str, args: &[String], listen: &str, bag_imports: &[PathBuf]) -> Config {
+    let cfg = hosted_config(db, palette, blocks, args, listen).unwrap_or_else(|e| panic!("{e}"));
+    with_bags(cfg, data_dir, bag_imports)
+}
+
+/// A planet's base config: the shared flags and the host's bag database, with the planet's own file
+/// `<data>/atlas-<id>.db`. A planet is not made by main.rs's `configure`, so this is where its tiles get `bag_db`.
+pub fn planet_base(data_dir: &std::path::Path, id: &str, palette: Vec<String>, blocks: &str, args: &[String], listen: &str, bag_imports: &[PathBuf]) -> Config {
+    let base = hosted_config(data_dir.join(format!("atlas-{id}.db")), palette, blocks, args, listen).unwrap_or_else(|e| panic!("{e}"));
+    with_bags(base, data_dir, bag_imports)
+}
+
+/// The planets' databases (`<data>/atlas-*.db`) that exist now, where bags were kept before `bags.db`.
+pub fn bag_imports(data_dir: &std::path::Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(data_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "db") && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("atlas-")))
+        .collect();
+    // the same order every start, so the first file with an account's rows is always the same
+    found.sort();
+    found
+}
+
 /// A world's id: what goes in its path. Lower-case letters, digits, `-` and `_`, at most 64.
 pub fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')

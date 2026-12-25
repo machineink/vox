@@ -325,7 +325,8 @@ pub fn update(
             let [x, y, z] = p.root;
             let at = Vec3::new(x as f32 + 0.5, y as f32, z as f32 + 0.5) * size;
             let rot = Quat::from_rotation_y(p.turn as f32 * std::f32::consts::FRAC_PI_2);
-            let e = spawn_voxels(&mut commands, at, rot, ms, mg, &mats, fade_range(lods.cover_m));
+            // (a tuft's 91 quads would cost every cascade for a shadow too small to see: no caster)
+            let e = spawn_voxels(&mut commands, at, rot, (ms, mg), &mats, fade_range(lods.cover_m), false, "cover");
             ents.push((e, *p));
         }
         cover.count += ents.len();

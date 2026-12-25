@@ -705,3 +705,46 @@ fn add_counts_within_bounds_and_sell_offers_an_item() {
     assert_eq!(intents, vec![Intent::Sell { item: "wheat".into(), count: 8 }]);
     assert!(parse_root(r#"{"sell":["wheat",0]}"#).is_err() && parse_root(r#"{"add":["k"]}"#).is_err());
 }
+
+#[test]
+fn ability_fires_when_the_sense_says_so() {
+    let brains = brains_of(&tree_text("t", r#"{"sequence":[{"player_in_sight":12},{"ability":"shoot"}]}"#));
+    let mut mind = Mind::default();
+    let seen = Fake { sight: Some(4), ..Fake::default() };
+    let (_, intents) = run_tree(&brains, "t", &mut mind, &seen, 0);
+    assert_eq!(intents, vec![Intent::Ability("shoot".into())]);
+    let (_, intents) = run_tree(&brains, "t", &mut Mind::default(), &Fake::default(), 1);
+    assert!(intents.is_empty());
+}
+
+#[test]
+fn ability_ids_are_checked() {
+    let err = parse_root(r#"{"sequence":[{"ability":"Bad Id"}]}"#).unwrap_err();
+    assert!(err.contains("root.sequence[0]"), "{err}");
+    assert!(parse_root(r#"{"ability":""}"#).is_err() && parse_root(r#"{"ability":3}"#).is_err());
+    assert!(parse_root(r#"{"ability":"shoot"}"#).is_ok());
+}
+
+#[test]
+fn health_below_reads_the_agent_scale() {
+    assert!(parse_root(r#"{"health_below":120}"#).is_ok());
+    assert!(parse_root(r#"{"health_below":255}"#).is_ok());
+    assert!(parse_root(r#"{"health_below":256}"#).is_err());
+}
+
+#[test]
+fn a_hurt_agent_flees_and_a_healthy_one_uses_its_ability() {
+    let brains = brains_of(&tree_text(
+        "t",
+        r#"{"selector":[
+            {"guard":{"health_below":120},"do":{"flee":"nearest_player"}},
+            {"ability":"shoot"}]}"#,
+    ));
+    let mut world = Fake { near: Some(7), health: Some(50), ..Fake::default() };
+    world.cells.insert(7, [3, 0, 0]);
+    let (_, intents) = run_tree(&brains, "t", &mut Mind::default(), &world, 0);
+    assert_eq!(intents, vec![Intent::Flee { from: 7, distance: 16.0 }]);
+    world.health = Some(200);
+    let (_, intents) = run_tree(&brains, "t", &mut Mind::default(), &world, 1);
+    assert_eq!(intents, vec![Intent::Ability("shoot".into())]);
+}

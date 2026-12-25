@@ -235,22 +235,24 @@ Raiders, on its own tab, the third across the top (mock-ups 6 and 7):
 - **You** in the middle: the character in what it wears, with the six places laid round the body
   (each opens that place under Look · Wardrobe), an **In hand** place that takes a tool from the
   bag, and a **belt** of four quick-use slots (keys 1 to 4 in the game).
-- **Bag** on the right: option C, the server's `player_bag` table (`bins/vox-server/src/agents/shop.rs`,
+- **Bag** on the right: option C, the server's `player_bag` table (`bins/vox-server/src/inventory.rs`,
   built for the villagers' shop: items of `data/items.json`, coins as `coin_copper`), in slots
   with stacks, the purse, slots used and what it is worth. Drag between bag, hand and belt, or
   pick a thing and use its buttons.
 
 **How C is built (bead vox-ybi.21, the lead's decisions):**
 
-- **Which bag.** A bag is kept per planet (its `atlas-<id>.db`) or per world (its own database), so an
-  account can have several. The page shows the bag of the planet you land on (`home`); the others
-  wait for a world picker.
+- **Which bag.** One per account on a host: `<data>/bags.db`, which every world of that host uses
+  (the planet's tiles, Limbo, the dungeons' copies). A bag kept in the planet's `atlas-<id>.db`
+  before that is copied in, with its arrangement, the first time the account is touched, by a world
+  or by the page; an account with none starts with 100 coins. A weapon worn in the game has left the
+  bag: the page lists it apart and cannot move it.
 - **Who reads it.** The host that runs the worlds answers `GET` and `PUT /api/host/bag/{account}`
   with the world secret (like `/api/host/instance`); the directory asks it at `--instances-at` and
   adds the bag to `GET /api/inventory`, and `PUT /api/inventory/bag` passes an arrangement on. The
   edge refuses `/api/host/` from outside, as it does now.
-- **What is stored.** Counts stay in `player_bag` (the shop's table, unchanged). A new table
-  `player_bag_layout(account, layout)` keeps the arrangement as JSON: 24 bag slots, the hand and
+- **What is stored.** Counts stay in `player_bag` (kept by `inventory.rs`). A new table
+  `player_bag_layout(account, layout)`, beside it in `bags.db`, keeps the arrangement as JSON: 24 bag slots, the hand and
   4 belt slots, each an item id or empty. One slot holds all of an item (the count is the
   `player_bag` count, capped by `MAX_HELD`). An item held but not placed goes in the first free
   slot when read; a placed item no longer held is dropped. The hand takes only `tool` items.
@@ -258,7 +260,7 @@ Raiders, on its own tab, the third across the top (mock-ups 6 and 7):
   last two minutes (`whereabouts`), and the host checks every id against `data/items.json` and the
   account's counts.
 - **Not in this build (follow-up bead):** the belt and the held tool in the game itself (a wire
-  message, protocol 22, the HUD's belt and keys 1 to 4, a tool drawn in the hand). The page
+  message, the HUD's belt and keys 1 to 4, a tool drawn in the hand). The page
   arranges them now; the game uses them when that bead lands.
 
 ## 7. Migration of what exists
@@ -319,7 +321,7 @@ acceptance command; a review bead follows each group.
   (`outfits.rs`). `GET /api/inventory` carries `bag`; `PUT /api/inventory/bag` arranges it. Both are
   on the launcher's device-credential allow-list.
 - The bag: `vox-server::bag` (`player_bag_layout`), served by `vox-host` at `/api/host/bag/{account}`
-  on the first planet's database.
+  from the host's `<data>/bags.db`.
 - Launcher: `Character.tsx` (tabs), `Loadout.tsx` and `bag.ts`; `Wardrobe.tsx` is gone; Collections
   is a section of `Profiles.tsx`. Site: `features/character/` the same, `/inventory` sends you to
   `/create#inventory`.
@@ -333,8 +335,8 @@ Screenshots of the built pages (the real pages against a local directory and hos
 | ![Launcher: Vox · Installations with Collections](wearable-outfits/built-launcher-installations.png) | ![vox.fail: the Inventory tab](wearable-outfits/built-site-inventory.png) |
 | ![vox.fail: a cat in chef's whites](wearable-outfits/built-site-cat.png) | ![vox.fail: the senator in a super suit](wearable-outfits/built-site-human.png) |
 
-Not built: the belt and the held tool in the game itself (bead `vox-ybi.23`, protocol 22).
+Not built: the belt and the held tool in the game itself (bead `vox-ybi.23`).
 
-The official vox pack was rebuilt and signed as version 8 (`data/packs/vox.signed`, id
-`8932829d…`, `OFFICIAL_VOX_PACK` in `vox-client`) so the browser takes the changed data files by
+The official vox pack was rebuilt and signed (`data/packs/vox.signed`, its id in
+`OFFICIAL_VOX_PACK` in `vox-client`) so the browser takes the changed data files by
 hash. Its files still have to be uploaded to R2 with the commands `vox-pack upload --dry-run` prints.

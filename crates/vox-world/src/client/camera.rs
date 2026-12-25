@@ -8,13 +8,20 @@ pub(super) fn facing(yaw: f32, pitch: f32) -> Vec3 {
     Vec3::new(-yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos())
 }
 
+/// The from-above camera's tilt below the horizon for a zoom (metres): 38° close in, 62° far out.
+/// The camera and the click raycast's reach (`controls::click_reach`) both read it, so they agree.
+pub(super) fn diablo_tilt(zoom: f32) -> f32 {
+    let t = ((zoom - 4.0) / 41.0).clamp(0.0, 1.0);
+    (38.0 + 24.0 * t).to_radians()
+}
+
 /// The behind camera: behind and a little right of the head, pulled in if a block is in the
 /// way. Metres.
 pub(super) fn behind_spot(w: &WorldClient) -> Vec3 {
     let size = w.block_size;
     let f = facing(w.cam_yaw, w.cam_pitch);
     let right = Vec3::new(w.cam_yaw.cos(), 0.0, -w.cam_yaw.sin());
-    let head = (Vec3::from(w.body.pos) + Vec3::Y * (w.player().eyes + w.scale().blocks(0.2))) * size;
+    let head = (Vec3::from(w.drawn_pos()) + Vec3::Y * (w.player().eyes + w.scale().blocks(0.2))) * size;
     let back = (-f * CAM_DIST + right * 0.45).normalize();
     let dist = (CAM_DIST * CAM_DIST + 0.45 * 0.45).sqrt();
     let hit = ray::raycast_with(|c| w.solid_at(c), (head / size).to_array(), back.to_array(), dist / size);
@@ -73,7 +80,7 @@ pub fn camera(
         return;
     }
     let ease = |rate: f32| 1.0 - (-dt * rate).exp();
-    let chest = (Vec3::from(w.body.pos) + Vec3::Y * vox_core::in_blocks(1.2)) * size;
+    let chest = (Vec3::from(w.drawn_pos()) + Vec3::Y * vox_core::in_blocks(1.2)) * size;
     let focus = match w.focus {
         Some(f) if f.distance(chest) < 6.0 => f.lerp(chest, ease(9.0)),
         _ => chest,
@@ -84,13 +91,12 @@ pub fn camera(
     let (follow_at, follow_dir) = match w.cam_mode {
         CamMode::Diablo => {
             // steeper the further out: 38° looking down close in, 62° far out
-            let t = ((w.zoom_now - 4.0) / 41.0).clamp(0.0, 1.0);
-            let tilt = (38.0 + 24.0 * t).to_radians();
+            let tilt = diablo_tilt(w.zoom_now);
             let dir = facing(w.cam_yaw, -tilt);
             (focus - dir * w.zoom_now, dir)
         }
         CamMode::Behind => (behind_spot(&w), facing(w.cam_yaw, w.cam_pitch)),
-        CamMode::First => ((Vec3::from(w.body.pos) + Vec3::Y * w.player().eyes) * size, facing(w.cam_yaw, w.cam_pitch)),
+        CamMode::First => ((Vec3::from(w.drawn_pos()) + Vec3::Y * w.player().eyes) * size, facing(w.cam_yaw, w.cam_pitch)),
     };
     // ---- a fixed shot for where you are
     let here = w.body.pos;

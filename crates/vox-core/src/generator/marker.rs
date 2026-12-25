@@ -4,7 +4,7 @@
 //! and agent placement, and for tests and tools that draw a map.
 
 use super::template::Facing;
-use crate::entity::{Component, Objective, Spawn};
+use crate::entity::{Axis, Component, Dest, Objective, Portal, Spawn};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MarkerKind {
@@ -18,6 +18,9 @@ pub enum MarkerKind {
     Mob,
     /// A light (the block is already placed; the marker is for tools).
     Light,
+    /// A doorway out of the generated world: `at` is the middle of its sill, `facing` the way you
+    /// walk through it, and the tag holds where it leads (see [`exit_marker`]).
+    Exit,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,8 +45,54 @@ fn yaw(f: Option<Facing>) -> f32 {
     }
 }
 
-/// The entities for the markers that have one: each `Spawn` and each `Goal` (an objective named by
-/// its tag, three blocks across). Feet are the block's middle, in blocks.
+/// The name of the exit doorway, and its size in blocks: as wide and high as an entrance.
+pub const EXIT_NAME: &str = "exit";
+pub const EXIT_SIZE: [f32; 2] = [3.0, 4.0];
+
+/// What separates the parts of an exit marker's tag: a control character, which no url or level
+/// name (checked by `DungeonParams::sane`) can hold.
+const SEP: char = '\u{1f}';
+
+/// An exit marker. A marker has no room for a destination, so the tag carries it as
+/// `<url> <level> <x> <y> <z>` split by [`SEP`], and [`to_components`] reads it back. `level` is
+/// the level the doorway's echo shows (may be empty).
+pub fn exit_marker(
+    at: [i64; 3],
+    facing: Facing,
+    room: u32,
+    url: &str,
+    level: &str,
+    arrive: [f32; 3],
+) -> Marker {
+    let tag = format!(
+        "{url}{SEP}{level}{SEP}{}{SEP}{}{SEP}{}",
+        arrive[0], arrive[1], arrive[2]
+    );
+    Marker {
+        kind: MarkerKind::Exit,
+        at,
+        facing: Some(facing),
+        room,
+        tag,
+    }
+}
+
+/// The destination an exit marker's tag holds: the url, the echo level and the arrival point. None
+/// when the tag is not one [`exit_marker`] made.
+fn exit_dest(tag: &str) -> Option<(String, String, [f32; 3])> {
+    let mut parts = tag.split(SEP);
+    let (url, level) = (parts.next()?, parts.next()?);
+    let n = |s: Option<&str>| s?.parse::<f32>().ok().filter(|v| v.is_finite());
+    let arrive = [n(parts.next())?, n(parts.next())?, n(parts.next())?];
+    parts
+        .next()
+        .is_none()
+        .then(|| (url.to_string(), level.to_string(), arrive))
+}
+
+/// The entities for the markers that have one: each `Spawn`, each `Goal` (an objective named by
+/// its tag, three blocks across) and each `Exit` (a doorway, [`EXIT_SIZE`], arriving facing south
+/// as the Crypt's `out` does). Feet are the block's middle, in blocks.
 pub fn to_components(markers: &[Marker]) -> Vec<Component> {
     markers
         .iter()
@@ -59,6 +108,24 @@ pub fn to_components(markers: &[Marker]) -> Vec<Component> {
                     at,
                     radius: 3.0,
                 })),
+                MarkerKind::Exit => {
+                    let (url, level, arrive) = exit_dest(&m.tag)?;
+                    Some(Component::Portal(Portal {
+                        name: EXIT_NAME.into(),
+                        at,
+                        // you walk through along the way the marker faces
+                        axis: if matches!(m.facing, Some(Facing::East | Facing::West)) {
+                            Axis::X
+                        } else {
+                            Axis::Z
+                        },
+                        size: EXIT_SIZE,
+                        yaw: 180.0,
+                        level,
+                        to: Dest::Url { url, arrive },
+                        key: None,
+                    }))
+                }
                 _ => None,
             }
         })

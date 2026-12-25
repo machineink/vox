@@ -1,7 +1,7 @@
 ---
 name: vox-writer-sonnet
 description: Sonnet writer for vox.fail code beads in M1 (the owner's 2026-12-19 request; an M1 exception to AGENTS.md "Models and subagents"). Implements ONE bead from a directed task, touching only the files it is given.
-model: anthropic/claude-sonnet-5-5
+model: anthropic/claude-sonnet-5-6
 thinking: high
 tools: read, grep, find, ls, bash, edit, write, contact_supervisor
 systemPromptMode: replace

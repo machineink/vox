@@ -15,8 +15,24 @@ use crate::proto::{self, Pose};
 
 /// The simulation's tick rate: poses are stamped in these.
 pub const HZ: f64 = 120.0;
-/// How far behind the sender a pose is shown.
+/// How far behind the sender a pose is shown, at least. An avatar whose poses come further
+/// apart than this is shown later still (see [`delay_for`]). One sent at the full rate sits
+/// at 0.1 to 0.15 s, not exactly here: the server's flush now and then leaves a 67 to 100 ms
+/// gap, and a 0.1 s delay would stall on it.
 pub const DELAY: f64 = 0.1;
+/// The most an avatar is held back for its slow poses, in seconds. Past this, standing still
+/// for part of a gap costs less than the lag.
+pub const MAX_DELAY: f64 = 0.4;
+/// How many gaps between poses to stay behind, so the next pose is already here when the
+/// last one is reached.
+const GAP_MARGIN: f64 = 1.5;
+/// A gap between poses longer than this (seconds) is a silence, not the avatar's rate: it
+/// does not set the delay (the player went out of range, or lagged). The slowest real rate,
+/// a party member far away, is about 0.35 s at worst.
+const GAP_MAX: f64 = 0.4;
+/// How fast (seconds of delay per second) the delay moves to a new value, so a change of rate
+/// stretches time a little instead of jumping.
+const DELAY_SLEW: f64 = 0.2;
 
 /// Face parts every character carries as children of `Head`, toggled by scale.
 pub const FACE_PARTS: [&str; 23] = [
@@ -187,18 +203,66 @@ impl Remote {
 // ------------------------------------------------------------------------------------------
 // Playout clock
 
-/// Turns pose arrival times into a smooth "sender time to show now", [`DELAY`] behind.
-#[derive(Default, Debug)]
+/// How far behind the sender to show an avatar whose poses come `gap` seconds apart:
+/// [`GAP_MARGIN`] gaps, but at least [`DELAY`] and at most [`MAX_DELAY`]. Poses held back by
+/// the server's rate (an avatar in view, or far in a party) arrive 70 to 350 ms apart, and the
+/// stream never extrapolates, so a delay under the gap stands still and then jumps.
+pub fn delay_for(gap: Option<f64>) -> f64 {
+    match gap {
+        Some(g) if g.is_finite() => (g * GAP_MARGIN).clamp(DELAY, MAX_DELAY),
+        _ => DELAY,
+    }
+}
+
+/// The recent gap between poses after one more of `g` seconds: a longer gap is taken at once
+/// and a shorter one is followed slowly, so one early pose does not shrink the delay. What is
+/// kept is at most what [`delay_for`] can use ([`MAX_DELAY`] over [`GAP_MARGIN`]), so a hitch
+/// on the sender's side fades within a few poses. A gap that is not a positive number under
+/// [`GAP_MAX`] leaves it as it was.
+fn next_gap(prev: Option<f64>, g: f64) -> Option<f64> {
+    if !(g > 0.0 && g <= GAP_MAX) {
+        return prev;
+    }
+    let g = g.min(MAX_DELAY / GAP_MARGIN);
+    Some(match prev {
+        Some(p) if g < p => p + (g - p) * 0.1,
+        _ => g,
+    })
+}
+
+/// Turns pose arrival times into a smooth "sender time to show now", [`delay_for`] its recent
+/// gap between poses behind (at least [`DELAY`]).
+#[derive(Debug)]
 pub struct Playout {
     /// sender time minus local time, from the fastest recent arrivals
     offset: Option<f64>,
     /// sender time being shown
     play: Option<f64>,
+    /// sender time of the newest pose heard
+    newest: Option<f64>,
+    /// the recent gap between poses, in sender seconds
+    gap: Option<f64>,
+    /// how far behind the sender the avatar is shown now
+    delay: f64,
+}
+
+impl Default for Playout {
+    fn default() -> Self {
+        Playout { offset: None, play: None, newest: None, gap: None, delay: DELAY }
+    }
 }
 
 impl Playout {
     /// A pose for sender time `sent` arrived at local time `now`.
     pub fn heard(&mut self, sent: f64, now: f64) {
+        // gaps are in sender time, so network jitter does not read as a slow sender; a late or
+        // repeated pose adds none
+        if self.newest.is_none_or(|n| sent > n) {
+            if let Some(n) = self.newest {
+                self.gap = next_gap(self.gap, sent - n);
+            }
+            self.newest = Some(sent);
+        }
         let o = sent - now;
         self.offset = Some(match self.offset {
             None => o,
@@ -210,13 +274,19 @@ impl Playout {
     }
 
     /// Sender time to show at local time `now`, a frame of `dt` after the last call. Runs up to
-    /// 1% fast or slow to close a gap; jumps only if more than 250 ms off.
+    /// 1% fast or slow to close a gap, and up to 20% ([`DELAY_SLEW`]) while the delay moves;
+    /// jumps only if more than 250 ms off.
     pub fn at(&mut self, now: f64, dt: f64) -> Option<f64> {
-        let target = now + self.offset? - DELAY;
+        let offset = self.offset?;
+        // a new delay is taken up gradually, and the shown time moves by the same step, so the
+        // 1% rule below only has the arrival jitter left to follow
+        let step = (delay_for(self.gap) - self.delay).clamp(-DELAY_SLEW * dt.max(0.0), DELAY_SLEW * dt.max(0.0));
+        self.delay += step;
+        let target = now + offset - self.delay;
         let p = match self.play {
             None => target,
             Some(p) => {
-                let p = p + dt;
+                let p = p + dt - step;
                 let err = target - p;
                 if err.abs() > 0.25 {
                     target
@@ -324,3 +394,153 @@ pub fn put<F: QueryFilter>(
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Feeds poses `every` sender-seconds apart for `secs`, shows them at 60 Hz, and returns
+    /// the longest stretch (seconds) the shown time stood past the newest pose heard.
+    fn longest_hold(every: f64, secs: f64) -> f64 {
+        let mut c = Playout::default();
+        let dt = 1.0 / 60.0;
+        let (mut now, mut next, mut newest) = (0.0, 0.0, f64::NEG_INFINITY);
+        let (mut held, mut worst) = (0.0, 0.0f64);
+        while now < secs {
+            while next <= now {
+                c.heard(next, now);
+                newest = next;
+                next += every;
+            }
+            if let Some(t) = c.at(now, dt) {
+                // only judge once the delay has settled
+                if now > 6.0 {
+                    if t > newest {
+                        held += dt;
+                        worst = worst.max(held);
+                    } else {
+                        held = 0.0;
+                    }
+                }
+            }
+            now += dt;
+        }
+        worst
+    }
+
+    #[test]
+    fn delay_follows_the_gap() {
+        assert_eq!(delay_for(None), DELAY);
+        assert_eq!(delay_for(Some(f64::NAN)), DELAY);
+        assert_eq!(delay_for(Some(0.033)), DELAY);
+        assert!((delay_for(Some(0.2)) - 0.3).abs() < 1e-9);
+        assert_eq!(delay_for(Some(0.9)), MAX_DELAY);
+        assert_eq!(delay_for(Some(MAX_DELAY / GAP_MARGIN)), MAX_DELAY);
+    }
+
+    #[test]
+    fn a_longer_gap_counts_at_once_and_a_shorter_one_slowly() {
+        assert_eq!(next_gap(None, 0.2), Some(0.2));
+        assert_eq!(next_gap(Some(0.1), 0.2), Some(0.2));
+        let down = next_gap(Some(0.2), 0.1).unwrap();
+        assert!(down < 0.2 && down > 0.18);
+        // silences, repeats and nonsense leave it as it was
+        assert_eq!(next_gap(Some(0.2), 5.0), Some(0.2));
+        assert_eq!(next_gap(Some(0.2), 0.5), Some(0.2));
+        // a gap is kept only as far as the delay can use it
+        assert_eq!(next_gap(None, 0.4), Some(MAX_DELAY / GAP_MARGIN));
+        assert_eq!(next_gap(Some(0.2), 0.0), Some(0.2));
+        assert_eq!(next_gap(Some(0.2), f64::NAN), Some(0.2));
+        assert_eq!(next_gap(None, -1.0), None);
+    }
+
+    #[test]
+    fn a_fast_sender_keeps_the_base_delay() {
+        let mut c = Playout::default();
+        for i in 0..30 {
+            c.heard(i as f64 / 30.0, i as f64 / 30.0);
+        }
+        let t = c.at(1.0, 1.0 / 60.0).unwrap();
+        assert!((t - (1.0 - DELAY)).abs() < 1e-9, "{t}");
+    }
+
+    #[test]
+    fn slow_senders_do_not_stand_still() {
+        // Every(3) at the 25 Hz flush: ~120 ms; Party(6): ~240 ms
+        for every in [0.12, 0.24] {
+            let held = longest_hold(every, 20.0);
+            assert_eq!(held, 0.0, "gap {every}: stood past the newest pose for {held} s");
+        }
+    }
+
+    #[test]
+    fn a_silence_does_not_set_the_delay() {
+        let mut c = Playout::default();
+        c.heard(0.0, 0.0);
+        c.heard(0.033, 0.033);
+        c.heard(30.0, 30.0);
+        assert_eq!(delay_for(c.gap), DELAY);
+        c.heard(30.0, 30.1); // a repeat adds no gap
+        assert_eq!(delay_for(c.gap), DELAY);
+    }
+
+    #[test]
+    fn the_delay_changes_gradually() {
+        let mut c = Playout::default();
+        c.heard(0.0, 0.0);
+        c.heard(0.3, 0.3);
+        let before = c.at(0.3, 1.0 / 60.0).unwrap();
+        let after = c.at(0.3 + 1.0 / 60.0, 1.0 / 60.0).unwrap();
+        // the shown time still moves forward, and by less than a frame while the delay grows
+        assert!(after > before && after - before < 1.0 / 60.0);
+        assert!(c.delay > DELAY && c.delay < MAX_DELAY);
+    }
+
+    /// A 30 Hz sender under the server's 25 Hz flush: gaps of 33, 33, 33, 33, 67 ms.
+    fn real_gaps() -> impl Iterator<Item = f64> {
+        [0.033, 0.033, 0.033, 0.033, 0.067].into_iter().cycle()
+    }
+
+    #[test]
+    fn a_full_rate_sender_stays_near_the_base_delay() {
+        let mut c = Playout::default();
+        let (mut t, mut worst) = (0.0, 0.0f64);
+        for (i, g) in real_gaps().take(300).enumerate() {
+            t += g;
+            c.heard(t, t);
+            c.at(t, g);
+            if i > 20 {
+                worst = worst.max(c.delay);
+            }
+        }
+        assert!(worst <= 0.15, "{worst}");
+    }
+
+    #[test]
+    fn one_hitch_does_not_lift_a_full_rate_delay_for_long() {
+        let mut c = Playout::default();
+        let mut t = 0.0;
+        let step = |c: &mut Playout, g: f64, t: &mut f64| {
+            *t += g;
+            c.heard(*t, *t);
+            c.at(*t, g);
+        };
+        for g in real_gaps().take(100) {
+            step(&mut c, g, &mut t);
+        }
+        // the sender stalls for half a second, which is a silence
+        step(&mut c, 0.5, &mut t);
+        assert!(delay_for(c.gap) <= 0.15);
+        // a hitch just under the limit is kept only as far as the delay can use it, and gone
+        // within a second and a half
+        step(&mut c, 0.35, &mut t);
+        let mut after = 0.0;
+        for g in real_gaps() {
+            if after >= 1.5 {
+                break;
+            }
+            step(&mut c, g, &mut t);
+            after += g;
+        }
+        assert!(c.delay <= 0.15, "{}", c.delay);
+    }
+}
