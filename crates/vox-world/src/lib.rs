@@ -56,6 +56,7 @@ pub mod far_tree;
 pub mod fire_draw;
 pub mod spell_fx;
 pub mod fire_volume;
+pub mod rubble;
 pub mod files;
 pub mod fluid;
 pub mod foliage;

@@ -83,6 +83,7 @@ pub mod rules;
 pub mod ray;
 pub mod relief;
 pub mod resume;
+pub mod rubble;
 pub mod rescale;
 pub mod shape;
 pub mod shard;
