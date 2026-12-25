@@ -8,7 +8,10 @@ import {
   DISPLAY_BRIGHTNESS,
   DISPLAY_FPS,
   DISPLAY_WINDOWS,
+  AA_OPTIONS,
   FAR_KEYS,
+  UPSCALER_OPTIONS,
+  UPSCALE_QUALITY_OPTIONS,
   settingsFarValueOk,
   type GameSettings,
 } from "../api";
@@ -131,6 +134,92 @@ export function Graphics({ draft, loaded, folder, edit }: Props) {
             </Row>
           </Card>
 
+          <Card title="Anti-aliasing">
+            <Row first label="Edge smoothing" hint="MSAA is best, FXAA is lightest. Not used with an upscaler.">
+              <SegmentedControl
+                size="xs"
+                aria-label="Anti-aliasing"
+                value={s.graphics.anti_aliasing ?? ""}
+                data={AA_OPTIONS}
+                onChange={(value) => setGraphics({ anti_aliasing: value })}
+              />
+              {s.graphics.anti_aliasing !== null && (
+                <Button size="xs" variant="default" onClick={() => setGraphics({ anti_aliasing: null })}>
+                  Automatic
+                </Button>
+              )}
+            </Row>
+          </Card>
+
+          <Card title="Upscaling">
+            <Row first label="Upscaler" hint="Draws the game smaller, then sharpens it back up">
+              <SegmentedControl
+                size="xs"
+                aria-label="Upscaler"
+                value={s.graphics.upscaler ?? ""}
+                data={UPSCALER_OPTIONS}
+                onChange={(value) => setGraphics({ upscaler: value })}
+              />
+              {s.graphics.upscaler !== null && (
+                <Button size="xs" variant="default" onClick={() => setGraphics({ upscaler: null })}>
+                  Automatic
+                </Button>
+              )}
+            </Row>
+            {s.graphics.upscaler === "dlss" && (
+              <Text size="xs" c="dimmed" pb="sm">
+                DLSS needs an NVIDIA RTX card. Other cards use FSR 2.
+              </Text>
+            )}
+            {s.graphics.upscaler !== "off" && (
+              <>
+                <Row label="Quality mode" hint="Native is sharpest; Ultra Performance is fastest">
+                  <SegmentedControl
+                    size="xs"
+                    aria-label="Quality mode"
+                    value={s.graphics.upscale_quality ?? "quality"}
+                    data={UPSCALE_QUALITY_OPTIONS}
+                    onChange={(value) => setGraphics({ upscale_quality: value })}
+                  />
+                </Row>
+                <Row label="Sharpness" hint="How crisp the stretched picture is">
+                  <SliderValue
+                    label="Sharpness"
+                    w={150}
+                    value={s.graphics.sharpness ?? 0.8}
+                    min={0}
+                    max={1}
+                    step={0.1}
+                    show={(s.graphics.sharpness ?? 0.8).toFixed(1)}
+                    onChange={(v) => setGraphics({ sharpness: Math.round(v * 10) / 10 })}
+                  />
+                </Row>
+              </>
+            )}
+            <Row label="Frame generation" hint="Shows a made-up frame between each pair the game draws, for smoother motion">
+              <SegmentedControl
+                size="xs"
+                aria-label="Frame generation"
+                value={s.graphics.frame_generation ?? "off"}
+                data={[
+                  { value: "off", label: "Off" },
+                  { value: "on", label: "On" },
+                ]}
+                onChange={(value) => setGraphics({ frame_generation: value })}
+              />
+            </Row>
+            {s.graphics.frame_generation === "on" && (
+              <Text size="xs" c="dimmed" pb="sm">
+                Needs FSR 2 or DLSS above, and vsync. The game then draws at half your screen's refresh rate, with a
+                little more delay on your controls, and turns frame generation off by itself if it cannot keep that up.
+                The HUD is not affected.
+              </Text>
+            )}
+            <Text size="xs" c="dimmed" pb="sm">
+              NVIDIA and DLSS are trademarks of NVIDIA Corporation.
+            </Text>
+          </Card>
+
           <Card title="Display">
             <Row first label="Window">
               <SegmentedControl
@@ -177,9 +266,6 @@ export function Graphics({ draft, loaded, folder, edit }: Props) {
                 </Button>
               )}
             </Row>
-            <Text size="xs" c="dimmed" pb="sm">
-              Automatic: the game decides. A value you set is saved in settings.toml's [display] table.
-            </Text>
           </Card>
         </Stack>
 

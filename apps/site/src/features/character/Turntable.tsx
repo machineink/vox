@@ -7,7 +7,8 @@ import { api } from "../../api/client";
 import type { CastMember } from "../../api/types";
 import type { HeadFit, Preview, Worn } from "./preview";
 
-export function Turntable({ who, worn }: { who: CastMember | undefined; worn: Worn[] }) {
+/** `compact`: the loadout's smaller view, a fixed 220 × 300. */
+export function Turntable({ who, worn, compact = false }: { who: CastMember | undefined; worn: Worn[]; compact?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [view, setView] = useState<Preview>();
   const [state, setState] = useState<"loading" | "ready" | "flat">("loading");
@@ -17,13 +18,14 @@ export function Turntable({ who, worn }: { who: CastMember | undefined; worn: Wo
     let made: Preview | undefined;
     (async () => {
       try {
-        const [{ Preview }, fits, bare] = await Promise.all([
+        const [{ Preview }, fits, bare, shapes] = await Promise.all([
           import("./preview"),
           api<Record<string, HeadFit>>("/data/head_fit.json").catch(() => ({})),
           api<Record<string, number>>("/data/bare_heads.json").catch(() => ({})),
+          api<Record<string, string>>("/data/body_fit.json").catch(() => ({})),
         ]);
         if (!alive || !canvas.current) return;
-        made = new Preview(canvas.current, fits, bare);
+        made = new Preview(canvas.current, fits, bare, shapes);
         setView(made);
         setState("ready");
       } catch (err) {
@@ -38,12 +40,13 @@ export function Turntable({ who, worn }: { who: CastMember | undefined; worn: Wo
   }, []);
 
   useEffect(() => {
-    void view?.show(who?.model ?? null, worn);
+    // a failed model load must not be an unhandled rejection: say so and show the portrait
+    view?.show(who?.model ?? null, worn).catch((err: unknown) => console.warn("preview: could not show the character:", err));
   }, [view, who?.model, worn]);
 
   return (
     <Stack gap="xs">
-      <Box pos="relative" h={{ base: 380, sm: 520 }} style={{ borderRadius: 18, overflow: "hidden" }} aria-label="Your character, turning">
+      <Box role="img" pos="relative" h={compact ? 300 : { base: 380, sm: 520 }} w={compact ? 220 : undefined} style={{ borderRadius: 18, overflow: "hidden" }} aria-label="Your character, turning">
         <canvas ref={canvas} style={{ width: "100%", height: "100%", display: state === "flat" ? "none" : "block" }} />
         {state === "loading" && (
           <Center pos="absolute" inset={0}>

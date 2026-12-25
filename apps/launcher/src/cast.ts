@@ -1,5 +1,5 @@
-// The character editor's logic, with no page in it: the catalogue grouped for the picker, the worn
-// items as one per slot, what is sent to the directory, and the wizard's steps. The directory
+// The Character page's logic, with no page in it: the catalogue grouped for the picker, the worn
+// items as one per place, and what is sent to the directory. The directory
 // checks the same rules again (one item per slot, a known model); these keep the page honest.
 
 import type { CastMember, Catalogue, Slot, WardrobeItem } from "./api";
@@ -11,20 +11,25 @@ export const GROUPS: [string, string][] = [
   ["Animals", "Animals"],
 ];
 
-/** The wardrobe's slots, in the order they are saved and shown. */
+/** The six places something is worn, in the order they are saved and shown (ADR 0022). */
 export const SLOTS: [Slot, string][] = [
-  ["hat", "On your head"],
-  ["face", "On your face"],
-  ["hand", "In your hand"],
+  ["body", "Outfit"],
+  ["hat", "Head"],
+  ["face", "Face"],
+  ["neck", "Neck"],
+  ["back", "Back"],
+  ["hand", "Hand"],
 ];
 
-/** Every place something can be worn (the Wardrobe page); the game's own wardrobe fills only the first three. */
-export const ALL_SLOTS: [Slot, string][] = [
-  ...SLOTS,
-  ["body", "On your body"],
-  ["back", "On your back"],
-  ["neck", "Around your neck"],
-];
+/** What each place holds, in a few words (the Wardrobe tab). */
+export const SLOT_HINTS: Record<Slot, string> = {
+  body: "Clothes on the body, arms and legs, cut to whoever wears them",
+  hat: "Hats and helmets",
+  face: "Glasses, masks, patches",
+  neck: "Scarves, ties, collars",
+  back: "Capes and packs",
+  hand: "Something to hold",
+};
 
 export type Wear = Partial<Record<Slot, string>>;
 
@@ -75,7 +80,7 @@ export function wearFromIds(ids: readonly string[], wardrobe: readonly WardrobeI
 
 /** The ids to send: in slot order, none for an empty slot. */
 export function wearIds(wear: Wear): string[] {
-  return ALL_SLOTS.flatMap(([slot]) => (wear[slot] ? [wear[slot] as string] : []));
+  return SLOTS.flatMap(([slot]) => (wear[slot] ? [wear[slot] as string] : []));
 }
 
 /** The body of `PUT /api/character`: what is picked, then what the editor kept. */
@@ -103,22 +108,6 @@ export function startingPick(
 /** Whether two picks are the same character wearing the same things. */
 export function samePick(a: Pick, b: Pick): boolean {
   return a.model === b.model && wearIds(a.wear).join() === wearIds(b.wear).join() && (a.kept ?? []).join() === (b.kept ?? []).join();
-}
-
-/** The steps of the new-character wizard. "outfit" is left out for a character with one outfit. */
-export type Step = "who" | "outfit" | "wear" | "review";
-
-export function stepsFor(catalogue: Catalogue, model: string): Step[] {
-  const outfits = (familyOf(catalogue, model)?.length ?? 1) > 1;
-  return outfits ? ["who", "outfit", "wear", "review"] : ["who", "wear", "review"];
-}
-
-/** The step after or before `step` for this pick; the ends stay where they are. */
-export function moveStep(catalogue: Catalogue, model: string, step: Step, by: 1 | -1): Step {
-  const steps = stepsFor(catalogue, model);
-  const at = steps.indexOf(step);
-  if (at < 0) return "who";
-  return steps[Math.min(steps.length - 1, Math.max(0, at + by))] ?? "who";
 }
 
 /** The wardrobe's label without its article: "a cowboy hat" is "cowboy hat". */

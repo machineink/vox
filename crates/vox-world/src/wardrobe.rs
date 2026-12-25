@@ -1,7 +1,9 @@
 //! Where a worn item sits on a character: the head fit each model was measured with
 //! (`data/head_fit.json`), the bare head some models carry under a hat (`data/bare_heads.json`),
-//! and the placement of hats, face pieces and held things. The game's dress-up (`vox-client`) and
-//! Vox Stream's chat dress-up both place items with these, so an item sits the same in both.
+//! and the placement of hats, face pieces and held things. Each model's body shape (standard,
+//! wide or peanut, `data/body_fit.json`) says which outfit fit it takes. The game's dress-up
+//! (`vox-client`) and Vox Stream's chat dress-up both place items with these, so an item sits the
+//! same in both.
 
 use std::collections::HashMap;
 
@@ -68,6 +70,70 @@ fn fit_of(f: &serde_json::Value) -> Fit {
 pub fn load_bare() -> HashMap<String, f32> {
     read_data("data/bare_heads.json")
         .and_then(|s| serde_json::from_str::<HashMap<String, f32>>(&s).ok())
+        .unwrap_or_default()
+}
+
+/// The body shape an outfit is fitted to (data/body_fit.json).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Shape {
+    #[default]
+    Standard,
+    Wide,
+    Peanut,
+}
+
+impl Shape {
+    pub fn name(self) -> &'static str {
+        match self {
+            Shape::Standard => "standard",
+            Shape::Wide => "wide",
+            Shape::Peanut => "peanut",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Shape> {
+        match s {
+            "standard" => Some(Shape::Standard),
+            "wide" => Some(Shape::Wide),
+            "peanut" => Some(Shape::Peanut),
+            _ => None,
+        }
+    }
+}
+
+/// The joints of an outfit GLB, one scene per joint in this order: the same as `JOINTS` in
+/// tools/assets/build_animals.py. A joint the outfit does not cover has an empty scene.
+pub const OUTFIT_JOINTS: [&str; 10] = [
+    "Hips",
+    "Head",
+    "UpperArm_L",
+    "LowerArm_L",
+    "UpperArm_R",
+    "LowerArm_R",
+    "UpperLeg_L",
+    "LowerLeg_L",
+    "UpperLeg_R",
+    "LowerLeg_R",
+];
+
+/// data/body_fit.json's entries: model file -> shape name. An entry whose value is not a known
+/// shape is left out, and anything that is not an object gives no entries (every model is then
+/// Standard).
+pub fn shapes_of(v: &serde_json::Value) -> HashMap<String, Shape> {
+    let Some(o) = v.as_object() else {
+        return HashMap::new();
+    };
+    o.iter()
+        .filter_map(|(k, s)| Shape::parse(s.as_str()?).map(|sh| (k.clone(), sh)))
+        .collect()
+}
+
+/// data/body_fit.json: model file -> its body shape. A file that is missing or does not parse
+/// gives no entries, so every model is then Standard.
+pub fn load_shapes() -> HashMap<String, Shape> {
+    read_data("data/body_fit.json")
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .map(|v| shapes_of(&v))
         .unwrap_or_default()
 }
 
@@ -197,6 +263,31 @@ mod tests {
         let (p, s) = placement(Slot::Hand, "coffee", &FIT);
         assert!(close(p, Vec3::new(0.0, -0.25, 0.05)), "{p:?}");
         assert_eq!(s, 1.0);
+    }
+
+    #[test]
+    fn shape_names_round_trip() {
+        for sh in [Shape::Standard, Shape::Wide, Shape::Peanut] {
+            assert_eq!(Shape::parse(sh.name()), Some(sh));
+        }
+        assert_eq!(Shape::parse("huge"), None);
+        assert_eq!(Shape::parse("Wide"), None, "names are lower case");
+    }
+
+    #[test]
+    fn shapes_of_keeps_good_entries_and_drops_bad_ones() {
+        let v = json!({"a.glb": "wide", "b.glb": "huge", "c.glb": 3, "d.glb": "peanut"});
+        let m = shapes_of(&v);
+        assert_eq!(m.len(), 2);
+        assert_eq!(m.get("a.glb"), Some(&Shape::Wide));
+        assert_eq!(m.get("d.glb"), Some(&Shape::Peanut));
+        assert!(shapes_of(&json!(["wide"])).is_empty(), "not an object");
+        assert!(shapes_of(&json!("wide")).is_empty(), "not an object");
+    }
+
+    #[test]
+    fn default_shape_is_standard() {
+        assert_eq!(Shape::default(), Shape::Standard);
     }
 
     #[test]

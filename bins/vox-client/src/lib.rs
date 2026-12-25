@@ -148,6 +148,32 @@ pub struct Start {
     /// `VOX_RENDER_SCALE`); unset keeps the window as the platform gives it, except on the Deck,
     /// where it is the panel's 1280x800 (`display::window_resolution`)
     pub render_scale: Option<String>,
+    /// the upscaler for the 3D view: `off`, `fsr1`, `fsr2` or `dlss` (`--upscaler`, or `VOX_UPSCALER`, else
+    /// `settings.toml`); unset is off, except on the Deck preset, where it is `fsr1` at Quality (`vox_world::upscale`). With one on, the render
+    /// scale is the share of the window the 3D view is drawn at and the HUD stays at full size
+    #[serde(default)]
+    pub upscaler: Option<String>,
+    /// the upscaler's sharpening, 0 to 1 (`--sharpness`, or `VOX_SHARPNESS`)
+    #[serde(default)]
+    pub sharpness: Option<String>,
+    /// for `--upscaler dlss`: `auto`, `dlaa`, `quality`, `balanced`, `performance` or `ultra`
+    /// (`--dlss-quality`, or `VOX_DLSS_QUALITY`); unset is `auto`
+    #[serde(default)]
+    pub dlss_quality: Option<String>,
+    /// the quality mode saved in `settings.toml` (`upscale_quality`): `native`, `quality`, `balanced`,
+    /// `performance` or `ultra`. It sets FSR's render scale and DLSS's mode unless `--render-scale`
+    /// or `--dlss-quality` say otherwise; it does nothing while the upscaler is off
+    #[serde(default)]
+    pub upscale_quality: Option<String>,
+    /// anti-aliasing: `off`, `msaa`, `fxaa` or `smaa` (`--aa`, or `VOX_AA`, else `settings.toml`'s
+    /// `anti_aliasing`); unset is the preset's own (`vox_world::aa`)
+    #[serde(default)]
+    pub aa: Option<String>,
+    /// frame generation: `on` or `off` (`--frame-generation`, or `VOX_FRAME_GENERATION`, else
+    /// `settings.toml`'s `frame_generation`); unset is off. It runs only with FSR 2 or DLSS, on a
+    /// vsync present mode (`vox_world::framegen`)
+    #[serde(default)]
+    pub frame_generation: Option<String>,
     /// overrides of the far-field numbers, each `key=value` (keys and rules in
     /// vox_world::detail). The desktop fills them from `--far-<key>` flags and `VOX_FAR_<KEY>`
     /// environment variables; the page may send them too. Bad pairs are logged and ignored.
@@ -206,7 +232,11 @@ fn fit_ui_scale(steam: Res<SteamEnv>, mut scale: ResMut<bevy::ui::UiScale>, wind
     let Ok(window) = windows.single() else { return };
     let size = (window.width().round() as u32, window.height().round() as u32);
     let deck = vox_world::hud::deck_like(steam.deck.as_deref(), steam.os.as_deref(), size);
-    let want = vox_world::hud::ui_scale_for(deck, window.height());
+    let mut want = vox_world::hud::ui_scale_for(deck, window.height());
+    // `VOX_UI_SCALE=1.5`: a fixed scale, to look at the menus as they are on a large or high-density screen
+    if let Some(forced) = std::env::var("VOX_UI_SCALE").ok().and_then(|v| v.parse::<f32>().ok()).filter(|v| (0.5..=4.0).contains(v)) {
+        want = forced;
+    }
     if scale.0 != want {
         scale.0 = want;
     }
@@ -278,16 +308,47 @@ pub fn app(start: Start, assets: String) -> App {
     });
     #[cfg(target_arch = "wasm32")]
     let screenshot_size: Option<(u32, u32)> = None;
-    // the render scale: the flag, else the environment; pictures keep the window they ask for, and
-    // a measurement run takes the flag only (a stray `VOX_RENDER_SCALE` must not move numbers that
-    // are compared with others'; the flag is how a run asks for a scale on purpose)
+    // the upscaler (`vox_world::upscale`): the flags, else the environment. A picture or a
+    // measurement run keeps the window it asks for; an upscaler asked for applies (that is how it is
+    // measured). With none asked for the upscaler is off, on the Deck too
+    let word = |flag: &Option<String>, var: &str| flag.clone().or_else(|| std::env::var(var).ok());
+    let scale_word = word(&start.render_scale, "VOX_RENDER_SCALE");
+    let measuring = screenshot_size.is_some() || std::env::var_os("VOX_FRAME_LOG").is_some();
+    let (upscale, upscale_problems) = vox_world::upscale::Settings::from_words(
+        word(&start.upscaler, "VOX_UPSCALER").as_deref(),
+        scale_word.as_deref(),
+        word(&start.sharpness, "VOX_SHARPNESS").as_deref(),
+        // the Deck preset starts with FSR 1 at Quality, which `upscaler = "off"` or a flag overrides;
+        // a measurement run keeps the picture it asks for
+        profile == vox_world::detail::Profile::Deck && !cfg!(target_arch = "wasm32") && !measuring,
+    );
+    let dlss_word = word(&start.dlss_quality, "VOX_DLSS_QUALITY");
+    let (upscale, dlss_problems) = upscale.with_dlss_quality_word(dlss_word.as_deref());
+    // the quality mode saved in settings.toml, under a render scale or DLSS quality asked for by flag
+    let (upscale, quality_problems) = upscale.with_quality_word(start.upscale_quality.as_deref(), scale_word.is_some(), dlss_word.is_some());
+    let (aa, aa_problem) = vox_world::aa::Aa::from_word(word(&start.aa, "VOX_AA").as_deref());
+    if aa != vox_world::aa::Aa::Auto {
+        use vox_world::{aa::Aa, upscale::Mode};
+        if matches!(upscale.mode, Mode::Fsr2 | Mode::Dlss) && aa != Aa::Off || upscale.active() && matches!(aa, Aa::Fxaa | Aa::Smaa) {
+            vox_world::note!("[display] anti-aliasing {}: not used with the {} upscaler, which does its own", aa.name(), upscale.mode.name());
+        } else {
+            vox_world::note!("[display] anti-aliasing {}", aa.name());
+        }
+    }
+    for p in upscale_problems.iter().chain(&dlss_problems).chain(&quality_problems).chain(&aa_problem) {
+        vox_world::note!("[display] {p}");
+    }
+    // the render scale of the window itself (the compositor upscales): only when no upscaler
+    // takes the scale over. The flag, else the environment; pictures keep the window they ask for,
+    // and a measurement run takes the flag only (a stray `VOX_RENDER_SCALE` must not move numbers
+    // that are compared with others'; the flag is how a run asks for a scale on purpose)
     #[cfg(not(target_arch = "wasm32"))]
-    let render_scale = if screenshot_size.is_some() {
+    let render_scale = if screenshot_size.is_some() || upscale.active() {
         None
-    } else if std::env::var_os("VOX_FRAME_LOG").is_some() {
+    } else if measuring {
         display::render_scale(start.render_scale.as_deref())
     } else {
-        display::render_scale(start.render_scale.as_deref().or(std::env::var("VOX_RENDER_SCALE").ok().as_deref()))
+        display::render_scale(scale_word.as_deref())
     };
     #[cfg(target_arch = "wasm32")]
     let render_scale: Option<f32> = None;
@@ -301,12 +362,21 @@ pub fn app(start: Start, assets: String) -> App {
     if let Some(scale) = render_scale {
         vox_world::note!("[display] render scale {scale}");
     }
+    if upscale.active() {
+        if upscale.mode == vox_world::upscale::Mode::Dlss {
+            vox_world::note!("[display] upscaler dlss, quality {} (fsr2 at {} if DLSS cannot run)", upscale.dlss_quality.name(), upscale.scale);
+        } else {
+            vox_world::note!("[display] upscaler {} at {} (sharpness {})", upscale.mode.name(), upscale.scale, upscale.sharpness);
+        }
+    }
     // measurement mode (native only, `VOX_FRAME_LOG`): frames are timed, so vsync must not cap them
     #[cfg(not(target_arch = "wasm32"))]
     let frame_log = measure::Config::from_env();
     #[cfg(target_arch = "wasm32")]
     let frame_log: Option<()> = None;
-    let present_mode = if frame_log.is_some() { bevy::window::PresentMode::AutoNoVsync } else { bevy::window::PresentMode::AutoVsync };
+    // (`VOX_FRAME_VSYNC=1` keeps vsync for a run that times frame generation: it needs the display's pace)
+    let keep_vsync = std::env::var("VOX_FRAME_VSYNC").is_ok_and(|v| !v.is_empty() && v != "0");
+    let present_mode = if frame_log.is_some() && !keep_vsync { bevy::window::PresentMode::AutoNoVsync } else { bevy::window::PresentMode::AutoVsync };
     // the display settings (display.rs). A measurement run or a picture (`VOX_SCREENSHOT`) keeps the
     // defaults: its frame times and pictures are compared with others', so the player's window mode,
     // frame limit and brightness do not apply to it. The browser's settings are the defaults too
@@ -334,6 +404,8 @@ pub fn app(start: Start, assets: String) -> App {
         let (id, source) = overlay_reader::PackReader::source(assets.clone());
         app.register_asset_source(id, source);
     }
+    // DLSS asks the Vulkan instance for extensions, so its project id is in the world before the renderer starts
+    vox_world::upscale::dlss::init(&mut app);
     app.add_plugins(
         DefaultPlugins
             .set(WindowPlugin {
@@ -364,6 +436,11 @@ pub fn app(start: Start, assets: String) -> App {
         MaterialPlugin::<outdoors::RainMaterial>::default(),
         MaterialPlugin::<portals::PortalMaterial>::default(),
     ))
+    .insert_resource(upscale)
+    .insert_resource(aa)
+    .insert_resource(vox_world::framegen::Settings { enabled: start.frame_generation.as_deref().is_some_and(|w| matches!(w.trim().to_ascii_lowercase().as_str(), "on" | "true" | "1" | "yes")) })
+    .add_plugins(vox_world::upscale::UpscalePlugin)
+    .add_plugins(vox_world::framegen::FrameGenPlugin)
     .add_plugins((vox_world::far_march::FarMarchPlugin, FrameTimeDiagnosticsPlugin::default(), vox_world::input::InputPlugin, vox_world::voice::plugin::VoicePlugin, vox_world::hud::HudPlugin, vox_world::wheel::WheelPlugin, vox_world::menu::MenuPlugin, vox_world::props::PropPlugin, vox_world::fluid::FluidPlugin, vox_world::biomes::BiomePlugin, vox_world::plants::PlantsPlugin, vox_world::fire_draw::FirePlugin, vox_world::icicles::IciclesPlugin, vox_world::ambience::AmbiencePlugin, vox_world::works_sound::WorksSoundPlugin))
     // the agents the server moves (ai-navigation.md section 6): a call of its own, the tuple above is full
     .add_plugins(vox_world::agents::AgentsPlugin)
@@ -485,6 +562,8 @@ pub fn app(start: Start, assets: String) -> App {
         }
         app.add_plugins(capture::CapturePlugin(capture::Setup { overrides: far_overrides, auto_quality: auto_quality_on, env_seconds, delay_s }));
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    framegen_log::install(&mut app);
     // measurement mode is native only (`measure` is not built for the browser)
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(config) = frame_log {
@@ -619,6 +698,7 @@ fn auto_quality(
     mut window: Local<(f32, u32)>,
     cams: Query<Entity, With<WorldCamera>>,
     mut commands: Commands,
+    smoothing: Smoothing,
 ) {
     let now = real.elapsed_secs();
     window.1 += 1;
@@ -631,17 +711,24 @@ fn auto_quality(
         render.level = next;
         vox_world::note!("[quality] stepped down to {} ({rate:.0} fps)", next.name());
         if next == Level::Low {
-            drop_post(&cams, &mut commands);
+            drop_post(&cams, &mut commands, &smoothing);
         }
     }
     *window = (now, 0);
 }
 
-/// Takes the HDR, bloom, grade and defocus passes and the multisampling off the world camera (the
-/// `Low` level's camera). FXAA, one cheap pass, is left where a profile gave it.
-fn drop_post(cams: &Query<Entity, With<WorldCamera>>, commands: &mut Commands) {
+/// What [`drop_post`] needs to settle the camera's edges at the `Low` level.
+type Smoothing<'w> = (Option<Res<'w, vox_world::detail::Detail>>, Res<'w, vox_world::aa::Aa>, Res<'w, vox_world::upscale::Settings>);
+
+/// Takes the HDR, bloom, grade and defocus passes off the world camera and smooths its edges as
+/// the `Low` level does (the `Low` level's camera): a preset's multisampling goes, a filter it
+/// gave stays, and an anti-aliasing asked for by name is kept.
+fn drop_post(cams: &Query<Entity, With<WorldCamera>>, commands: &mut Commands, (detail, aa, upscale): &Smoothing) {
+    let smooth = aa.resolve(vox_world::detail::Detail::of(detail.as_deref()).anti_alias, Level::Low, upscale.mode);
     for cam in cams {
-        commands.entity(cam).remove::<(Bloom, Hdr, ColorGrading, bevy::post_process::dof::DepthOfField)>().insert(Msaa::Off);
+        let mut cam = commands.entity(cam);
+        cam.remove::<(Bloom, Hdr, ColorGrading, bevy::post_process::dof::DepthOfField)>();
+        smooth.apply(&mut cam);
     }
 }
 
@@ -655,6 +742,7 @@ fn adapter_tier(
     cams: Query<Entity, With<WorldCamera>>,
     mut commands: Commands,
     mut done: Local<bool>,
+    smoothing: Smoothing,
 ) {
     if *done {
         return;
@@ -668,7 +756,7 @@ fn adapter_tier(
     if cap < render.level {
         vox_world::note!("[quality] {} is a software adapter; starting at {}", info.name, cap.name());
         render.level = cap;
-        drop_post(&cams, &mut commands);
+        drop_post(&cams, &mut commands, &smoothing);
     }
 }
 
@@ -721,7 +809,13 @@ fn near_focus() -> bevy::post_process::dof::DepthOfField {
     }
 }
 
-fn setup(mut commands: Commands, render: Res<WorldRender>, detail: Option<Res<vox_world::detail::Detail>>) {
+fn setup(
+    mut commands: Commands,
+    render: Res<WorldRender>,
+    detail: Option<Res<vox_world::detail::Detail>>,
+    aa: Res<vox_world::aa::Aa>,
+    upscale: Res<vox_world::upscale::Settings>,
+) {
     // The far-march pass samples the depth the meshes wrote (`far_march.rs`), so the depth texture
     // needs TEXTURE_BINDING as well as the render attachment.
     let depth_usages = bevy::render::render_resource::TextureUsages::RENDER_ATTACHMENT
@@ -751,18 +845,9 @@ fn setup(mut commands: Commands, render: Res<WorldRender>, detail: Option<Res<vo
         }
     }
     // multisampling (Bevy's default is 4x) costs every pass its samples: a profile says whether it
-    // pays for it (`Detail::anti_alias`). The browser and the phone draw one sample and let FXAA
-    // smooth the finished image, the Deck and Low draw without either (at the Deck's 1280x800 the
-    // edges are a few pixels, and its GPU is the size of a phone's)
-    match d.anti_alias.at(render.level) {
-        vox_world::detail::AntiAlias::Msaa => {}
-        vox_world::detail::AntiAlias::Fxaa => {
-            cam.insert((Msaa::Off, bevy::anti_alias::fxaa::Fxaa::default()));
-        }
-        vox_world::detail::AntiAlias::Off => {
-            cam.insert(Msaa::Off);
-        }
-    }
+    // pays for it (`Detail::anti_alias`), `--aa` may say otherwise, and an upscaler changes it
+    // again. One answer for all of them (`vox_world::aa`)
+    aa.resolve(d.anti_alias, render.level, upscale.mode).apply(&mut cam);
     commands.spawn((
         DirectionalLight { illuminance: 8000.0, shadow_maps_enabled: render.shadows, ..default() },
         Transform::from_xyz(4.0, 10.0, 6.0).looking_at(Vec3::ZERO, Vec3::Y),
@@ -925,7 +1010,8 @@ fn walk(
 }
 
 /// Put on what you chose to wear, once your character is there: hats and face pieces on the
-/// head, a held thing in the right hand (data/head_fit.json says where on each head).
+/// head, a held thing in the right hand (data/head_fit.json says where on each head), and an
+/// outfit a piece per joint, cut to your body shape (data/body_fit.json).
 #[allow(clippy::too_many_arguments)] // a Bevy system: its parameters are its queries and resources
 fn dress(
     mut me: ResMut<Me>,
@@ -953,7 +1039,7 @@ fn dress(
         }
     }
     let (head, bare_head) = (bones.get("Head").copied(), bones.get("Head_bare").copied());
-    let plan = vox_world::looks::plan(&start.wear, &fit, bare_top, bare_head.is_some(), &wardrobe.items);
+    let plan = vox_world::looks::plan(&start.wear, wardrobe.shape_of(&start.model), &fit, bare_top, bare_head.is_some(), &wardrobe.items);
     let mut hatted = false;
     for p in &plan {
         let Some(&parent) = bones.get(&p.parent) else { continue };
@@ -966,7 +1052,7 @@ fn dress(
                 }
             }
         }
-        let scene = assets.load(GltfAssetLabel::Scene(0).from_asset(p.asset.clone()));
+        let scene = assets.load(GltfAssetLabel::Scene(p.scene).from_asset(p.asset.clone()));
         commands.spawn((WorldAssetRoot(scene), Transform::from_translation(p.at).with_scale(Vec3::splat(p.scale)), ChildOf(parent))).observe(vox_world::bevel::mark_bevellable);
     }
     // under a hat, the capped head gives way to the bare one
@@ -1032,7 +1118,7 @@ fn queue_admits(count: usize, bytes: usize, size: usize) -> bool {
 /// hex digits). The test `the_official_pack_is_the_committed_signed_file` checks it against that file,
 /// so a new signed file (signed-packs.md, R6.2) changes this with it.
 #[cfg(any(target_arch = "wasm32", test))]
-const OFFICIAL_VOX_PACK: &str = "70c79ea3950e368cb935efcedea4165787735f8a3c169cee354ee4752b06d3c5";
+const OFFICIAL_VOX_PACK: &str = "44fc595e32e7a685e85e4ee7dc7c4f022357834c4fd3653ca0f713740840ae99";
 
 /// The entry of the manifest `m` for `path`, if the pack holds that file. Its hash names where the
 /// file is fetched from. The pack's paths drop `assets/` (tools/assets/pack_official.sh), so
@@ -1538,7 +1624,7 @@ mod web {
             let _ = get("data/blocks.json").await;
             // the shape variants (Palette::load reads them beside blocks.json); a missing file is none
             let _ = get("data/shapes.json").await;
-            for f in ["data/head_fit.json", "data/bare_heads.json", "data/wardrobe.json"] {
+            for f in ["data/head_fit.json", "data/bare_heads.json", "data/wardrobe.json", "data/body_fit.json"] {
                 let _ = get(f).await;
             }
             // the fallback material arrays (blocks::setup) read the same PNGs per row of the index as
@@ -1663,7 +1749,7 @@ mod tests {
         let key = official_key();
         let v = verify(signed, |k| *k == key).expect("the committed manifest verifies");
         // the files the browser names at start-up are in it, so they come by hash
-        for p in ["data/blocks.json", "data/materials.json", "data/head_fit.json", "data/bare_heads.json", "data/wardrobe.json", "assets/blocks/tiles/ash.png", "assets/blocks/materials/acacia_bark.colour.png"] {
+        for p in ["data/blocks.json", "data/materials.json", "data/head_fit.json", "data/bare_heads.json", "data/wardrobe.json", "data/body_fit.json", "assets/blocks/tiles/ash.png", "assets/blocks/materials/acacia_bark.colour.png"] {
             assert!(entry_for(&v.manifest, p).is_some(), "{p} is in the official pack");
         }
         // and what it holds is what the repository holds: the browser takes these files from the
@@ -1779,6 +1865,8 @@ impl TaskPluginThreads {
 /// (`WgpuSettingsPriority::Functionality`), so nothing is forced here.
 #[cfg(not(target_arch = "wasm32"))]
 mod measure;
+#[cfg(not(target_arch = "wasm32"))]
+mod framegen_log;
 
 /// The log plugin: Bevy's defaults, and on the desktop the journal's layer and span filter
 /// (`journal.rs`).

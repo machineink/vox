@@ -52,6 +52,7 @@ use vox_core::planet::{PlaceShape, Planet};
 use vox_format::level::Level;
 use vox_server::{Config, FarCache, Server};
 
+mod bag;
 mod packs;
 mod preview;
 mod reload;
@@ -128,12 +129,17 @@ pub fn hosted_config(db: impl Into<PathBuf>, palette: Vec<String>, blocks: &str,
     Ok(cfg)
 }
 
+/// The host's one bag database, `<data>/bags.db`: every world's and the page's (bag.rs).
+fn bag_path(data_dir: &std::path::Path) -> PathBuf {
+    data_dir.join("bags.db")
+}
+
 /// Points a world's config at the host's one bag database, `<data>/bags.db`, and lists the planets'
 /// databases to copy old bags from (`bag_imports`). Every base the host builds goes through it: a
 /// planet tile left out would keep a bag of its own in `atlas-<id>.db`, apart from Limbo's and the
 /// dungeons'.
 pub fn with_bags(mut cfg: Config, data_dir: &std::path::Path, imports: &[PathBuf]) -> Config {
-    cfg.bag_db = Some(data_dir.join("bags.db"));
+    cfg.bag_db = Some(bag_path(data_dir));
     cfg.bag_import = imports.to_vec();
     cfg
 }
@@ -594,7 +600,7 @@ impl Host {
             r = r.route("/api/host/instance", post(make_instance)).route("/api/host/release", post(release::pin));
         }
         if self.support.is_some() {
-            r = r.route("/api/host/support-bundle", get(support_bundle)).route("/api/host/stats", get(host_stats));
+            r = r.route("/api/host/support-bundle", get(support_bundle)).route("/api/host/stats", get(host_stats)).route("/api/host/bag/{account}", get(bag::bag_read).put(bag::bag_put));
         }
         // liveness for the front end and the operator; it says nothing about the worlds
         r = r.route("/healthz", get(healthz));
@@ -973,6 +979,11 @@ async fn host_stats(State(host): State<Host>, h: HeaderMap) -> Response {
         }
     }
     Json(serde_json::json!({ "worlds": worlds })).into_response()
+}
+
+/// Whether a request carries the bearer `secret`.
+pub(crate) fn bearer_is(h: &HeaderMap, secret: &str) -> bool {
+    h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).is_some_and(|g| same(g.trim(), secret))
 }
 
 /// Liveness: `200 ok` while the process answers. A load balancer or the operator's check reads this.

@@ -1074,7 +1074,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         }
         // a bolt under the cloud, in front of everything far behind it
         if sky.flash.w > 0.0 {
-            c += bolt(dir, 2.0 / max(view.clip_from_view[1][1] * view.viewport.w, 1.0));
+            c += bolt(dir, 2.0 / max(view.clip_from_view[1][1] * view.main_pass_viewport.w, 1.0));
         }
         // coming down from orbit: the planet still fills what is below its rim, over 20 km on its
         // own (fading in over the first few km above that), and in a world with a map (the orbit's
@@ -1134,7 +1134,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     // the station in orbit, behind the clouds, in front of the stars; a pixel's angle from the view
     if !planet {
-        let px_rad = 2.0 / max(view.clip_from_view[1][1] * view.viewport.w, 1.0);
+        let px_rad = 2.0 / max(view.clip_from_view[1][1] * view.main_pass_viewport.w, 1.0);
         let st = station(dir, px_rad);
         let through = 1.0 - cloud_here;
         c = c * (1.0 - st.a * through) + st.rgb * through;

@@ -1,4 +1,5 @@
 ## 2026-12-20
+* **Update** [2026-12-20T23:01:36Z]: Updated concept `status/current-state.md` (set stale_after 2027-01-03). — 0.8.6 prepared; launcher 0.3.6 released; pack v8 on R2.
 * **Relate** [2026-12-20T05:54:43Z]: Linked `status/m1-plan-2026-12-20.md` to `status/engine-rendering-audit-2026-12-19.md` (The audit whose render beads M1 reuses.). — M1 plan links
 * **Relate** [2026-12-20T05:54:43Z]: Linked `decisions/engine-realms-and-planet-scale.md` to `status/m1-plan-2026-12-20.md` (M1, the first milestone, planned as epic vox-1eg.16.). — M1 plan links
 * **Relate** [2026-12-20T05:54:43Z]: Linked `status/m1-plan-2026-12-20.md` to `decisions/engine-realms-and-planet-scale.md` (The vision M1 is the first slice of.). — M1 plan links
@@ -34,6 +35,8 @@
 * **Update** [2026-12-20T01:04:53Z]: Updated concept `project/product-family.md`. — Owner's 2026-12-19 direction: a top-down or orbit action MORPG played like a MUD
 * **Creation** [2026-12-20T01:04:38Z]: Documented concept `status/engine-rendering-audit-2026-12-19.md` (Engine and Rendering Audit (2026-12-19): A Top-down MORPG Built Like a MUD); set stale_after 2027-02-18. — Engine and rendering audit for the top-down MORPG direction
 * **Creation** [2026-12-20T01:04:38Z]: Documented concept `status/topdown-frame-measurements-2026-12-19.md` (Frame Times for the Top-down Camera, 2026-12-19 (Radeon 890M)); set stale_after 2027-03-20. — Measurements taken for the 2026-12-19 engine audit
+* **Update** [2026-12-20T04:21:36Z]: Updated concept `decisions/cat-family.md`. — Cats became coats; outfits are wearables (vox-ybi).
+* **Creation** [2026-12-20T04:21:21Z]: Documented concept `decisions/wearable-outfits.md` (Decision: Wearable Outfits for Any Body, One Character Page, Inventory as a Loadout). — Wearable outfits, one Character page and the inventory loadout (vox-ybi).
 
 ## 2026-12-16
 * **Update** [2026-12-16T15:05:00Z]: Updated concept `status/roadmap.md`. — 0.8.0: crossings and shards built; next steps

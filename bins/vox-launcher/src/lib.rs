@@ -941,6 +941,35 @@ async fn account_set_character(
     }
 }
 
+/// What the account holds (`GET /api/inventory`): coins, deeds, keys, banners, trophies, the
+/// wardrobe, and the bag the worlds keep (`bag`, null when the host cannot be asked).
+#[tauri::command]
+async fn account_inventory(app: AppHandle) -> Result<serde_json::Value, String> {
+    directory_call(app, "/api/inventory", None).await
+}
+
+/// Arranges the bag (`PUT /api/inventory/bag`): `{ slots, hand, belt }`. The world's host checks it
+/// and the directory refuses it while the player is in a world; their words come back as the error.
+#[tauri::command]
+async fn account_set_bag(app: AppHandle, layout: serde_json::Value) -> Result<serde_json::Value, String> {
+    let root = data_dir(&app)?;
+    let handle = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let api = account::Api::new(&dl::base_url()).map_err(account::LaunchError::Failed)?;
+        account::call_put(&keychain(&root), &api, &root, "/api/inventory/bag", &layout)
+    })
+    .await
+    .map_err(|e| fail(&app, "account", e))?;
+    match result {
+        Ok(answer) => Ok(answer),
+        Err(account::LaunchError::SignedOut) => {
+            let _ = handle.emit("signed-out", ());
+            Err(account::SIGNED_OUT.to_string())
+        }
+        Err(e) => Err(fail(&app, "account", e.message())),
+    }
+}
+
 /// A catalogue portrait (`portraits/<name>.png`) as a `data:` URI, for the editor's grid. The
 /// page cannot load images from the site, so the launcher fetches them; the path is checked.
 #[tauri::command]
@@ -1854,6 +1883,8 @@ pub fn run() {
             account_profile,
             account_catalogue,
             account_set_character,
+            account_inventory,
+            account_set_bag,
             catalogue_portrait,
             catalogue_file,
             account_devices,
@@ -1969,6 +2000,8 @@ mod tests {
             "allow-account-profile",
             "allow-account-catalogue",
             "allow-account-set-character",
+            "allow-account-inventory",
+            "allow-account-set-bag",
             "allow-catalogue-portrait",
             "allow-catalogue-file",
             "allow-account-devices",

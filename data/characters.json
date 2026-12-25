@@ -300,216 +300,236 @@
    "about": "Grey tabby cat: striped back and crown, white chest and socks, pink nose, whiskers, tall tail. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Classic"
+   "outfit": "Classic",
+   "coat": "Classic"
   },
   {
    "id": "cat_chef",
-   "name": "Chef cat",
+   "name": "Orange tabby cat",
    "group": "Animals",
    "model": "models/cat_chef.glb",
    "portrait": "portraits/cat_chef.png",
-   "about": "Chef cat: an orange tabby cat in chef's whites: double-breasted jacket, red neckerchief, houndstooth trousers and a tall toque. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Orange tabby cat. Its own two emotes are from the Chef outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Chef"
+   "outfit": "Orange tabby",
+   "coat": "Orange tabby"
   },
   {
    "id": "cat_wizard",
-   "name": "Wizard cat",
+   "name": "Black cat",
    "group": "Animals",
    "model": "models/cat_wizard.glb",
    "portrait": "portraits/cat_wizard.png",
-   "about": "Wizard cat: a black cat in a starry purple wizard's robe and a tall pointed hat. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Black cat. Its own two emotes are from the Wizard outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Wizard"
+   "outfit": "Black",
+   "coat": "Black"
   },
   {
    "id": "cat_astronaut",
-   "name": "Astronaut cat",
+   "name": "White cat",
    "group": "Animals",
    "model": "models/cat_astronaut.glb",
    "portrait": "portraits/cat_astronaut.png",
-   "about": "Astronaut cat: a white cat in a white spacesuit with a glass bubble helmet, orange armbands and a backpack. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "White cat. Its own two emotes are from the Astronaut outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Astronaut"
+   "outfit": "White",
+   "coat": "White"
   },
   {
    "id": "cat_pirate",
-   "name": "Pirate cat",
+   "name": "Calico cat",
    "group": "Animals",
    "model": "models/cat_pirate.glb",
    "portrait": "portraits/cat_pirate.png",
-   "about": "Pirate cat: a calico cat dressed as a pirate: striped shirt, black waistcoat, gold sash, red bandana, an eyepatch and a gold earring. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Calico cat. Its own two emotes are from the Pirate outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Pirate"
+   "outfit": "Calico",
+   "coat": "Calico"
   },
   {
    "id": "cat_knight",
-   "name": "Knight cat",
+   "name": "Blue-grey cat",
    "group": "Animals",
    "model": "models/cat_knight.glb",
    "portrait": "portraits/cat_knight.png",
-   "about": "Knight cat: a blue-grey shorthair cat in a knight's armour: steel plate, a blue tabard with a gold cross, an open helm with a red plume. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Blue-grey cat: a blue-grey shorthair cat. Its own two emotes are from the Knight outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Knight"
+   "outfit": "Blue-grey",
+   "coat": "Blue-grey"
   },
   {
    "id": "cat_detective",
-   "name": "Detective cat",
+   "name": "Tortoiseshell cat",
    "group": "Animals",
    "model": "models/cat_detective.glb",
    "portrait": "portraits/cat_detective.png",
-   "about": "Detective cat: a tortoiseshell cat as a detective: a belted tan trench coat and a checked deerstalker cap. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Tortoiseshell cat. Its own two emotes are from the Detective outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Detective"
+   "outfit": "Tortoiseshell",
+   "coat": "Tortoiseshell"
   },
   {
    "id": "cat_ninja",
-   "name": "Ninja cat",
+   "name": "Smoke cat",
    "group": "Animals",
    "model": "models/cat_ninja.glb",
    "portrait": "portraits/cat_ninja.png",
-   "about": "Ninja cat: a smoke-grey cat in a dark ninja suit with wrapped wrists and shins, a face mask and a red headband. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Smoke cat: a smoke-grey cat. Its own two emotes are from the Ninja outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Ninja"
+   "outfit": "Smoke",
+   "coat": "Smoke"
   },
   {
    "id": "cat_royal",
-   "name": "Royal cat",
+   "name": "Cream longhair cat",
    "group": "Animals",
    "model": "models/cat_royal.glb",
    "portrait": "portraits/cat_royal.png",
-   "about": "Royal cat: a fluffy cream longhair with a ruff cat as royalty: a gold crown with jewels, a red velvet cape with an ermine collar, gold slippers. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Cream longhair cat: a fluffy cream longhair with a ruff cat. Its own two emotes are from the Royal outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Royal"
+   "outfit": "Cream longhair",
+   "coat": "Cream longhair"
   },
   {
    "id": "cat_sailor",
-   "name": "Sailor cat",
+   "name": "Tuxedo cat",
    "group": "Animals",
    "model": "models/cat_sailor.glb",
    "portrait": "portraits/cat_sailor.png",
-   "about": "Sailor cat: a black-and-white tuxedo cat in a sailor suit: white top with a big navy collar, red neckerchief, navy trousers and a sailor's cap. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Tuxedo cat: a black-and-white tuxedo cat. Its own two emotes are from the Sailor outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Sailor"
+   "outfit": "Tuxedo",
+   "coat": "Tuxedo"
   },
   {
    "id": "cat_firefighter",
-   "name": "Firefighter cat",
+   "name": "Ginger-crowned cat",
    "group": "Animals",
    "model": "models/cat_firefighter.glb",
    "portrait": "portraits/cat_firefighter.png",
-   "about": "Firefighter cat: a white with a ginger crown and tail cat in a firefighter's tan turnout coat with reflective bands, a red helmet with a gold shield, black boots and gloves. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Ginger-crowned cat: a white with a ginger crown and tail cat. Its own two emotes are from the Firefighter outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Firefighter"
+   "outfit": "Ginger-crowned",
+   "coat": "Ginger-crowned"
   },
   {
    "id": "cat_barista",
-   "name": "Barista cat",
+   "name": "Chocolate cat",
    "group": "Animals",
    "model": "models/cat_barista.glb",
    "portrait": "portraits/cat_barista.png",
-   "about": "Barista cat: a chocolate-brown cat as a barista: a black tee under a brown apron with a name tag, and a knit beanie. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Chocolate cat: a chocolate-brown cat. Its own two emotes are from the Barista outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Barista"
+   "outfit": "Chocolate",
+   "coat": "Chocolate"
   },
   {
    "id": "cat_rockstar",
-   "name": "Rock star cat",
+   "name": "Spotted cat",
    "group": "Animals",
    "model": "models/cat_rockstar.glb",
    "portrait": "portraits/cat_rockstar.png",
-   "about": "Rock star cat: a spotted gold cat as a rock star: a studded black leather jacket over a red tee, jeans, boots and dark shades. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Spotted cat: a spotted gold cat. Its own two emotes are from the Rock star outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Rock star"
+   "outfit": "Spotted",
+   "coat": "Spotted"
   },
   {
    "id": "cat_dj",
-   "name": "DJ cat",
+   "name": "Lilac cat",
    "group": "Animals",
    "model": "models/cat_dj.glb",
    "portrait": "portraits/cat_dj.png",
-   "about": "DJ cat: a lilac cat as a DJ: a teal hoodie, white trainers and big pink-cushioned headphones. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Lilac cat. Its own two emotes are from the DJ outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "DJ"
+   "outfit": "Lilac",
+   "coat": "Lilac"
   },
   {
    "id": "cat_gardener",
-   "name": "Gardener cat",
+   "name": "Soft calico cat",
    "group": "Animals",
    "model": "models/cat_gardener.glb",
    "portrait": "portraits/cat_gardener.png",
-   "about": "Gardener cat: a soft blue-and-cream calico cat as a gardener: denim overalls over a green tee, green boots and a straw sun hat with a flower. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Soft calico cat: a soft blue-and-cream calico cat. Its own two emotes are from the Gardener outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Gardener"
+   "outfit": "Soft calico",
+   "coat": "Soft calico"
   },
   {
    "id": "cat_painter",
-   "name": "Painter cat",
+   "name": "Seal-point cat",
    "group": "Animals",
    "model": "models/cat_painter.glb",
    "portrait": "portraits/cat_painter.png",
-   "about": "Painter cat: a seal-point (cream with dark points) cat as a painter: a white smock spattered with paint, a black floppy bow and a red beret worn at an angle. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Seal-point cat: a seal-point (cream with dark points) cat. Its own two emotes are from the Painter outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Painter"
+   "outfit": "Seal-point",
+   "coat": "Seal-point"
   },
   {
    "id": "cat_scientist",
-   "name": "Scientist cat",
+   "name": "Grey-and-white cat",
    "group": "Animals",
    "model": "models/cat_scientist.glb",
    "portrait": "portraits/cat_scientist.png",
-   "about": "Scientist cat: a grey-and-white cat as a scientist: an open white lab coat over a blue shirt, a pen in the pocket and goggles pushed up on the head. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Grey-and-white cat. Its own two emotes are from the Scientist outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Scientist"
+   "outfit": "Grey-and-white",
+   "coat": "Grey-and-white"
   },
   {
    "id": "cat_cowboy",
-   "name": "Cowhand cat",
+   "name": "Cinnamon cat",
    "group": "Animals",
    "model": "models/cat_cowboy.glb",
    "portrait": "portraits/cat_cowboy.png",
-   "about": "Cowhand cat: a cinnamon tabby cat as a cowhand: a brown cowboy hat, a leather waistcoat over a cream shirt, a red bandana, jeans and boots. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Cinnamon cat: a cinnamon tabby cat. Its own two emotes are from the Cowhand outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Cowhand"
+   "outfit": "Cinnamon",
+   "coat": "Cinnamon"
   },
   {
    "id": "cat_ballerina",
-   "name": "Ballerina cat",
+   "name": "Flame-point cat",
    "group": "Animals",
    "model": "models/cat_ballerina.glb",
    "portrait": "portraits/cat_ballerina.png",
-   "about": "Ballerina cat: a flame-point (cream with ginger points) cat as a ballerina: a pink leotard and tutu, pink ballet slippers and a silver tiara. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Flame-point cat: a flame-point (cream with ginger points) cat. Its own two emotes are from the Ballerina outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Ballerina"
+   "outfit": "Flame-point",
+   "coat": "Flame-point"
   },
   {
    "id": "cat_hero",
-   "name": "Super cat",
+   "name": "Silver tabby cat",
    "group": "Animals",
    "model": "models/cat_hero.glb",
    "portrait": "portraits/cat_hero.png",
-   "about": "Super cat: a silver tabby cat as a superhero of its own: a blue suit with a gold paw-print badge, a red cape, red boots and gloves, and a black domino mask. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Silver tabby cat. Its own two emotes are from the Superhero outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Superhero"
+   "outfit": "Silver tabby",
+   "coat": "Silver tabby"
   },
   {
    "id": "cat_lucky",
@@ -517,54 +537,59 @@
    "group": "Animals",
    "model": "models/cat_lucky.glb",
    "portrait": "portraits/cat_lucky.png",
-   "about": "Lucky cat: a white with ginger and black spots cat as a lucky beckoning cat: a red collar and bib with a big gold bell, red-lined ears, a gold coin in its paw. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Lucky cat: a white with ginger and black spots cat. Its own two emotes are from the Lucky outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Lucky"
+   "outfit": "Lucky",
+   "coat": "Lucky"
   },
   {
    "id": "cat_explorer",
-   "name": "Explorer cat",
+   "name": "Ticked cat",
    "group": "Animals",
    "model": "models/cat_explorer.glb",
    "portrait": "portraits/cat_explorer.png",
-   "about": "Explorer cat: a ticked ruddy cat as an explorer: a pith helmet, a khaki shirt with pockets, shorts, long socks, boots and a satchel. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Ticked cat: a ticked ruddy cat. Its own two emotes are from the Explorer outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Explorer"
+   "outfit": "Ticked",
+   "coat": "Ticked"
   },
   {
    "id": "cat_sweater",
-   "name": "Sweater cat",
+   "name": "Sphynx cat",
    "group": "Animals",
    "model": "models/cat_sweater.glb",
    "portrait": "portraits/cat_sweater.png",
-   "about": "Sweater cat: a hairless pink sphynx with big ears cat in a cosy red cable-knit roll-neck jumper and cream socks (a hairless cat feels the cold). Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Sphynx cat: a hairless pink sphynx with big ears cat. Its own two emotes are from the Cosy sweater outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Cosy sweater"
+   "outfit": "Sphynx",
+   "coat": "Sphynx"
   },
   {
    "id": "cat_office",
-   "name": "Office cat",
+   "name": "Maine Coon cat",
    "group": "Animals",
    "model": "models/cat_office.glb",
    "portrait": "portraits/cat_office.png",
-   "about": "Office cat: a big brown tabby with lynx ear tufts, a ruff and a bushy tail cat dressed for the office: a white shirt, a blue tie, grey trousers, a lanyard badge and black-rimmed glasses. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Maine Coon cat: a big brown tabby with lynx ear tufts, a ruff and a bushy tail cat. Its own two emotes are from the Office outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Office"
+   "outfit": "Maine Coon",
+   "coat": "Maine Coon"
   },
   {
    "id": "cat_pajamas",
-   "name": "Sleepy cat",
+   "name": "Tabby-and-white cat",
    "group": "Animals",
    "model": "models/cat_pajamas.glb",
    "portrait": "portraits/cat_pajamas.png",
-   "about": "Sleepy cat: a brown tabby-and-white cat in striped blue pyjamas, purple slippers and a floppy nightcap with a pompom. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
+   "about": "Tabby-and-white cat: a brown tabby-and-white cat. Its own two emotes are from the Pyjamas outfit, which any character can wear. Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip.",
    "family": "cat",
    "family_name": "Cat",
-   "outfit": "Pyjamas"
+   "outfit": "Tabby-and-white",
+   "coat": "Tabby-and-white"
   },
   {
    "id": "dog",

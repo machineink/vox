@@ -62,6 +62,24 @@ pub fn load_or_make_key(path: &std::path::Path) -> Result<SigningKey, String> {
     Ok(key)
 }
 
+/// Whether `--instances-at` may be used: the world secret and account ids go there with every
+/// instance, release and bag request, so it must be `https`, or plain `http` only to this machine
+/// (the loopback address the self-hosting and container setups use). Anything else would send the
+/// secret across a network in the clear.
+pub fn safe_instance_host(url: &str) -> bool {
+    let Ok(u) = url::Url::parse(url) else { return false };
+    match u.scheme() {
+        "https" => u.host().is_some(),
+        "http" => match u.host() {
+            Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+            None => false,
+        },
+        _ => false,
+    }
+}
+
 /// A name people go by: 3-20 letters, digits, spaces, `_`, `-` or `.`, starting with a letter
 /// or digit.
 pub fn check_name(n: &str) -> Result<String, String> {
@@ -77,4 +95,19 @@ pub fn check_name(n: &str) -> Result<String, String> {
         return Err("names use letters, digits, single spaces, _ - and .".into());
     }
     Ok(n.to_string())
+}
+
+#[cfg(test)]
+mod instance_host_tests {
+    use super::safe_instance_host;
+
+    #[test]
+    fn instance_host_https_or_loopback_http_only() {
+        for ok in ["https://hosts.example.org", "http://127.0.0.1:7790", "http://localhost:7790", "http://[::1]:7790"] {
+            assert!(safe_instance_host(ok), "{ok}");
+        }
+        for bad in ["http://10.0.0.5:7790", "http://hosts.example.org", "ftp://127.0.0.1", "127.0.0.1:7790", "", "http://127.0.0.1.example.org"] {
+            assert!(!safe_instance_host(bad), "{bad}");
+        }
+    }
 }

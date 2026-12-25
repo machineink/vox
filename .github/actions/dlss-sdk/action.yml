@@ -1,0 +1,43 @@
+name: NVIDIA DLSS SDK
+description: >
+  Fetches the NVIDIA DLSS SDK (shallow, at the tag the dlss_wgpu crate wants) and the Khronos Vulkan
+  headers into .dlss/ in the workspace, cached, and sets DLSS_SDK, VULKAN_SDK and VOX_STAGE_EXTRA for
+  the steps after it. The SDK is never committed: it is downloaded at build time. .dlss/stage holds
+  what a release ships beside the program: the DLSS runtime library for this OS, and NVIDIA's
+  copyright and licence notices (licenses/NVIDIA-DLSS-NOTICES.txt) that the SDK requires with it
+  (deploy/steam/stage.sh copies the folder in when VOX_STAGE_EXTRA names it). Linux and Windows
+  runners only; the build also needs clang (preinstalled on both runner images).
+
+runs:
+  using: composite
+  steps:
+    - name: Cache the SDK
+      id: cache
+      uses: actions/cache@v4
+      with:
+        path: .dlss
+        # the SDK tag and headers tag are in the key: change them in one place, below, and here
+        key: dlss-sdk-v310.9.1-vk1.4.372-${{ runner.os }}-${{ hashFiles('tools/release/dlss_stage.py') }}
+    - name: Fetch the SDK
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        rm -rf .dlss
+        mkdir -p .dlss
+        # the tag dlss_wgpu 6.0 is built against (its build.rs reads this SDK's headers and libraries)
+        git clone --quiet --depth 1 --branch v310.9.1 https://github.com/NVIDIA/DLSS.git .dlss/sdk
+        git clone --quiet --depth 1 --branch v1.4.372 https://github.com/KhronosGroup/Vulkan-Headers.git .dlss/vulkan
+        py="$(command -v python3 || command -v python)"
+        "$py" -m pip install --quiet --break-system-packages pypdf || "$py" -m pip install --quiet pypdf
+        "$py" tools/release/dlss_stage.py .dlss/sdk .dlss/stage
+    - name: Point the build at it
+      shell: bash
+      run: |
+        set -euo pipefail
+        ws="${GITHUB_WORKSPACE//\\//}"
+        {
+          echo "DLSS_SDK=$ws/.dlss/sdk"
+          echo "VULKAN_SDK=$ws/.dlss/vulkan"
+          echo "VOX_STAGE_EXTRA=.dlss/stage"
+        } >> "$GITHUB_ENV"

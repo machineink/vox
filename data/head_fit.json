@@ -287,70 +287,70 @@
   "mouth_y": 0.07
  },
  "cat_astronaut.glb": {
-  "top": 0.75,
+  "top": 0.5,
   "width": 1.0,
   "front": 0.306,
   "eye_y": 0.25,
   "mouth_y": 0.04
  },
  "cat_ballerina.glb": {
-  "top": 0.6,
+  "top": 0.5,
   "width": 1.0,
   "front": 0.306,
   "eye_y": 0.25,
   "mouth_y": 0.04
  },
  "cat_barista.glb": {
-  "top": 0.6,
+  "top": 0.5,
   "width": 1.0,
   "front": 0.306,
   "eye_y": 0.25,
   "mouth_y": 0.04
  },
  "cat_chef.glb": {
-  "top": 0.8,
+  "top": 0.5,
   "width": 1.0,
   "front": 0.306,
   "eye_y": 0.25,
   "mouth_y": 0.04
  },
  "cat_cowboy.glb": {
-  "top": 0.7,
-  "width": 1.1,
+  "top": 0.5,
+  "width": 1.0,
   "front": 0.306,
   "eye_y": 0.25,
   "mouth_y": 0.04
  },
  "cat_detective.glb": {
-  "top": 0.65,
+  "top": 0.5,
   "width": 1.0,
   "front": 0.306,
   "eye_y": 0.25,
   "mouth_y": 0.04
  },
  "cat_dj.glb": {
-  "top": 0.6,
+  "top": 0.5,
   "width": 1.0,
   "front": 0.306,
   "eye_y": 0.25,
   "mouth_y": 0.04
  },
  "cat_explorer.glb": {
-  "top": 0.65,
+  "top": 0.5,
   "width": 1.0,
   "front": 0.306,
   "eye_y": 0.25,
   "mouth_y": 0.04
  },
  "cat_firefighter.glb": {
-  "top": 0.65,
+  "top": 0.5,
   "width": 1.0,
   "front": 0.306,
   "eye_y": 0.25,
   "mouth_y": 0.04
  },
  "cat_gardener.glb": {
-  "top": 0.65,
+  "top": 0.5,
   "width": 1.0,
   "front": 0.306,
   "eye_y": 0.25,
@@ -364,7 +364,7 @@
   "mouth_y": 0.04
  },
  "cat_knight.glb": {
-  "top": 0.6,
+  "top": 0.5,
   "width": 1.0,
   "front": 0.306,
   "eye_y": 0.25,
@@ -392,21 +392,21 @@
   "mouth_y": 0.04
  },
  "cat_painter.glb": {
-  "top": 0.6,
+  "top": 0.5,
   "width": 1.0,
   "front": 0.306,
   "eye_y": 0.25,
   "mouth_y": 0.04
  },
  "cat_pajamas.glb": {
-  "top": 0.7,
-  "width": 1.05,
+  "top": 0.5,
+  "width": 1.0,
   "front": 0.306,
   "eye_y": 0.25,
   "mouth_y": 0.04
  },
  "cat_pirate.glb": {
-  "top": 0.6,
+  "top": 0.5,
   "width": 1.0,
   "front": 0.306,
   "eye_y": 0.25,
@@ -420,21 +420,21 @@
   "mouth_y": 0.04
  },
  "cat_royal.glb": {
-  "top": 0.6,
+  "top": 0.5,
   "width": 1.0,
   "front": 0.306,
   "eye_y": 0.25,
   "mouth_y": 0.04
  },
  "cat_sailor.glb": {
-  "top": 0.6,
+  "top": 0.5,
   "width": 1.0,
   "front": 0.306,
   "eye_y": 0.25,
   "mouth_y": 0.04
  },
  "cat_scientist.glb": {
-  "top": 0.6,
+  "top": 0.5,
   "width": 1.0,
   "front": 0.306,
   "eye_y": 0.25,
@@ -448,7 +448,7 @@
   "mouth_y": 0.04
  },
  "cat_wizard.glb": {
-  "top": 0.85,
+  "top": 0.5,
   "width": 1.0,
   "front": 0.306,
   "eye_y": 0.25,

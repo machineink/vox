@@ -49,6 +49,8 @@ fn main() {
             "account_profile",
             "account_catalogue",
             "account_set_character",
+            "account_inventory",
+            "account_set_bag",
             "catalogue_portrait",
             "catalogue_file",
             "account_devices",

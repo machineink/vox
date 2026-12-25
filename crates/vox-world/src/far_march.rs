@@ -241,6 +241,7 @@ type FarFillCamera = (
     &'static Projection,
     Option<&'static Exposure>,
     Option<&'static DistanceFog>,
+    Option<&'static crate::upscale::Upscale>,
     &'static mut FarMarchParams,
 );
 
@@ -291,7 +292,7 @@ fn fill_far_params(
     let radius2 = (r * r).min(i32::MAX as u32) as i32;
     let steps = d.march_steps.min(i32::MAX as u32) as i32;
 
-    for (tf, cam, projection, exposure, fog, mut params) in &mut cams {
+    for (tf, cam, projection, exposure, fog, upscale, mut params) in &mut cams {
         if !on {
             *params = FarMarchParams::default();
             continue;
@@ -305,7 +306,9 @@ fn fill_far_params(
         let height = cam
             .physical_viewport_size()
             .or_else(|| cam.physical_target_size())
-            .map_or(0.0, |s| s.y as f32);
+            .map_or(0.0, |s| s.y as f32)
+            // the march's detail follows the pixels it is drawn at, not the window's
+            * upscale.map_or(1.0, |u| u.scale);
         // The exposure as bevy's view uniform takes it (`ExtractedCamera::exposure`).
         let exposure = exposure.map_or_else(|| Exposure::default().exposure(), Exposure::exposure);
         let (fog_params, fog_ext, fog_ins) =

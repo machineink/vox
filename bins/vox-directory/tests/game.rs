@@ -763,3 +763,10 @@ async fn solo_objective_is_not_a_raid() {
     assert_eq!(ann.authority().await, before);
     assert_eq!(ann.get("/api/inventory").await, inv_before);
 }
+
+// The wardrobe and bag tests ride in this binary (each file in tests/ is its own binary, and CI
+// runners are short of disk): docs/design/wearable-outfits.md.
+#[path = "wear/bag.rs"]
+mod bag;
+#[path = "wear/outfits.rs"]
+mod outfits;

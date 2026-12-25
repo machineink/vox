@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Catalogue } from "./api";
-import { familiesOf, moveStep, samePick, saveBody, startingPick, stepsFor, wearFromIds, wearIds } from "./cast";
+import { familiesOf, samePick, saveBody, startingPick, wearFromIds, wearIds } from "./cast";
 import { limiter } from "./portraits";
 
 const cat: Catalogue = {
@@ -28,7 +28,7 @@ describe("the character editor's logic", () => {
   });
 
   test("the save body lists the worn ids in slot order, none for an empty slot", () => {
-    expect(wearIds({ face: "glasses", hat: "crown", hand: undefined })).toEqual(["crown", "glasses"]);
+    expect(wearIds({ face: "glasses", hat: "crown", hand: undefined, body: "outfit_chef" })).toEqual(["outfit_chef", "crown", "glasses"]);
     expect(saveBody({ model: "models/blue.glb", wear: {} })).toEqual({ model: "models/blue.glb", wear: [] });
   });
 
@@ -45,15 +45,6 @@ describe("the character editor's logic", () => {
     expect(samePick(a, { model: "models/blue.glb", wear: { hat: "crown", face: undefined } })).toBe(true);
     expect(samePick(a, { model: "models/blue.glb", wear: {} })).toBe(false);
     expect(samePick(a, { model: "models/cat.glb", wear: { hat: "crown" } })).toBe(false);
-  });
-
-  test("the wizard has an outfit step only for a character with outfits", () => {
-    expect(stepsFor(cat, "models/blue.glb")).toEqual(["who", "wear", "review"]);
-    expect(stepsFor(cat, "models/cat.glb")).toEqual(["who", "outfit", "wear", "review"]);
-    expect(moveStep(cat, "models/blue.glb", "who", 1)).toBe("wear");
-    expect(moveStep(cat, "models/cat.glb", "who", 1)).toBe("outfit");
-    expect(moveStep(cat, "models/cat.glb", "review", 1)).toBe("review");
-    expect(moveStep(cat, "models/cat.glb", "who", -1)).toBe("who");
   });
 });
 
