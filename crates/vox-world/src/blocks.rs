@@ -949,16 +949,59 @@ impl MeshData {
 
 /// The level as two meshes: solid blocks, and glass. Only faces that can be seen are drawn; a
 /// corner where blocks meet is shaded darker.
-/// Two crossed quads through a block, each both ways round, a block and a half tall; uv runs
-/// 0-1 across and 0 (bottom) to 1 (top); the colour's red is a random seed per fire.
-pub(crate) fn flame_quads(out: &mut MeshData, p: IVec3, s: f32) {
+/// How many of a flame cell's eight neighbours on its level are flame too, by `has`. It is all a
+/// flame needs to know of the fire round it, so a chunk's flames only read one cell past its edge.
+pub(crate) fn flame_neighbours(p: IVec3, has: impl Fn(IVec3) -> bool) -> u8 {
+    let mut n = 0;
+    for dx in -1..=1 {
+        for dz in -1..=1 {
+            n += u8::from((dx, dz) != (0, 0) && has(p + IVec3::new(dx, 0, dz)));
+        }
+    }
+    n
+}
+
+/// Flames over some fire cells, each reaching into the ones next to it, so a patch burns as one
+/// body: a cell with fire beside it spreads its quads out past its own edges, into its neighbours'
+/// (no gap where two meet), and stands taller the more fire is round it (a patch is lowest at its
+/// rim and highest in the middle). A lone cell is exactly [`flame_quads`]. A cell with fire all
+/// round it is hidden by the others, so it draws one of its two crossed pairs, alternating by
+/// place, which keeps a big fire's fill cost near a lone fire's per block.
+/// `has` says whether a cell holds flame, whatever chunk it is in, so the result does not depend
+/// on where chunks are cut.
+pub(crate) fn flame_patches(out: &mut MeshData, cells: &[IVec3], has: impl Fn(IVec3) -> bool, s: f32) {
+    if FIRE_BLOCKS_AS_VOLUME.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    for &p in cells {
+        flame_cell(out, p, flame_neighbours(p, &has), s);
+    }
+}
+
+/// Set by the fire plugin when fire is drawn as a volume (`fire_draw::FireStyle::Volume`): fire
+/// blocks then get their flame from `fire_draw` too (one volume over the burning cells and the
+/// blocks together), so the chunk meshes leave their crossed quads out. Fixed at start-up, before
+/// any chunk is meshed.
+pub static FIRE_BLOCKS_AS_VOLUME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The flame of one cell with `n` of its eight neighbours burning (see [`flame_patches`]).
+pub(crate) fn flame_cell(out: &mut MeshData, p: IVec3, n: u8, s: f32) {
     let seed = {
         let h = (p.x as u32).wrapping_mul(73856093) ^ (p.y as u32).wrapping_mul(19349663) ^ (p.z as u32).wrapping_mul(83492791);
         (h % 1000) as f32 / 1000.0
     };
+    let t = f32::from(n) / 8.0;
     let o = p.as_vec3() * s;
-    let (y0, y1) = (o.y, o.y + 1.45 * s);
-    for (a, b) in [(Vec2::new(0.1, 0.1), Vec2::new(0.9, 0.9)), (Vec2::new(0.1, 0.9), Vec2::new(0.9, 0.1))] {
+    let (y0, y1) = (o.y, o.y + 1.45 * (1.0 + 0.9 * t * t) * s);
+    // how far in from the cell's edge the quads start: 0.1, and out past the edge with fire beside
+    let inset = 0.1 - 0.34 * (f32::from(n) / 3.0).min(1.0);
+    let (lo, hi) = (inset, 1.0 - inset);
+    let diagonals = [(Vec2::new(lo, lo), Vec2::new(hi, hi)), (Vec2::new(lo, hi), Vec2::new(hi, lo))];
+    let only = (n == 8).then_some(((p.x + p.z) & 1) as usize);
+    for (k, (a, b)) in diagonals.into_iter().enumerate() {
+        if only.is_some_and(|o| o != k) {
+            continue;
+        }
         let (a, b) = (Vec3::new(o.x + a.x * s, 0.0, o.z + a.y * s), Vec3::new(o.x + b.x * s, 0.0, o.z + b.y * s));
         let along = (b - a).normalize();
         let nrm = along.cross(Vec3::Y);
@@ -969,7 +1012,7 @@ pub(crate) fn flame_quads(out: &mut MeshData, p: IVec3, s: f32) {
                 out.nrm.push(if flip { (-nrm).to_array() } else { nrm.to_array() });
                 out.uv.push([u, v]);
                 out.tan.push([along.x, along.y, along.z, 1.0]);
-                out.col.push([seed, 1.0, 1.0, 1.0]);
+                out.col.push([seed, 1.0 + 0.8 * t, 1.0, 1.0]);
             }
             if flip {
                 out.idx.extend_from_slice(&[base, base + 2, base + 1, base, base + 3, base + 2]);
@@ -1251,6 +1294,7 @@ fn mesh_cells_roofs(
     // a top is sheltered when a solid block is in the 24 blocks above it (6 m)
     let sky = |p: IVec3| !(1..=SHELTER_UP).any(|k| solid_at(p + IVec3::Y * k));
     let mut m = Meshes::default();
+    let mut flames: Vec<IVec3> = Vec::new();
     let s = tables.size;
     // a water cell's flow (section 8): a planet's river flow when it has one, else the way its
     // levels fall. A source has none of the second: it runs only where a river takes it.
@@ -1317,7 +1361,7 @@ fn mesh_cells_roofs(
             continue;
         }
         if f & FLAME != 0 {
-            flame_quads(&mut m.flame, p, s);
+            flames.push(p);
             continue;
         }
         let t = tiles[id as usize];
@@ -1523,6 +1567,7 @@ fn mesh_cells_roofs(
         ];
         quad(&mut m.opaque, corners, (dir, udir, vdir), r, Place::Blocks([w as u8, h as u8]), [shade; 4], (md, light));
     }
+    flame_patches(&mut m.flame, &flames, |p| flags.get(get(p) as usize).is_some_and(|f| f & FLAME != 0), s);
     m
 }
 
@@ -1979,7 +2024,7 @@ fn draw_with(
         extension: WaterExt {
             waves: Vec4::new(1.0, 1.0, 0.0, 0.0),
             swell: Vec4::new(0.0, 1.0, 0.0, pal.size),
-            swell_fade: Vec2::ZERO,
+            swell_fade: Vec4::ZERO,
             shallow,
             deep,
             // `outdoors::update` sets the app's own level each frame; this is the default's
@@ -2225,9 +2270,10 @@ pub struct WaterExt {
     #[uniform(101)]
     pub swell: Vec4,
     /// where the swell fades out, as metres from the camera: x starts, y is gone (`outdoors`,
-    /// `swell_fade_for`); y <= x: no fade
+    /// `swell_fade_for`); y <= x: no fade. z: the world's own swell height (m), which sets the
+    /// waves' lengths: they stay put as the wind raises and lowers the height (x of `swell`)
     #[uniform(102)]
-    pub swell_fade: Vec2,
+    pub swell_fade: Vec4,
     /// the colour water is at no depth (the world's tint), and the colour it turns to deep down
     /// (`water_colours`)
     #[uniform(103)]
@@ -3636,6 +3682,7 @@ mod mesh_equality_tests {
             b != 0 && !clear(b)
         };
         let mut m = Meshes::default();
+        let mut flames: Vec<IVec3> = Vec::new();
         let s = pal.size;
         // faces waiting to be merged: (face, slice) -> (u, v) across it -> (tile, shade)
         type Flat = HashMap<(usize, i32), HashMap<(i32, i32), (Tile, f32)>>;
@@ -3643,7 +3690,7 @@ mod mesh_equality_tests {
         for (p, id) in cells {
             let Some(def) = pal.def(id) else { continue };
             if def.flame {
-                flame_quads(&mut m.flame, p, s);
+                flames.push(p);
                 continue;
             }
             for (fi, (dir, udir, vdir)) in FACES.into_iter().enumerate() {
@@ -3770,6 +3817,7 @@ mod mesh_equality_tests {
                 quad(&mut m.opaque, corners, (dir, udir, vdir), r, Place::Blocks([w as u8, h as u8]), [shade; 4], (0, 0));
             }
         }
+        flame_patches(&mut m.flame, &flames, |p| pal.def(get(p)).is_some_and(|d| d.flame), s);
         m
     }
 

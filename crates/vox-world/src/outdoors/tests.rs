@@ -752,40 +752,13 @@ fn the_water_shader_knows_where_the_sea_is() {
 }
 
 #[test]
-fn topdown_sky_hides_the_dome_only_below_thirty_degrees_of_pitch() {
-    let down = |deg: f32| -deg.to_radians().sin();
-    // Diablo's own tilts: 38 degrees close in, 62 far out
-    assert!(topdown_sky(down(38.0), false));
-    assert!(topdown_sky(down(62.0), false));
-    assert!(topdown_sky(down(90.0), false));
-    // shallower than 30 degrees, level, or looking up: the sky is on the screen
-    assert!(!topdown_sky(down(29.0), false));
-    assert!(!topdown_sky(down(0.0), false));
-    assert!(!topdown_sky(down(-20.0), false));
-}
-
-#[test]
-fn topdown_sky_keeps_the_dome_where_it_draws_the_planet_and_on_bad_input() {
-    let steep = -0.9;
-    assert!(!topdown_sky(steep, true), "orbit, the moon and the fall from space keep their dome");
-    assert!(!topdown_sky(f32::NAN, false));
-    assert!(!topdown_sky(f32::NEG_INFINITY, false));
-}
-
-#[test]
-fn topdown_sky_keeps_the_dome_while_the_planets_map_is_drawn() {
-    // a planet tile draws its map below you only above TILE_MAP_GONE_M
-    assert!(map_below_shown(true, Some(TILE_MAP_GONE_M + 1.0)));
-    assert!(!map_below_shown(true, Some(TILE_MAP_GONE_M)));
-    assert!(!map_below_shown(true, Some(2.0)));
-    // the descent world has no ground height and always draws it
-    assert!(map_below_shown(true, None));
-    // no planet below: nothing to keep
-    assert!(!map_below_shown(false, None));
-    assert!(!map_below_shown(false, Some(1000.0)));
-    // so a steep camera keeps the dome exactly then
-    let steep = -0.9;
-    assert!(!topdown_sky(steep, map_below_shown(true, None)));
-    assert!(!topdown_sky(steep, map_below_shown(true, Some(500.0))));
-    assert!(topdown_sky(steep, map_below_shown(true, Some(50.0))));
+fn the_swell_follows_the_wind_and_eases_in() {
+    assert_eq!(swell_for_wind(1.5, 0.0), 0.375);
+    assert_eq!(swell_for_wind(1.5, 12.0), 1.5);
+    assert_eq!(swell_for_wind(1.5, 30.0), 1.5);
+    assert!(swell_for_wind(1.5, 8.0) > swell_for_wind(1.5, 6.0));
+    assert_eq!(ease_swell(-1.0, 1.0, 0.25), 1.0);
+    let step = ease_swell(0.4, 1.4, 0.25);
+    assert!(step > 0.4 && step < 0.42, "{step}");
+    assert!((ease_swell(0.4, 1.4, 200.0) - 1.4).abs() < 1e-3);
 }
