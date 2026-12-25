@@ -43,6 +43,12 @@ import bevy_pbr::render::{
 // x, y: how much water hides what is under it and how fast it turns deep, per metre of depth;
 // z: shore foam's width (m); w: the water level (2 full, 1 lite, 0 flat; Detail::water)
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var<uniform> water_numbers: vec4<f32>;
+// x, y: where the world's origin lies in the field of regions (cells of REGION_M); z: the cells the
+// field takes to come round again west to east (a planet's map wraps; 0: never); w: how strong the
+// regions are, 0 to 1 (`water::water_region`)
+@group(constants::MATERIAL_BIND_GROUP) @binding(106) var<uniform> region: vec4<f32>;
+// The size of a region's cell (m); `water::REGION_M` is the same.
+const REGION_M: f32 = 256.0;
 // The generated sea's surface, in blocks: a source cell's top (0.88 of a block) on the sea's row
 // (`terrain::SEA`, 8, in every planet's own blocks).
 const SEA_SURFACE: f32 = 8.88;
@@ -81,6 +87,50 @@ fn vnoise(p: vec2<f32>) -> f32 {
     return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), u.x), mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), u.x), u.y);
 }
 
+// A lattice point's value in the field of regions, 0 to 1. Whole numbers all the way: a planet's
+// map is hundreds of cells wide, where hash2's fractions run out of digits.
+fn region_hash(c: vec2<i32>, round: i32, salt: u32) -> f32 {
+    var x = c.x;
+    if round > 0 {
+        x = ((x % round) + round) % round;
+    }
+    var h = (bitcast<u32>(x) * 0x8da6b343u) ^ (bitcast<u32>(c.y) * 0xd8163841u) ^ (salt * 0xcb1ab31fu);
+    h = (h ^ (h >> 13u)) * 0x5bd1e995u;
+    h = (h ^ (h >> 15u)) * 0x2c1b3c6du;
+    return f32((h ^ (h >> 12u)) & 0xffffu) / 65535.0;
+}
+
+fn region_noise(q: vec2<f32>, round: i32, salt: u32) -> f32 {
+    let i = vec2<i32>(floor(q));
+    let f = fract(q);
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = mix(region_hash(i, round, salt), region_hash(i + vec2(1, 0), round, salt), u.x);
+    let b = mix(region_hash(i + vec2(0, 1), round, salt), region_hash(i + vec2(1, 1), round, salt), u.x);
+    return mix(a, b, u.y);
+}
+
+// One of the sea's regional fields at p (m), 0 to 1: broad stretches a few hundred metres across
+// with smaller ones in them. It holds still: it belongs to the place, not to the weather.
+fn region_field(p: vec2<f32>, salt: u32) -> f32 {
+    let q = p / REGION_M + region.xy;
+    let round = i32(region.z + 0.5);
+    let n = 0.65 * region_noise(q, round, salt) + 0.35 * region_noise(q * 4.0, round * 4, salt + 1u);
+    return smoothstep(0.22, 0.78, n);
+}
+
+// How rough the water is at p against the wind's own sea: from under half to a third more. Both
+// stages ask, so the surface and its shading agree.
+fn region_rough(p: vec2<f32>) -> f32 {
+    return mix(1.0, 0.45 + 0.9 * region_field(p, 1u), region.w);
+}
+
+// What the water's colour at p is multiplied by: from darker and bluer to paler and greener. A
+// factor, so a world's own tint still rules (black water stays black).
+fn region_tint(p: vec2<f32>) -> vec3<f32> {
+    let c = mix(vec3(0.62, 0.74, 0.95), vec3(1.3, 1.28, 1.02), region_field(p, 5u));
+    return mix(vec3(1.0), c, region.w);
+}
+
 // The wind's direction, as a rotation taking the waves' own frame to the world's.
 fn wind_turn() -> mat2x2<f32> {
     var wd = waves.zw;
@@ -91,8 +141,9 @@ fn wind_turn() -> mat2x2<f32> {
     return mat2x2<f32>(vec2(wd.x * 0.8 + wd.y * 0.6, -wd.x * 0.6 + wd.y * 0.8), vec2(wd.x * 0.6 - wd.y * 0.8, wd.x * 0.8 + wd.y * 0.6));
 }
 
-// The swell at p (metres): height (x, m above the calm surface) and slope (y, z).
-fn swell_at(p: vec2<f32>, t: f32) -> vec3<f32> {
+// The swell at p (metres): height (x, m above the calm surface) and slope (y, z). `rough` is the
+// place's own share of it (region_rough); its slope is left out, as the sets' is below.
+fn swell_at(p: vec2<f32>, t: f32, rough: f32) -> vec3<f32> {
     if swell.x <= 0.0 {
         return vec3(0.0);
     }
@@ -123,7 +174,7 @@ fn swell_at(p: vec2<f32>, t: f32) -> vec3<f32> {
         let group = 0.45 + vnoise((p - d * c * 0.5 * t) / (len * 3.2) + vec2(fi * 2.7, fi * 4.1));
         // sharper crests than troughs: lift the sine towards its peak
         let s = sin(phase);
-        let a = w[i].w * swell.x * group;
+        let a = w[i].w * swell.x * rough * group;
         let h = a * (s + 0.35 * (s * s - 0.5));
         out.x += h;
         let dh = a * k * cos(phase) * (1.0 + 0.7 * s);
@@ -142,11 +193,14 @@ fn swell_lift(c: vec4<f32>, p: vec2<f32>, t: f32) -> f32 {
     if detail_level() < LEVEL_LITE || (u32(floor(c.w + 0.5)) & 1u) == 0u {
         return 0.0;
     }
+    if swell.x <= 0.0 {
+        return 0.0;
+    }
     var k = 1.0;
     if swell_fade.y > swell_fade.x {
         k = 1.0 - smoothstep(swell_fade.x, swell_fade.y, distance(p, view.world_position.xz));
     }
-    return swell_at(p, t).x * k * smoothstep(0.0, 1.0, c.x);
+    return swell_at(p, t, region_rough(p)).x * k * smoothstep(0.0, 1.0, c.x);
 }
 
 // How far the tide lowers a water vertex (m, 0 or below). The generated sea is high water; as the
@@ -319,7 +373,8 @@ fn fragment(vertex_output: VertexOutput, @builtin(front_facing) is_front: bool) 
     // a gale (wave height over 2) roughens everything: no mirror, the lights smeared
     let gale = smoothstep(1.6, 2.5, waves.x);
     if up {
-        let sw = swell_at(p, t);
+        let rough = region_rough(p);
+        let sw = swell_at(p, t, rough);
         // flowing water: the big waves and the short ripple run with the flow (world space, so no seam
         // inside a cell); the ripple joins in as the flow speeds up. Still water needs only one copy.
         // the scroll is the lite and full rows'; the second ripple is the full row's only
@@ -339,7 +394,7 @@ fn fragment(vertex_output: VertexOutput, @builtin(front_facing) is_front: bool) 
                 g_small = mix(g_small, ripple(p - scroll_small.b, flow), scroll_small.wb);
             }
         }
-        let g = g_big + g_small + sw.yz;
+        let g = g_big * rough + g_small + sw.yz;
         let n_up = normalize(vec3(-g.x, 1.0, -g.y));
         // from below (a back face) the normal points down, so the window test is one dot product
         pbr_input.N = select(n_up, -n_up, !is_front);
@@ -355,7 +410,7 @@ fn fragment(vertex_output: VertexOutput, @builtin(front_facing) is_front: bool) 
             let streaks = detail_level() >= LEVEL_FULL;
             let stripe = select(1.0, 0.5 + 0.5 * sin(across * 4.1 + 1.7 * sin(along * 0.35) + sin(across * 1.3)), streaks);
             // whitecaps on the crests; in a gale (wave height over 2) thin streaks everywhere
-            let lanes = select(0.0, gale * 0.3 * smoothstep(0.75, 0.98, stripe) * (0.5 + 0.5 * sin(along * 0.11 + across * 0.07)), streaks);
+            let lanes = select(0.0, rough * gale * 0.3 * smoothstep(0.75, 0.98, stripe) * (0.5 + 0.5 * sin(along * 0.11 + across * 0.07)), streaks);
             // whitecaps come with the wind: a quarter on a calm day, all of them from a fresh
             // breeze (wave height 1.7, about 6 m/s) up
             let caps = 0.25 + 0.75 * smoothstep(1.1, 1.7, waves.x);
@@ -379,7 +434,9 @@ fn fragment(vertex_output: VertexOutput, @builtin(front_facing) is_front: bool) 
     // the deeper, the more it hides what is under it and the bluer it is (docs/design/water.md
     // section 8): opacity 0 at a shore, near 1 deep
     let hide = 1.0 - exp(-water_numbers.x * d);
-    let tone = mix(shallow_tint.rgb, deep_tint.rgb, 1.0 - exp(-water_numbers.y * d));
+    let deepness = 1.0 - exp(-water_numbers.y * d);
+    // the region colours water with depth to it; a film keeps the world's tint
+    let tone = mix(shallow_tint.rgb, deep_tint.rgb, deepness) * mix(vec3(1.0), region_tint(p), deepness);
     var colour = vec4(tone, clamp(mix(hide, 1.0, fresnel), 0.0, 1.0));
     let white = max(crest, foam);
     if !is_front && up {
