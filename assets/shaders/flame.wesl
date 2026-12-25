@@ -47,8 +47,17 @@ fn fbm(p0: vec2<f32>) -> f32 {
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     var r = 0.0;
+    // how many blocks this plane spans (the vertex colour's green; 1 for a fire of one block)
+    var span = 1.0;
     @if(VERTEX_COLORS)
     r = in.color.r;
+    @if(VERTEX_COLORS)
+    span = max(in.color.g, 1.0);
+    // a plane over several blocks is one flame: one tongue to each block, side by side, their roots
+    // run together and their tips apart (each tongue is drawn in its own 0-1 across)
+    let across = clamp(in.uv.x, 0.0, 0.9999) * span;
+    let tile = floor(across);
+    let local_x = across - tile;
     let seed = r * 37.0;
     // this fire's own character
     let rise = mix(1.3, 2.2, trait_of(r, 1.0));
@@ -63,13 +72,18 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let gust = noise(vec2(t * mix(0.25, 0.6, trait_of(r, 6.0)), seed * 1.7));
     let surge = mix(0.92, 1.05, gust);
     // the fire's height: a taller fire reaches higher up the quad
-    let uv = vec2(in.uv.x, in.uv.y / (tall * surge));
+    let uv = vec2(local_x, in.uv.y / (tall * surge));
     // which of the two crossed planes this is: each shows its own noise
-    var plane = 0.0;
+    var tx = 1.0;
+    var tz = 1.0;
     @if(VERTEX_TANGENTS)
-    plane = step(0.0, in.world_tangent.x * in.world_tangent.z) * 13.7;
+    tx = in.world_tangent.x;
+    @if(VERTEX_TANGENTS)
+    tz = in.world_tangent.z;
+    // (a plane along x or z, in a merged flame, shows the noise a plane crossing it does not)
+    let plane = select(step(0.0, tx * tz), step(abs(tx), abs(tz)), abs(tx * tz) < 0.1) * 13.7;
     // noise streaming upwards, faster near the top
-    let p = vec2(uv.x * 2.6 + seed + plane, uv.y * 1.8 - t * rise);
+    let p = vec2(uv.x * 2.6 + seed + plane + tile * 5.7, uv.y * 1.8 - t * rise);
     let n = fbm(p);
     let n2 = fbm(p * 2.3 + vec2(5.2, 1.3) - vec2(0.0, t * rise * 0.53));
     // the flame leans and licks: its middle wanders with height

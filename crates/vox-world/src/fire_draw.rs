@@ -14,7 +14,7 @@ use bevy::prelude::*;
 use vox_core::state::{ChunkStates, Kind};
 use vox_core::world::{Cell, ChunkKey};
 
-use crate::blocks::{Blocks, MeshData, MeshPart, PartMaterials, Palette, flame_quads, insert_part};
+use crate::blocks::{Blocks, MeshData, MeshPart, PartMaterials, Palette, flame_patches, insert_part};
 use crate::client::WorldClient;
 
 /// Most chunks' flame meshes rebuilt in a frame; the rest wait for the next.
@@ -41,13 +41,13 @@ pub fn flame_cells(cells: &[Cell], solid: impl Fn(Cell) -> bool) -> Vec<Cell> {
     cells.iter().map(|c| [c[0], c[1] + 1, c[2]]).filter(|above| !solid(*above)).collect()
 }
 
-/// The flame mesh over some flame cells (from [`flame_cells`]), at `size` world units a block (the
+/// The flame mesh over some flame cells (from [`flame_cells`]), neighbouring cells merged into one
+/// flame (`blocks::flame_patches`), at `size` world units a block (the
 /// palette's), in world positions (as the chunk meshes are).
 pub fn flame_mesh(cells: &[Cell], size: f32) -> MeshData {
     let mut out = MeshData::default();
-    for c in cells {
-        flame_quads(&mut out, IVec3::from(*c), size);
-    }
+    let cells: Vec<IVec3> = cells.iter().map(|c| IVec3::from(*c)).collect();
+    flame_patches(&mut out, &cells, size);
     out
 }
 
@@ -361,6 +361,38 @@ mod tests {
         let m = flame_mesh(&[[0, 0, 0], [3, 1, 2]], 0.25);
         assert_eq!(m.faces(), 8);
         assert!(m.pos.iter().all(|p| p.iter().all(|v| v.is_finite())));
+    }
+
+    #[test]
+    fn flames_side_by_side_are_one_flame() {
+        // a lone cell is the crossed pair (4 quads); two in a row are one patch: a plane along the
+        // row and one across each cell, each both ways round, with no gap at the join
+        let one = flame_mesh(&[[0, 0, 0]], 1.0);
+        assert_eq!(one.faces(), 4);
+        let row = flame_mesh(&[[0, 0, 0], [1, 0, 0]], 1.0);
+        assert_eq!(row.faces(), (1 + 2) * 2);
+        let xs = row.pos.iter().map(|p| p[0]);
+        assert!(xs.clone().fold(f32::MAX, f32::min) < 0.2 && xs.fold(f32::MIN, f32::max) > 1.8);
+        // the long plane runs the whole row: its green says it spans two blocks
+        assert!(row.col.iter().any(|c| c[1] == 2.0));
+        // cells that only touch at a corner, or on different levels, stay apart
+        assert_eq!(flame_mesh(&[[0, 0, 0], [1, 0, 1]], 1.0).faces(), 8);
+        assert_eq!(flame_mesh(&[[0, 0, 0], [0, 1, 0]], 1.0).faces(), 8);
+    }
+
+    #[test]
+    fn merged_flames_do_not_depend_on_the_order_and_cover_the_patch() {
+        let cells: Vec<Cell> = (0..6).flat_map(|x| (0..3).map(move |z| [x, 4, z])).collect();
+        let mut rev = cells.clone();
+        rev.reverse();
+        let (a, b) = (flame_mesh(&cells, 0.25), flame_mesh(&rev, 0.25));
+        assert_eq!(a.pos, b.pos);
+        // the flames cover the whole patch: some plane runs through every row and every column
+        let near = |v: f32, w: f32| (v - w).abs() < 1e-4;
+        for c in &cells {
+            let (cx, cz) = ((c[0] as f32 + 0.5) * 0.25, (c[2] as f32 + 0.5) * 0.25);
+            assert!(a.pos.iter().any(|p| near(p[2], cz)) && a.pos.iter().any(|p| near(p[0], cx)), "{c:?}");
+        }
     }
 
     #[test]
