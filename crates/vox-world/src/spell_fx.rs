@@ -1,8 +1,9 @@
 //! Spell looks: a purple fireball, magic missiles and some area effects (an arcane nova, a frost
-//! burst, a poison cloud), each drawn by one ray-marched box (`assets/shaders/spell_fx.wesl`), the
+//! burst, a poison cloud) and effects that sit round a body (an arcane aura, a halo, a flame aura, a
+//! shield bubble), each drawn by one ray-marched box (`assets/shaders/spell_fx.wesl`), the
 //! way `fire_volume` draws fire. Looks only: no damage, no mana, nothing on the wire. For now they
 //! are placed by hand for pictures: `VOX_SPELLS="kind:x:y:z[:metres[:dx:dy:dz]];..."` (cells; kinds
-//! `fireball`, `missile`, `nova`, `frost`, `poison`) puts them in the world at start-up.
+//! `fireball`, `missile`, `nova`, `frost`, `poison`, and for a body `aura`, `halo`, `flameaura`, `shield`) puts them in the world at start-up.
 
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::MeshVertexBufferLayoutRef;
@@ -18,6 +19,14 @@ pub enum SpellKind {
     Nova,
     Frost,
     Poison,
+    /// swirling energy round a body
+    Aura,
+    /// a golden ring over the head
+    Halo,
+    /// flames licking up round a body
+    FlameAura,
+    /// a bubble of hexagons that ripples
+    Shield,
 }
 
 impl SpellKind {
@@ -28,6 +37,10 @@ impl SpellKind {
             "nova" => Self::Nova,
             "frost" => Self::Frost,
             "poison" => Self::Poison,
+            "aura" => Self::Aura,
+            "halo" => Self::Halo,
+            "flameaura" => Self::FlameAura,
+            "shield" => Self::Shield,
             _ => return None,
         })
     }
@@ -39,6 +52,9 @@ impl SpellKind {
             Self::Nova => 4.0,
             Self::Frost => 2.2,
             Self::Poison => 2.6,
+            Self::Aura | Self::FlameAura => 1.4,
+            Self::Halo => 1.0,
+            Self::Shield => 1.2,
         }
     }
 }

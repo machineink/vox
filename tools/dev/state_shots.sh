@@ -321,6 +321,16 @@ if scene.startswith("fires"):
     cells += [[x, 0, z, "fire"] for x in range(18, 28) for z in range(-9, -3)]
     cells += [[x, 0, z, "fire"] for x in range(29, 36) for z in range(-9, -5)]
     d.setdefault("blocks", []).extend(cells)
+if scene.startswith("aura"):
+    # four figures of stone to put the effects round (about 1.8 m: a body of 3 by 2 cells and 5 high, a
+    # head of 2 by 2 by 2, arms), standing on the grass (its top is y -1) in a row at z 26 to 27, their
+    # middles at x 24.5 (the first, for a lone shot) and 15.5, 33.5, 42.5
+    figs = []
+    for x0 in (23, 14, 32, 41):
+        figs += [[x, y, z, "stone"] for x in range(x0, x0 + 3) for z in range(26, 28) for y in range(0, 5)]
+        figs += [[x, y, z, "stone"] for x in range(x0, x0 + 2) for z in range(26, 28) for y in range(5, 7)]
+        figs += [[x, y, z, "stone"] for x in (x0 - 1, x0 + 3) for z in (26,) for y in (3, 4)]
+    d.setdefault("blocks", []).extend(figs)
 if scene == "charged":
     # a circuit on the grass (its top is y -1), in the open at x 18 to 23, z -4 to -2. The lever is ON
     # and stands on the stone under it, so its variant is `u` (the top of the block below, shape.rs).

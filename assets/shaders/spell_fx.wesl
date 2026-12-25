@@ -222,6 +222,119 @@ fn poison(q: vec3<f32>, t: f32, seed: f32) -> Sample {
     return s;
 }
 
+// The effects below sit round a body about 1.8 m tall standing at the middle of the box, whose
+// radius is the spell's (1.4 m for the auras): so the body is about 0.64 tall either way of the
+// middle and 0.14 across, in these units.
+
+// distance round a body, 1 at the surface of a tall ellipsoid that hugs it
+fn body_e(q: vec3<f32>, wide: f32, tall: f32) -> f32 {
+    return length(q * vec3(1.0 / wide, 1.0 / tall, 1.0 / wide));
+}
+
+fn aura(q: vec3<f32>, t: f32, seed: f32) -> Sample {
+    var s = Sample(0.0, vec3(0.0), vec3(0.0));
+    let e = body_e(q, 0.3, 0.72);
+    // streams of energy that wind round the body as they rise
+    let ang = atan2(q.z, q.x);
+    let wind = vec3(cos(ang + q.y * 3.0 - t * 1.4), q.y * 4.0 - t * 1.8, sin(ang + q.y * 3.0 - t * 1.4));
+    let n = fbm(wind * 2.2 + seed);
+    let shell = exp(-pow((e - 1.0) / 0.2, 2.0));
+    let wisp = shell * smoothstep(0.35, 0.8, n) * (1.0 - smoothstep(0.6, 1.0, abs(q.y) / 0.72));
+    let heat = clamp(n * 1.2 - 0.1, 0.0, 1.0);
+    s.sigma = wisp * 0.4;
+    s.glow = mix(vec3(0.4, 0.15, 1.6), vec3(1.2, 2.6, 4.0), heat) * wisp * 3.2;
+    s.halo = vec3(0.35, 0.18, 1.1) * exp(-pow((e - 1.0) / 0.5, 2.0)) * 0.22;
+    // motes orbiting at different heights, and the ring they leave on the ground
+    for (var k = 0; k < 7; k++) {
+        let fk = f32(k);
+        let a = t * (0.9 + 0.13 * fk) + fk * 2.4;
+        let y = -0.6 + fract(t * (0.12 + 0.02 * fk) + fk * 0.31) * 1.3;
+        let c = vec3(cos(a), y / 0.3 * 0.0 + 0.0, sin(a)) * 0.27 + vec3(0.0, y, 0.0);
+        let d = length(q - c);
+        s.halo += vec3(2.4, 1.8, 4.2) * exp(-d * 55.0) * 1.8 + vec3(0.6, 0.4, 1.6) * exp(-d * 14.0) * 0.12;
+    }
+    let ground = exp(-pow((length(q.xz) - 0.34) / 0.03, 2.0)) * exp(-abs(q.y + 0.65) * 40.0);
+    s.halo += vec3(0.8, 0.5, 2.4) * ground * 1.2;
+    return s;
+}
+
+fn halo_ring(q: vec3<f32>, t: f32, seed: f32) -> Sample {
+    var s = Sample(0.0, vec3(0.0), vec3(0.0));
+    let hy = 0.8 + 0.015 * sin(t * 2.0);
+    let rr = 0.25;
+    let d = length(vec2(length(q.xz) - rr, q.y - hy));
+    let ang = atan2(q.z, q.x);
+    // a bright thin ring, a soft glow round it, and a shimmer that runs round it
+    let ring = exp(-pow(d / 0.022, 2.0));
+    let glow = exp(-d * 6.0);
+    let shimmer = 0.75 + 0.25 * sin(ang * 5.0 - t * 3.0);
+    s.sigma = ring * 0.3;
+    s.glow = vec3(4.2, 3.0, 1.1) * ring * shimmer * 2.4;
+    s.halo = vec3(1.0, 0.65, 0.2) * glow * 0.7 * shimmer;
+    // soft rays down from the ring, over the head and shoulders
+    let rad = length(q.xz);
+    let below = hy - q.y;
+    let ray = exp(-pow(rad / (0.07 + max(below, 0.0) * 0.3), 2.0)) * smoothstep(0.0, 0.05, below) * exp(-below * 2.0);
+    s.halo += vec3(1.0, 0.7, 0.3) * ray * 0.16;
+    // sparks rising off the ring
+    let sp = dots(vec3(q.x * 22.0, q.y * 22.0 - t * 2.5, q.z * 22.0), 0.93, 0.99) * exp(-pow(max(length(q.xz) - rr, 0.0) / 0.2, 2.0)) * smoothstep(hy - 0.02, hy + 0.05, q.y) * (1.0 - smoothstep(hy + 0.05, hy + 0.5, q.y));
+    s.halo += vec3(3.0, 2.2, 0.8) * sp * 0.9;
+    return s;
+}
+
+fn flame_aura(q: vec3<f32>, t: f32, seed: f32) -> Sample {
+    var s = Sample(0.0, vec3(0.0), vec3(0.0));
+    let e = body_e(q, 0.28, 0.7);
+    let up01 = clamp((q.y + 0.7) / 1.4, 0.0, 1.0);
+    let w = vec3(q.x * 4.5, q.y * 2.4 - t * 2.6, q.z * 4.5) + seed;
+    let n = fbm(w) * 0.75 + fbm(w * 2.3 + 4.0) * 0.35;
+    // a skin of fire that thickens towards the feet and breaks into tongues that rise
+    let skin = exp(-pow((e - 1.05) / (0.25 + 0.2 * (1.0 - up01)), 2.0));
+    var d = skin * smoothstep(0.38, 0.8, n + (1.0 - up01) * 0.25 - up01 * 0.1);
+    d *= 1.0 - smoothstep(0.85, 1.1, up01);
+    let heat = clamp(d * 1.1 + (1.0 - up01) * 0.3 - up01 * 0.3, 0.0, 1.0);
+    s.sigma = d * 2.5;
+    var col = mix(vec3(0.6, 0.06, 0.01), vec3(3.0, 0.9, 0.08), smoothstep(0.1, 0.55, heat));
+    col = mix(col, vec3(5.0, 3.6, 1.6), smoothstep(0.6, 1.0, heat));
+    s.glow = col * d * 1.7;
+    s.halo = vec3(1.0, 0.3, 0.05) * exp(-pow((e - 1.0) / 0.6, 2.0)) * 0.1;
+    // embers
+    let ep = vec3(q.x * 16.0, q.y * 14.0 - t * 3.0, q.z * 16.0);
+    s.halo += vec3(4.0, 1.6, 0.3) * dots(ep, 0.94, 0.99) * exp(-pow((e - 1.2) / 0.5, 2.0)) * 0.9;
+    return s;
+}
+
+fn shield(q: vec3<f32>, t: f32, seed: f32) -> Sample {
+    var s = Sample(0.0, vec3(0.0), vec3(0.0));
+    let r = length(q);
+    let rs = 0.78;
+    let shell = exp(-pow((r - rs) / 0.018, 2.0));
+    let n = q / max(r, 0.001);
+    // hexagons on the sphere: a hex grid on the (longitude, latitude) plane, made round enough
+    let lon = atan2(n.z, n.x);
+    let lat = asin(clamp(n.y, -1.0, 1.0));
+    let uv = vec2(lon * 3.2 * max(cos(lat), 0.25), lat * 4.0) * 1.6;
+    let k = vec2(1.0, 1.7320508);
+    let a = (uv % k) - k * 0.5;
+    let b = ((uv - k * 0.5) % k) - k * 0.5;
+    var g = b;
+    if dot(a, a) < dot(b, b) {
+        g = a;
+    }
+    let hex = max(abs(g.x) * 0.866 + abs(g.y) * 0.5, abs(g.y));
+    let edge = smoothstep(0.38, 0.5, hex);
+    // a ripple from an impact that travels over the surface, and then another
+    let ph = fract(t * 0.35);
+    let hit = normalize(vec3(0.6, 0.35, 0.7));
+    let dist = acos(clamp(dot(n, hit), -1.0, 1.0));
+    let ripple = exp(-pow((dist - ph * 2.6) / 0.16, 2.0)) * (1.0 - ph);
+    s.sigma = shell * 0.5;
+    let base = vec3(0.08, 0.5, 0.9) * 0.35;
+    s.glow = (base + vec3(0.5, 1.8, 3.2) * edge * 0.9 + vec3(2.0, 3.4, 4.5) * ripple * 1.6) * shell * 2.4;
+    s.halo = vec3(0.1, 0.45, 0.9) * exp(-pow((r - rs) / 0.25, 2.0)) * 0.1 + vec3(0.4, 1.0, 1.6) * ripple * exp(-pow((r - rs) / 0.1, 2.0)) * 0.3;
+    return s;
+}
+
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let eye = view.world_position;
@@ -255,6 +368,14 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             s = nova(q, time, seed);
         } else if kind == 3 {
             s = frost(q, time, seed);
+        } else if kind == 5 {
+            s = aura(q, time, seed);
+        } else if kind == 6 {
+            s = halo_ring(q, time, seed);
+        } else if kind == 7 {
+            s = flame_aura(q, time, seed);
+        } else if kind == 8 {
+            s = shield(q, time, seed);
         } else {
             s = poison(q, time, seed);
         }
