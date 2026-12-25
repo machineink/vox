@@ -135,7 +135,7 @@ export function Graphics({ draft, loaded, folder, edit }: Props) {
           </Card>
 
           <Card title="Anti-aliasing">
-            <Row first label="Edge smoothing" hint="MSAA is best, FXAA is lightest. Not used with an upscaler.">
+            <Row first label="Edge smoothing" hint="MSAA is best, FXAA is lightest. With an upscaler, only MSAA with FSR 1.">
               <SegmentedControl
                 size="xs"
                 aria-label="Anti-aliasing"
