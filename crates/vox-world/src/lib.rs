@@ -89,6 +89,7 @@ pub mod ui_fonts;
 pub mod way_hint;
 pub mod voice;
 pub mod wardrobe;
+pub mod water;
 pub mod wheel;
 pub mod wildlife;
 

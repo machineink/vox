@@ -58,6 +58,33 @@ pub(super) fn with_tile_keys(json: &str, tile: &vox_core::terrain::Tile) -> Opti
     changed.then(|| s.to_string())
 }
 
+/// The planet's `water` setting for a tile saved before the planet's changed. `took` is the one the
+/// tile last took from its planet (`look_water` in meta; none before that was kept, when no planet
+/// set one). A tile whose own `water` is still that takes the planet's, or loses it where the planet
+/// has none now; a tile whose owner set another keeps it. Returns the new Settings JSON, if it
+/// changes, and what to keep as taken, if that does.
+pub(super) fn with_planet_water(json: &str, planet: &vox_core::planet::Planet, took: Option<&str>) -> (Option<String>, Option<String>) {
+    use serde_json::Value;
+    let took: Value = took.and_then(|t| serde_json::from_str(t).ok()).unwrap_or(Value::Null);
+    let want = planet.look().get("water").cloned().unwrap_or(Value::Null);
+    if took == want {
+        return (None, None);
+    }
+    let mark = Some(want.to_string());
+    let mut s: Value = serde_json::from_str(json).unwrap_or_else(|_| serde_json::json!({}));
+    let Some(obj) = s.as_object_mut() else { return (None, mark) };
+    let held = obj.get("water").unwrap_or(&Value::Null);
+    if *held != took || *held == want {
+        return (None, mark);
+    }
+    if want.is_null() {
+        obj.remove("water");
+    } else {
+        obj.insert("water".into(), want);
+    }
+    (Some(s.to_string()), mark)
+}
+
 /// A level folder's hash: FNV-1a 64 over its settings JSON, then the wire bytes of each of its
 /// components, as 16 hex digits. It covers the settings and the components only: not the blocks,
 /// the bounds or the script files. An open stores it (`level_hash` in meta), so a change to the
