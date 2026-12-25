@@ -472,10 +472,10 @@ pub fn receive(
     // (works_sound.rs) and the steam of a fire put out in water or of ice a reaction melts
     // (fire_draw.rs) are a client thing, not vox_stream's; nothing on the wire
     // (and the agents in view, agents.rs: their queue is kept here, nothing on the wire)
-    client_fx: (Option<ResMut<crate::works_sound::WorksSounds>>, Option<ResMut<crate::fire_draw::Steam>>, Option<ResMut<crate::agents::AgentViews>>, Option<ResMut<crate::combat::ClientCombat>>),
+    client_fx: (Option<ResMut<crate::works_sound::WorksSounds>>, Option<ResMut<crate::fire_draw::Steam>>, Option<ResMut<crate::agents::AgentViews>>, Option<ResMut<crate::combat::ClientCombat>>, Option<ResMut<crate::rubble::Rubble>>),
     mut chunk_t: Query<&mut Transform, With<ChunkMesh>>,
 ) {
-    let (mut works, mut steam, mut agents, mut combat) = client_fx;
+    let (mut works, mut steam, mut agents, mut combat, mut rubble) = client_fx;
     // how far this device sees (its profile can change: the page picks one for a phone)
     // the rows for the camera we are in: from above there are no rings and a shorter reach
     let d = w.detail_now(detail.as_deref());
@@ -773,6 +773,10 @@ pub fn receive(
                                         s.note(a.cell);
                                     }
                                 }
+                            }
+                            // a block a player took away throws chips (rubble.rs); a reaction's burn does not
+                            if let Some(r) = rubble.as_mut().filter(|_| a.block == 0 && a.player != vox_core::wire::REACTION_PLAYER) {
+                                r.note(a.cell, before);
                             }
                             if let Some(q) = works.as_mut() {
                                 q.note(local, a.cell, before, a.block);

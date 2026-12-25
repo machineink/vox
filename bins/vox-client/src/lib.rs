@@ -442,6 +442,7 @@ pub fn app(start: Start, assets: String) -> App {
     .add_plugins(vox_world::upscale::UpscalePlugin)
     .add_plugins(vox_world::framegen::FrameGenPlugin)
     .add_plugins((vox_world::far_march::FarMarchPlugin, FrameTimeDiagnosticsPlugin::default(), vox_world::input::InputPlugin, vox_world::voice::plugin::VoicePlugin, vox_world::hud::HudPlugin, vox_world::wheel::WheelPlugin, vox_world::menu::MenuPlugin, vox_world::props::PropPlugin, vox_world::fluid::FluidPlugin, vox_world::biomes::BiomePlugin, vox_world::plants::PlantsPlugin, vox_world::fire_draw::FirePlugin, vox_world::icicles::IciclesPlugin, vox_world::ambience::AmbiencePlugin, vox_world::works_sound::WorksSoundPlugin))
+    .add_plugins(vox_world::rubble::RubblePlugin)
     // the agents the server moves (ai-navigation.md section 6): a call of its own, the tuple above is full
     .add_plugins(vox_world::agents::AgentsPlugin)
     .add_plugins(vox_world::looks::LooksPlugin)
