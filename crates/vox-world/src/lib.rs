@@ -50,6 +50,7 @@ pub mod framegen;
 pub mod upscale;
 pub mod far_tree;
 pub mod fire_draw;
+pub mod spell_fx;
 pub mod fire_volume;
 pub mod files;
 pub mod fluid;
