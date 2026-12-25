@@ -1,3 +1,9 @@
+## 2026-12-24
+* **Update** [2026-12-24T17:33:31Z]: Updated concept `status/m1-plan-2026-12-20.md`. — M1 is built; points to the outcome.
+* **Creation** [2026-12-24T17:33:31Z]: Documented concept `status/m1-outcome-2026-12-24.md` (M1 as Built (2026-12-24): The First Playable Slice).
+* **Update** [2026-12-24T17:32:55Z]: Updated concept `status/player-capacity-estimate.md`. — Load test after M1: measured bot numbers and pose interest.
+* **Update** [2026-12-24T17:32:55Z]: Updated concept `architecture/wire-protocol.md`. — Protocols 21 and 22 (M1); poses by interest; Arrived at a generated dungeon's entrance.
+
 ## 2026-12-20
 * **Relate** [2026-12-20T05:54:43Z]: Linked `status/m1-plan-2026-12-20.md` to `status/engine-rendering-audit-2026-12-19.md` (The audit whose render beads M1 reuses.). — M1 plan links
 * **Relate** [2026-12-20T05:54:43Z]: Linked `decisions/engine-realms-and-planet-scale.md` to `status/m1-plan-2026-12-20.md` (M1, the first milestone, planned as epic vox-1eg.16.). — M1 plan links
