@@ -56,7 +56,7 @@ Your block-style characters as a live, mic-driven avatar for streams and videos,
 | Path | What |
 |---|---|
 | `bins/vox-stream/src/` | Vox Stream (Bevy 0.20.1): lip sync, reactions, emotes, control page, webcam output |
-| `assets/models/` | The 65 playable characters (Blue, the lead, 25 cast, 4 animals, 25 cats, peanut, 6 roasted peanuts, the Brain, Pub); the app loads these |
+| `assets/models/` | The 67 playable characters (Blue, the lead, 25 cast, 4 animals, 25 cats, peanut, 6 roasted peanuts, the Brain, Pub and his two firefighter outfits); the app loads these |
 | `assets/models/variants/` | Lead without props, and the stepped-timing twins |
 | `assets/models/early/` | The first three voxel versions of the lead, before the rig |
 | `assets/props/` | 128 props, set pieces and effects as `.glb` (lead 91, cast 13, roasted peanut 20, cats 4) |
@@ -144,7 +144,7 @@ cargo run --release
 The first build takes a while (it compiles Bevy); after that it starts in seconds. On Linux,
 install the audio and input headers first: `sudo apt install libasound2-dev libudev-dev`.
 
-All 65 characters are in `assets/models/`. Press **Tab** to cycle them, or start with one:
+All 67 characters are in `assets/models/`. Press **Tab** to cycle them, or start with one:
 `cargo run --release -- --model president.glb`.
 
 ## Controls
@@ -966,6 +966,8 @@ in `docs/avatar/capybara-ingame.png`: `vox_stream --snapshot out.png --model mod
 | `capybara.glb` | Yuzu, an original capybara: warm brown barrel body, big blunt muzzle with a dark nose pad, small round ears, no tail; its own props are a yuzu, a towel and a slice of watermelon, shown only in the clips that use them | Chill, Hot spring (towel), Yuzu balance (yuzu), Melon snack (watermelon), Nod off (control page) |
 | `brain.glb` | The Brain, from the comic *From the Brain of Michael Collins*: Michael's pink brain (folds, fissure and cerebellum in 1.25 cm voxels) with round glasses in a jar (glass walls, a bolted lid with electrodes, and fluid that sloshes: `shaders/fluid.wesl` keeps its surface level and rocks it when the head moves) on a professor in a red plaid flannel shirt (1.25 cm voxels: collar, buttons, chest pockets, belt); its props are a lecture pointer, a d20 and a painted miniature, shown only in the clips that use them | Well, actually (pointer), Roll for initiative (d20), Lore dump (miniature), Big think, Fact check (control page) |
 | `pub.glb` | Pub, from the comic *From the Brain of Michael Collins* (a real friend, drawn with his agreement): bald, a full dark beard (1.25 cm voxels) and one gold hoop earring, in a navy jacket over an open white shirt, khaki shorts and sandals. Runs a beach B&B in Sayulita on his bitcoin winnings; his props are a joint with a glowing ember, its smoke, a bitcoin, a golden key, a straw Panama hat and spinning dizzy stars, shown only in the clips that use them | Slow drag (joint, smoke, dizzy stars: his eyes widen on the inhale, then he reels), Elliptic curves (joint), To the moon (bitcoin), Welcome to the B&B, Toasty!, Hat tip (Panama hat), Not your keys (key), Puff puff pass (joint, smoke) (the last four on the control page) |
+| `pub_firefighter.glb` | Pub as a firefighter (an outfit of the same character, built from `pub()` with `pub("firefighter")` and `tools/assets/pub_firefighter.py`): a red helmet with 23 on its shield, red braces over a white T-shirt, tan turnout trousers with reflective bands, black boots with gold stripes, a hose coil on his back. Props: a hose nozzle and its spray, an extinguisher and its foam, a fire axe, a ladder, a pole, a door, a hose loop and a hose line, a hydrant and wrench, a radio, an alarm bell, a shoulder coil, and a golden halo with its aura (shown only by the clips that use them) | 25 clips: Hose spray, Hose sweep, Extinguisher blast, Helmet tip, Salute, Ladder climb, Pole slide, Axe swing, Door breach, Coil the hose, Pull the line, Hydrant wrench, Radio check, Point and shout, All clear, Thumbs up, Flex, Fist pump, Wipe brow, Look around, Sound the alarm, Cheer, Hero stance (halo), Victory dance (halo), Hose carry |
+| `pub_xmas_firefighter.glb` | Pub as a Christmas firefighter: the same gear under a helmet with a white fur band, a pom-pom and string lights, a green T-shirt with a string of lights across the chest | The same 24 clips, and Present spin (a wrapped present spun on one finger like a basketball) in place of Hose carry |
 
 ### Cat family (`assets/models/cat.glb`, `assets/models/cat_*.glb`)
 

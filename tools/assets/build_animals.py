@@ -55,6 +55,7 @@ class Out:
         self.bin = bytearray()
         self.views = []
         self.accs = []
+        self._seen = {}
 
     def view(self, data, target=None):
         while len(self.bin) % 4:
@@ -70,11 +71,17 @@ class Out:
         arr = np.ascontiguousarray(arr, dtype=COMP[comp][0])
         if arr.ndim == 1:
             arr = arr.reshape(-1, 1)
+        # the same numbers again (a prop's "hidden" keys in every shared clip) share one accessor
+        key = (arr.tobytes(), kind, comp, target, minmax)
+        hit = self._seen.get(key)
+        if hit is not None:
+            return hit
         a = {"bufferView": self.view(arr.tobytes(), target), "componentType": comp, "count": int(arr.shape[0]), "type": kind}
         if minmax:
             a["min"] = [float(x) for x in arr.min(axis=0)]
             a["max"] = [float(x) for x in arr.max(axis=0)]
         self.accs.append(a)
+        self._seen[key] = len(self.accs) - 1
         return len(self.accs) - 1
 
 
@@ -865,7 +872,7 @@ def brain():
                 note="The Brain from the comic From the Brain of Michael Collins: a pink brain with round glasses in a jar of sloshing fluid, on a professor in a red plaid flannel shirt.")
 
 
-def pub():
+def pub(outfit=None):
     """Pub, from the comic From the Brain of Michael Collins (the requester's own; Pub is a real
     friend who agreed to be drawn, an exception to the no-likeness rule made by the project's
     owner on 2026-11-28): bald, a full dark beard, one gold hoop earring and a big closed-eye
@@ -873,6 +880,9 @@ def pub():
     bitcoin winnings, always talking cryptography. A navy jacket over an open white shirt, khaki
     shorts and sandals. Props: a joint (its ember glows), its smoke, a bitcoin, a golden key, a
     straw Panama hat for the hat tip, and dizzy stars.
+
+    `outfit` is None, "firefighter" or "xmas": the two firefighter looks (tools/assets/pub_firefighter.py)
+    are the same head and build in turnout trousers, braces and a helmet, with 25 clips of their own.
 
     The head is 1.25 cm voxels (res=4) so the beard, the ears and the earring have some detail;
     the beard keeps clear of the face kit's mouth, which sits on the face plane (z = 0.30)."""
@@ -903,7 +913,13 @@ def pub():
         ll.paint(lambda x, y, z: y == -6, sandal)                                        # soles
         ll.paint(lambda x, y, z: y == -5 and (x + z) % 2 == 0, sandal)                    # straps
 
+    ff = None
+    if outfit:
+        import pub_firefighter as ff
+        torso, arm, leg = ff.dress(sys.modules[__name__], outfit == "xmas")
     p = standard_body(jacket, torso, arm, leg, skin)
+    if ff:
+        ff.extras(sys.modules[__name__], p, outfit == "xmas")
 
     # ---- the head: a rounded, bald box with the face on its front plane (z = 0.30)
     h = Vox(R)
@@ -972,6 +988,8 @@ def pub():
                 h.v[(x, y, 24)] = beard_c(x, y, 24)
     h.box(-3, 3, 11, 16, 24, 26, skin).box(-2, 2, 15, 18, 24, 25, skin).box(-2, 2, 11, 13, 26, 27, skin)
     h.paint(lambda x, y, z: z == 25 and y == 11 and -2 <= x < 2, shade)
+    if ff:
+        ff.helmet(sys.modules[__name__], h, outfit == "xmas")
     p["Head"] = h
 
     # ---- props
@@ -1060,6 +1078,11 @@ def pub():
         dict(name="hat", parent="Head", at=(0.0, 0.47, 0.0), rot=(-6, 0, 0), off=(0, 0, 0), vox=hat_on),
         dict(name="hat_held", parent="LowerArm_R", at=GRIP, rot=(0, 0, 0), off=(0, 0, 0), vox=hat_held),
     ] + [dict(name=f"stars{k}", parent="Head", at=(0.0, 0.66, 0.0), rot=(0, 0, 0), off=(0, 0, 0), vox=star_ring(k / 20.0)) for k in range(4)]
+    if ff:
+        names = {"firefighter": ("pub_firefighter", "Pub (firefighter)", "Pub as a firefighter: red helmet with 23 on its shield, red braces over a T-shirt, turnout trousers, striped boots, a hose coil on his back."),
+                 "xmas": ("pub_xmas_firefighter", "Pub (Christmas firefighter)", "Pub as a Christmas firefighter: a Santa-trimmed helmet with string lights, a green T-shirt under red braces, striped boots, a present he spins on one finger.")}[outfit]
+        return dict(name=names[0], label=names[1], parts=p, props=ff.props(sys.modules[__name__], outfit == "xmas"), mouth=(0, 0.0, 0.0), tail_at=None, tail_sway=None,
+                    clips=ff.clips(sys.modules[__name__], outfit == "xmas"), note=names[2])
     return dict(name="pub", label="Pub", parts=p, props=props, mouth=(0, 0.0, 0.0), tail_at=None, tail_sway=None,
                 note="Pub from the comic From the Brain of Michael Collins: bald, a full dark beard, one gold earring; a beach B&B in Sayulita paid for in bitcoin, a joint and a cryptography lecture.")
 
@@ -1660,9 +1683,9 @@ def main():
     j0, bin0 = load_glb(TEMPLATE)
     iv = j0["bufferViews"][j0["images"][0]["bufferView"]]
     pal_img = Image.open(io.BytesIO(bin0[iv.get("byteOffset", 0):iv.get("byteOffset", 0) + iv["byteLength"]]))
-    want = sys.argv[1:] or ["blue", "dog", "rhino", "donkey", "capybara", "brain", "pub"]
+    want = sys.argv[1:] or ["blue", "dog", "rhino", "donkey", "capybara", "brain", "pub", "pub_firefighter", "pub_xmas_firefighter"]
     report = []
-    for fn in (blue, dog, rhino, donkey, capybara, brain, pub):   # the peanut is built by build_roasted.py, the cats by build_cats.py
+    for fn in (blue, dog, rhino, donkey, capybara, brain, pub, lambda: pub("firefighter"), lambda: pub("xmas")):   # the peanut is built by build_roasted.py, the cats by build_cats.py
         spec = fn()
         if spec["name"] not in want:
             continue

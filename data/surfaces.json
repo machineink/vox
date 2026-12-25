@@ -156,6 +156,36 @@
     "c2ac7e": "cloth",
     "ff6e1e": "glow"
   },
+  "models/pub_firefighter.glb": {
+    "221b19": "hair",
+    "382b24": "hair",
+    "766c64": "hair",
+    "c8a054": "cloth",
+    "a68040": "cloth",
+    "f0eee8": "cloth",
+    "c42224": "cloth",
+    "961820": "cloth",
+    "ffce4a": "glow",
+    "fff0aa": "glow"
+  },
+  "models/pub_xmas_firefighter.glb": {
+    "221b19": "hair",
+    "382b24": "hair",
+    "766c64": "hair",
+    "c8a054": "cloth",
+    "a68040": "cloth",
+    "f0eee8": "cloth",
+    "c42224": "cloth",
+    "961820": "cloth",
+    "227042": "cloth",
+    "18502e": "cloth",
+    "ff463c": "glow",
+    "ffd646": "glow",
+    "46c8ff": "glow",
+    "5ae66e": "glow",
+    "ffce4a": "glow",
+    "fff0aa": "glow"
+  },
   "models/cat_ballerina.glb": {
     "f8eede": "hair",
     "f6aac4": "cloth"

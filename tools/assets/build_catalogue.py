@@ -15,10 +15,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 cast = {c["id"]: c for c in json.loads((ROOT / "data/cast_manifest.json").read_text())["characters"]}
-GROUPS = {"blue": "Main", "cat": "Animals", "dog": "Animals", "donkey": "Animals", "rhino": "Animals", "peanut": "Animals", "capybara": "Cast", "brain": "Cast", "pub": "Cast"}
+GROUPS = {"blue": "Main", "cat": "Animals", "dog": "Animals", "donkey": "Animals", "rhino": "Animals", "peanut": "Animals", "capybara": "Cast", "brain": "Cast", "pub": "Cast", "pub_firefighter": "Cast", "pub_xmas_firefighter": "Cast"}
 NAMES = {"blue": "Blue", "scene_all": "Lead", "peanut": "Peanut", "roasted_miami": "Miami Travis",
          "roasted_army": "Army peanut", "roasted_cook": "Fry cook peanut", "roasted_garbage": "Garbage collector peanut",
-         "roasted_medic": "Medic peanut", "roasted_riot": "Riot peanut", "capybara": "Yuzu", "brain": "The Brain", "pub": "Pub"}
+         "roasted_medic": "Medic peanut", "roasted_riot": "Riot peanut", "capybara": "Yuzu", "brain": "The Brain", "pub": "Pub",
+         "pub_firefighter": "Pub (firefighter)", "pub_xmas_firefighter": "Pub (Christmas firefighter)"}
 
 # Vox's main character comes first, and is who a new player starts as
 MAIN = "blue"
@@ -37,6 +38,8 @@ ABOUT = {"scene_all": "The original lead, no longer the main character: red cap,
          "roasted_riot": "Roasted peanut as a riot officer: black helmet with a clear visor and neck guard, chest and back plates, shoulder and knee pads; clear shield, baton, radio.",
          "brain": "The Brain, from the comic From the Brain of Michael Collins: Michael's brain in a jar, pink with round glasses, floating in sloshing fluid, on a professor in a red plaid flannel shirt. Computer scientist, dungeon master, lore expert; fact-checks everything.",
          "pub": "Pub, from the comic From the Brain of Michael Collins: bald, a full dark beard and one gold earring, in a navy jacket, shorts and sandals. An expat in Sayulita, Mexico, who runs a B&B on the beach from his bitcoin winnings; always smoking a joint and talking cryptography.",
+         "pub_firefighter": "Pub as a firefighter: a red helmet with 23 on its shield, red braces over a T-shirt, turnout trousers with reflective bands, striped boots and a hose coil on his back. 25 clips of his own (hose, extinguisher, ladder, pole, axe, victory dance), and a golden halo in two of them.",
+         "pub_xmas_firefighter": "Pub as a Christmas firefighter: the same turnout gear under a Santa-trimmed helmet with string lights, a green T-shirt, and a wrapped present he spins on one finger. 25 clips of his own, and a golden halo in two of them.",
          "capybara": "Yuzu, a calm capybara: warm brown barrel body, big blunt muzzle, small round ears. Chills, soaks in the hot spring with a towel on its head, balances a yuzu, snacks on watermelon and nods off.",
          "blue": "Vox's main character: an American pit bull terrier with a blue nose, a blue-grey coat, white blaze, chest and paws, rose ears and an orange collar."}
 
@@ -50,6 +53,7 @@ FAMILIES = {
                             ("senator_tan", "Tan suit")]),
     "representative": ("Representative", [("representative", "Burgundy blazer"), ("rep_beard", "Beard"), ("rep_cream", "Cream blazer"),
                                           ("rep_open_collar", "Open collar"), ("rep_ginger", "Ponytail")]),
+    "pub": ("Pub", [("pub", "Classic"), ("pub_firefighter", "Firefighter"), ("pub_xmas_firefighter", "Christmas firefighter")]),
     "riot": ("Riot officer", [("riot_a", "A"), ("riot_b", "B")]),
     "rally": ("Rally-goer", [("rally_hat", "Bucket hat"), ("rally_sign", "Sign")]),
 }
