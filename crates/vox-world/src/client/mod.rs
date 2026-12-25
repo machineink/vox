@@ -1657,8 +1657,8 @@ impl WorldClient {
 
     /// How the biome you're standing in changes moving (`vox_core::biome::rules`): its speed
     /// on the block under your feet, and its gravity.
-    pub fn biome_rules(&self) -> vox_core::biome::Rules {
-        let [x, y, z] = self.body.pos.map(|v| v.floor() as i32);
+    pub fn biome_rules_at(&self, pos: [f32; 3]) -> vox_core::biome::Rules {
+        let [x, y, z] = pos.map(|v| v.floor() as i32);
         let h = self.biomes.height(x, z).unwrap_or(y - 1);
         let Some(here) = self.biomes.at(x, z, h) else { return vox_core::biome::Rules::default() };
         let below = self.view.get([x, y - 1, z]);

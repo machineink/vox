@@ -13,8 +13,8 @@
 //! says where the server's body is after command `seq`, [`on_moved`] only keeps it. The walk (`controls`) takes it up at the start of the
 //! next frame: the [`Reconciler`] takes the commands up to `seq` out of the log, starts from the
 //! server's state and runs the rest through the live walk's own step, so props, trunks, the biome,
-//! water and the others' push stop and slow the replay as they do the walk (read once, from where
-//! the body is, as a frame's steps are). An error under [`IGNORE_M`] is ignored, one up to
+//! water and the others' push stop and slow the replay as they do the walk (read before each step,
+//! as the live steps and the server read them). An error under [`IGNORE_M`] is ignored, one up to
 //! [`SNAP_M`] is moved into the body and blended out of what is drawn over [`BLEND_S`], and a bigger
 //! one is a snap.
 //!
@@ -826,13 +826,12 @@ mod tests {
 
     /// The live walk's `n` steps along x, logged; the state after each is returned.
     fn live(w: &mut WorldClient, walk: &Walk, n: usize) -> Vec<MoveState> {
-        let env = walk.env(w);
         let mut ms = MoveState { body: w.body, vy: w.vy, move_v: w.move_v, grounded: w.grounded };
         let states = (0..n)
             .map(|_| {
                 let cmd = MoveCmd { dir: MoveCmd::quantise([1.0, 0.0]), flags: 0 };
                 let from = ms.body.pos;
-                walk.step(w, &env, &mut ms, cmd);
+                walk.step(w, &mut ms, cmd);
                 w.predict.push(cmd);
                 w.predict.moved(from, ms.body.pos);
                 ms
@@ -918,6 +917,36 @@ mod tests {
         // and afterwards where the body now is
         let after = w.predict.drawn_at(w.body.pos, w.predict.rec.offset_at + 1.0);
         assert!((after[2] - w.body.pos[2]).abs() < 1e-3, "{after:?}");
+    }
+
+    #[test]
+    fn reconcile_one_two_and_three_steps_a_frame_cross_a_slow_edge_to_the_same_place() {
+        let none = Occupancy::default();
+        let mut plants = crate::plants::PlantCells::default();
+        for x in 4..40 {
+            for y in 0..3 {
+                for z in -4..5 {
+                    plants.soft.insert([x, y, z], vox_core::plants::Part::Crown);
+                }
+            }
+        }
+        // as the frame runs them: the client's body moves only once a frame's steps are done
+        let end = |per_frame: usize, plants: Option<&crate::plants::PlantCells>| {
+            let walk = Walk { plants, ..walking(&none, &none) };
+            let mut w = client();
+            let mut ms = standing();
+            for i in 0..60 {
+                walk.step(&w, &mut ms, MoveCmd { dir: MoveCmd::quantise([1.0, 0.0]), flags: 0 });
+                if (i + 1) % per_frame == 0 {
+                    w.body = ms.body;
+                }
+            }
+            ms.body.pos
+        };
+        let one = end(1, Some(&plants));
+        assert!(one[0] < end(1, None)[0] - 1.0, "slowed: {one:?}");
+        assert_eq!(end(2, Some(&plants)), one);
+        assert_eq!(end(3, Some(&plants)), one);
     }
 
     #[test]

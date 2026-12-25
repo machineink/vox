@@ -70,7 +70,9 @@
 //! queued, and the step that makes that command measures; poses that come while that waits are
 //! kept (the last [`CLAIMS_MAX`]) and each is measured in turn. This relies on the client sending its
 //! `Input` before its `Pose` on the same socket (A12 does), so the server has the commands a pose
-//! stands after. A pose whose command was dropped is not measured. A body more than [`RESEED_M`]
+//! stands after. A pose whose command was dropped is not measured. In shadow mode a body
+//! [`CORRECT_M`] or more off is also put at the pose (keeping its speeds) and counted
+//! (`walk_corrections`): how often a player would be corrected. A body more than [`RESEED_M`]
 //! from its pose is a teleport (a goto under `--trust-moves`, a doorway): the walk starts again
 //! from the pose and is counted as a reseed. So `walk_diverge_max_m` never shows more than
 //! [`RESEED_M`]; read `walk_reseeds` with it (a real disagreement, a stair taken for a cube, shows
@@ -86,13 +88,11 @@
 //!   kept at the height it last stood at. Falls and their damage (`ground_under`) do not read them.
 //! - Plants past a tile's bounds are not met: no trunk stops the server's body there and no cover
 //!   slows it, where the client roots them on the borrowed ground.
-//! - Biome speed and gravity are read as the client reads them (`WorldClient::biome_rules`), by
-//!   `Flora::rules_at` for the cell the body stands in at the start of a tick's steps (the client
-//!   reads it once a frame).
+//! - Biome speed and gravity are read as the client reads them (`WorldClient::biome_rules_at`), by
+//!   `Flora::rules_at` for the cell the body stands in before each step.
 //! - The slow of a crown or cover is the client's (`PlantCells::slow_at`, `Part::slow`): the least
-//!   over the cells the body overlaps, none from a burnt plant's crown or cover. It is read before
-//!   each step, where the client reads it once a frame, so the two can differ for a step or so at a
-//!   plant's edge when a frame holds more than one. The client has the cells of the plants it has
+//!   over the cells the body overlaps, none from a burnt plant's crown or cover. Both read it before
+//!   each step. The client has the cells of the plants it has
 //!   built (a few a frame) and sees a burn or a regrowth some frames after the server. An owned
 //!   player needs no other tolerance for these: the client ignores an error under 5 cm and blends
 //!   one up to 2 m (`client::predict_move`).
@@ -107,8 +107,9 @@
 //!   through its plane (doorways are not blocks), so under authority it holds nobody back.
 //! - The commands already on their way when the server moves a player (a `Correct`) are stepped
 //!   from the new place, about a round trip's worth of walking.
-//! - The other bodies are the other players' last poses and the agents' places, as the client draws
-//!   them; a pose is older than the body it stands for, so the push can differ a little.
+//! - The other bodies are where the client is taken to have seen them: the players
+//!   [`PLAYER_LAG_S`] ago and the agents [`AGENT_LAG_S`] ago, from the position history. The lags
+//!   are fixed, so on a slow link the push can differ a little.
 //!
 //! A block's boxes are the client's (`vox_core::walk_shape`): its shape from the palette's table
 //! (`walk_blocks`), a fence, wall, pane, wire or stair also reading its four neighbours.
@@ -135,6 +136,7 @@ use vox_core::Scale;
 use vox_core::world::Bounds;
 use vox_core::biome::{self, CELL};
 use vox_core::body::Body;
+use vox_core::combat::Who;
 use vox_core::combat::ability::KNOCK_MAX_M;
 use vox_core::moves::Falling;
 use vox_core::movement::{AIR_FACTOR, MoveCmd, MoveEnv, MoveState, PUSH_MAX_M, STEP_HZ, Tuning, push_from_others, push_id, step};
@@ -153,8 +155,16 @@ pub(crate) const BACKLOG_MAX: usize = 12;
 /// A simulated body farther than this from the pose's place (metres) is a teleport (a goto under
 /// `--trust-moves`, a doorway): the walk starts again from the pose.
 pub(crate) const RESEED_M: f32 = 3.0;
+/// A shadow body this far from the pose (metres) is put at it and counted: the client ignores an
+/// error under this and corrects one over it (`client::predict_move::IGNORE_M`).
+const CORRECT_M: f32 = 0.05;
 /// Water of this level (eighths) or more holds a fall to a sinking pace, as on the client.
 const SINK_LEVEL: u8 = 4;
+/// How old the other players' places are to a client when it steps: the pose flush and the wire.
+const PLAYER_LAG_S: f64 = 0.06;
+/// How old the agents' places are to a client when it steps: it draws them `agents::DELAY` (0.2 s)
+/// behind the newest it was sent.
+const AGENT_LAG_S: f64 = 0.24;
 /// Blocks added all round the reach of a tick's steps when the cells to probe are gathered.
 const REACH_MARGIN: i32 = 3;
 /// Poses kept to be measured when the step of their command comes.
@@ -182,6 +192,8 @@ pub(crate) struct Window {
     pub(crate) n: u32,
     /// walks that started again from the pose (see [`RESEED_M`])
     pub(crate) reseeds: u32,
+    /// shadow mode: times the body was put back at the pose for being [`CORRECT_M`] or more off
+    pub(crate) corrections: u32,
     /// commands dropped for waiting too long
     pub(crate) dropped: u32,
 }
@@ -199,6 +211,7 @@ impl Window {
         self.sum_m += o.sum_m;
         self.n = self.n.saturating_add(o.n);
         self.reseeds = self.reseeds.saturating_add(o.reseeds);
+        self.corrections = self.corrections.saturating_add(o.corrections);
         self.dropped = self.dropped.saturating_add(o.dropped);
     }
 
@@ -497,6 +510,13 @@ impl Walk {
                 self.window.reseeds = self.window.reseeds.saturating_add(1);
             } else {
                 self.window.fold(m);
+                // shadow: put back where a client with authority on would have been corrected, so
+                // one difference is counted once and does not grow (vox-1eg.22)
+                if !self.owned && m >= CORRECT_M {
+                    self.state.body.pos = claimed;
+                    self.window.corrections = self.window.corrections.saturating_add(1);
+                    moved = true;
+                }
             }
         }
         moved
@@ -556,8 +576,6 @@ struct Surroundings<'a> {
     /// held at a side edge for a waking tile: past the bounds, ground not held yet is solid below this
     held: Option<i32>,
     size: f32,
-    /// the biome's speed and gravity where the body stands
-    biome: biome::Rules,
 }
 
 impl Surroundings<'_> {
@@ -703,8 +721,17 @@ impl WorldState {
         // owned bodies the move check would not pay for, to be told once the players are free
         let mut undone = Vec::new();
         // the bodies a player is pushed off: the other players where their poses say, and the agents
-        let mut bodies: Vec<(u32, [f32; 3])> = self.players.values().filter(|o| !o.witness).filter_map(|o| o.at.map(|a| (o.id, a))).collect();
-        bodies.extend(self.agents.agents.views().map(|a| (push_id(a.id.0), a.at)));
+        // where the client that sends these commands saw them, not where they are now: a player's
+        // newest pose is a flush and the wire old, and an agent is drawn behind that again
+        // (vox-1eg.18)
+        let mut bodies: Vec<(u32, [f32; 3])> = self.rewound(clock - PLAYER_LAG_S).into_iter().filter_map(|(who, at)| match who {
+            Who::Player(id) => Some((id, at)),
+            Who::Agent(_) => None,
+        }).collect();
+        bodies.extend(self.agents.agents.views().map(|a| {
+            let seen = self.agent_history.get(&a.id.0).and_then(|r| r.at(clock - AGENT_LAG_S));
+            (push_id(a.id.0), seen.unwrap_or(a.at))
+        }));
         for conn in work {
             let Some(p) = self.players.get_mut(&conn) else { continue };
             let (Some(mut walk), id) = (p.walk.take(), p.id) else { continue };
@@ -723,20 +750,30 @@ impl WorldState {
             // (and what a body lifted out of a floor built through it can reach, `pop_out`)
             let near = self.near_cells(lo, [hi[0], hi[1].saturating_add(b.height.ceil() as i32 + 1), hi[2]]);
             let others: Vec<(u32, [f32; 3])> = bodies.iter().copied().filter(|&(i, _)| i != id).collect();
-            // the biome round the body, read as the client reads it: the block under the feet names the ground
-            let cell = b.pos.map(|v| v.floor() as i32);
             let ground_blocks = Ground { world: &self.world, bounds: self.cfg.bounds, borrowed: &self.borrowed, neighbour_chunks: &self.neighbour_chunks };
-            let under = ground_blocks.get([cell[0], cell[1].saturating_sub(1), cell[2]]);
-            let ground = (under != 0).then(|| self.cfg.palette.get(usize::from(under) - 1).map_or("?", |s| s.as_str()));
-            let biome = self.flora.rules_at(cell, ground);
+            // the biome round the body, read as the client reads it (the block under the feet names
+            // the ground); the column is worked out again only when the body changes cell
+            let (flora, palette) = (&mut self.flora, &self.cfg.palette);
+            let mut last: Option<([i32; 3], biome::Rules)> = None;
+            let mut biome_at = |pos: [f32; 3]| {
+                let cell = pos.map(|v| v.floor() as i32);
+                if let Some((_, rules)) = last.filter(|&(c, _)| c == cell) {
+                    return rules;
+                }
+                let under = ground_blocks.get([cell[0], cell[1].saturating_sub(1), cell[2]]);
+                let ground = (under != 0).then(|| palette.get(usize::from(under) - 1).map_or("?", |s| s.as_str()));
+                let rules = flora.rules_at(cell, ground);
+                last = Some((cell, rules));
+                rules
+            };
             // waiting at a side edge for the next tile: don't let the body fall where this world
             // holds no ground to stand on (owned only: in shadow the client's own body is the truth)
             let held = walk.owned.then(|| self.held.iter().find(|h| h.conn == conn && h.door != "edge:down" && h.door.starts_with("edge:")));
             // the floor is where they last stood, not where they asked from: asking again at the top of
             // a jump must not raise it. (A landing rests a hair off its floor, hence the margin.)
             let held = held.flatten().map(|_| (walk.stood + 0.01).floor() as i32);
-            let sur = Surroundings { ground: ground_blocks, rules: &self.rules, shapes: &self.walk_blocks, floor, held, size, biome };
-            walk.advance(id, &sur, &near, &others, falling, fly_ok, scale);
+            let sur = Surroundings { ground: ground_blocks, rules: &self.rules, shapes: &self.walk_blocks, floor, held, size };
+            walk.advance(id, &sur, &near, &others, &mut biome_at, falling, fly_ok, scale);
             // held where a pose is still taken (`pose_inside`): past it every pose would be dropped, and
             // a body nobody shows is never stepped, so it could not walk back. (Not from below: the fall
             // to Limbo.)
@@ -892,7 +929,7 @@ impl WorldState {
         }
     }
 
-    /// An owned player's pose at `claimed`: at the spawn right after a break in their commands it is
+    /// A player's pose at `claimed`: at the spawn right after a break in their commands it is
     /// the client's "back to the start" (it fell out of the world, say), and they are put there, the
     /// one place their own word moves them to (the move check always lets them reach it).
     pub(super) fn back_to_start(&mut self, conn: u64, claimed: [f32; 3], now: f64) {
@@ -909,6 +946,10 @@ impl WorldState {
         w.claims.clear();
         w.resync = None;
         w.checked = None;
+        // shadow: only the body follows, so the steps after it are compared from the same rest
+        if !w.owned {
+            return;
+        }
         p.history.clear();
         p.moves.start(spawn, now);
         p.last_pose = None;
@@ -935,17 +976,14 @@ impl Walk {
     /// Steps the queue as far as the bank allows (what `plan` gave), measuring the body against the
     /// pose as its command is stepped. `others` are the other bodies a player is pushed off.
     #[allow(clippy::too_many_arguments)]
-    fn advance(&mut self, me: u32, sur: &Surroundings, near: &Near, others: &[(u32, [f32; 3])], falling: Falling, fly_ok: bool, scale: Scale) {
+    fn advance(&mut self, me: u32, sur: &Surroundings, near: &Near, others: &[(u32, [f32; 3])], biome_at: &mut dyn FnMut([f32; 3]) -> biome::Rules, falling: Falling, fly_ok: bool, scale: Scale) {
         let steps = (self.bank.max(0.0) as usize).min(self.queue.len());
         if steps == 0 {
             return;
         }
         self.bank -= steps as f32;
-        let push = push_from_others(self.state.body.pos, me, others, scale);
-        let feet = self.state.body.pos.map(|v| v.floor() as i32);
         let sinks = |c: [i32; 3]| sur.rules.water_level(sur.ground.get(c)).is_some_and(|l| l >= SINK_LEVEL);
-        let in_water = sinks([feet[0], feet[1].saturating_add(1), feet[2]]) || sinks(feet);
-        let mut env = MoveEnv { falling, biome_gravity: sur.biome.gravity, speed_factor: sur.biome.speed, slow: 1.0, in_water, push, tuning: Tuning::default(), size: sur.size };
+        let mut env = MoveEnv { falling, biome_gravity: 1.0, speed_factor: 1.0, slow: 1.0, in_water: false, push: [0.0; 2], tuning: Tuning::default(), size: sur.size };
         // a floor, row or stamp built through the body would hold it fast: lift it onto what was
         // built, as the client does (not while flying)
         if self.queue.front().is_some_and(|(_, c)| !fly_ok || c.flags & MoveCmd::FLY == 0) {
@@ -965,7 +1003,14 @@ impl Walk {
             self.acked = n;
             // a trunk the body starts inside can be walked out of, as on the client
             let boxes = boxes(sur, near, self.state.body.overlapped());
-            // the crown or cover the body stands in before this step (`step` leaves flight unslowed)
+            // read before each step, where the client reads them (`Walk::env`): the biome, water,
+            // the push from the others, and the crown or cover (`step` leaves flight unslowed)
+            let pos = self.state.body.pos;
+            let rules = biome_at(pos);
+            (env.biome_gravity, env.speed_factor) = (rules.gravity, rules.speed);
+            let feet = pos.map(|v| v.floor() as i32);
+            env.in_water = sinks([feet[0], feet[1].saturating_add(1), feet[2]]) || sinks(feet);
+            env.push = if cmd.flags & MoveCmd::FLY != 0 { [0.0; 2] } else { push_from_others(pos, me, others, scale) };
             env.slow = self.state.body.slow(|c| near.slow_at(c));
             step(&mut self.state, cmd, &env, boxes);
             if self.state.grounded {
