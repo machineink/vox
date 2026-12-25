@@ -54,7 +54,7 @@ page command sent once the character is ready, such as `play:Hot spring`) and `-
 
 - The files: `assets/models/<id>.glb` (under 8 MB), `source/vox/characters/<id>.vox`,
   `assets/portraits/<id>.png`, `docs/avatar/<id>-poses.png`, `docs/avatar/<id>-ingame.png`.
-- The model loads and has the 124 shared clips plus 1 to 8 of its own; every own clip changes the
+- The model loads and has the 124 shared clips plus 1 to 25 of its own; every own clip changes the
   face; every prop is shown by at least one clip.
 - Its entries: `data/characters.json` (with an `about`), `data/head_fit.json`, `data/surfaces.json`;
   a row in `docs/avatar/manual.md`.

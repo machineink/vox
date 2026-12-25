@@ -95,7 +95,32 @@
    "group": "Cast",
    "model": "models/pub.glb",
    "portrait": "portraits/pub.png",
-   "about": "Pub, from the comic From the Brain of Michael Collins: bald, a full dark beard and one gold earring, in a navy jacket, shorts and sandals. An expat in Sayulita, Mexico, who runs a B&B on the beach from his bitcoin winnings; always smoking a joint and talking cryptography."
+   "about": "Pub, from the comic From the Brain of Michael Collins: bald, a full dark beard and one gold earring, in a navy jacket, shorts and sandals. An expat in Sayulita, Mexico, who runs a B&B on the beach from his bitcoin winnings; always smoking a joint and talking cryptography.",
+   "family": "pub",
+   "family_name": "Pub",
+   "outfit": "Classic"
+  },
+  {
+   "id": "pub_firefighter",
+   "name": "Pub (firefighter)",
+   "group": "Cast",
+   "model": "models/pub_firefighter.glb",
+   "portrait": "portraits/pub_firefighter.png",
+   "about": "Pub as a firefighter: a red helmet with 23 on its shield, red braces over a T-shirt, turnout trousers with reflective bands, striped boots and a hose coil on his back. 25 clips of his own (hose, extinguisher, ladder, pole, axe, victory dance), and a golden halo in two of them.",
+   "family": "pub",
+   "family_name": "Pub",
+   "outfit": "Firefighter"
+  },
+  {
+   "id": "pub_xmas_firefighter",
+   "name": "Pub (Christmas firefighter)",
+   "group": "Cast",
+   "model": "models/pub_xmas_firefighter.glb",
+   "portrait": "portraits/pub_xmas_firefighter.png",
+   "about": "Pub as a Christmas firefighter: the same turnout gear under a Santa-trimmed helmet with string lights, a green T-shirt, and a wrapped present he spins on one finger. 25 clips of his own, and a golden halo in two of them.",
+   "family": "pub",
+   "family_name": "Pub",
+   "outfit": "Christmas firefighter"
   },
   {
    "id": "rally_hat",

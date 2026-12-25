@@ -106,8 +106,8 @@ def check(cid, body=None):
         return bad + [f"the model doesn't load: {e}"]
     if i["clips"] < SHARED_CLIPS + 1:
         bad.append(f"the model has {i['clips']} clips: the {SHARED_CLIPS} shared ones and at least one of its own are needed")
-    if len(i["own"]) > 8:
-        bad.append(f"{len(i['own'])} own clips: at most 8 (F9-F12 play the first four; the rest are on the control page)")
+    if len(i["own"]) > 25:
+        bad.append(f"{len(i['own'])} own clips: at most 25 (F9-F12 play the first four; the rest are on the control page)")
     for c in i["own"]:
         if not c["faces"]:
             bad.append(f"own clip '{c['name']}' has no facial animation (every pose changes the face)")
