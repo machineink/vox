@@ -5,22 +5,22 @@
 import { Box, Center, Loader } from "@mantine/core";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { catalogueFile } from "../api";
-import { cleanBare, cleanFits, type Worn } from "./placement";
+import { cleanBare, cleanFits, cleanShapes, type Worn } from "./placement";
 import type { Preview } from "./Preview";
 
 /** What the view shows: still starting, drawing, or given up for the portrait. */
 export type ViewState = "loading" | "ready" | "flat";
 
-/** The two fit tables, read through Rust; a table that cannot be read is empty (the defaults). */
+/** The three fit tables, read through Rust; a table that cannot be read is empty (the defaults). */
 async function tables() {
-  const [fits, bare] = await Promise.all(
-    ["data/head_fit.json", "data/bare_heads.json"].map((path) =>
+  const [fits, bare, shapes] = await Promise.all(
+    ["data/head_fit.json", "data/bare_heads.json", "data/body_fit.json"].map((path) =>
       catalogueFile(path)
         .then((b) => JSON.parse(new TextDecoder().decode(b)) as unknown)
         .catch(() => ({})),
     ),
   );
-  return { fits: cleanFits(fits), bare: cleanBare(bare) };
+  return { fits: cleanFits(fits), bare: cleanBare(bare), shapes: cleanShapes(shapes) };
 }
 
 interface Props {
@@ -44,7 +44,7 @@ export function Turntable({ model, worn, size, fallback }: Props) {
       try {
         const [{ Preview }, t] = await Promise.all([import("./Preview"), tables()]);
         if (!alive || !canvas.current) return;
-        made = new Preview(canvas.current, t.fits, t.bare);
+        made = new Preview(canvas.current, t.fits, t.bare, t.shapes);
         setView(made);
       } catch (err) {
         console.warn("no 3D preview:", err);

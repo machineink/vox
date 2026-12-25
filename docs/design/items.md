@@ -47,14 +47,16 @@ who has too much wheat pays less), which makes the farmers' fields matter.
 A dialogue choice with the effect `{"shop": "open"}` turns the talk into the agent's shop (`agents/shop.rs`),
 shown in the ordinary talk panel: "You have N coins." and a choice for each thing to buy or sell, one item at
 a time (three of each at most). No new wire message. A player's bag is the table `player_bag(account, item,
-count)`, coins being the item `coin_copper`, kept in the planet's database on a planet tile and in the world's
-own otherwise; a new account starts with 100 coins and a guest has no bag. A shopkeeper sells what it carries
+count)`, coins being the item `coin_copper`. A world on its own keeps it in the planet's database on a
+planet tile and in the world's own otherwise. A host keeps one for all its worlds, `<data>/bags.db`, and copies
+an account's bag (and the Character page's arrangement of it) from the planet's database the first time it is
+touched. An account's first touch gives 100 coins if there was no old bag, and a guest has no bag. A shopkeeper sells what it carries
 at 125 per cent of an item's value and buys at 80 per cent from its own purse. A farmer (village farmers
 now talk, `farm_talk`) sells what it carries at 70 per cent and buys nothing, so wheat bought at the farm
 and sold at the shop earns a small profit until the farm's stock runs out. Every trade is checked on the
 server and moves coins and items in one step. Each shard keeps its own `bags.db` (`VOX_SHARDS` is 1 today), so with
-more than one shard an account would have a separate bag, and starter coins, on each. Not built: a bag
-panel on the client (the bag shows only as the coin count), paging past three offers, players trading with players, ways to earn items other than buying.
+more than one shard an account would have a separate bag, and starter coins, on each. The client's Bag
+screen (Pause, Bag) lists it. Not built: paging past three offers, players trading with players.
 
 
 ## Crop blocks (2026-12-19, built; waiting for the pack to be signed)

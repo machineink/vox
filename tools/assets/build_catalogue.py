@@ -62,7 +62,8 @@ for _entry in build_cats.CATS:
     GROUPS[_spec["name"]] = "Animals"
     NAMES[_spec["name"]] = _spec["label"]
     ABOUT[_spec["name"]] = _spec["note"]
-FAMILIES["cat"] = ("Cat", [(e[0], e[2]) for e in build_cats.CATS])
+# the cats differ by coat; their outfits are wearables now (build_outfits.py)
+FAMILIES["cat"] = ("Cat", [(e[0], "Classic" if e[0] == "cat" else build_cats.COAT_NAMES[e[3]]) for e in build_cats.CATS])
 FAMILY_OF = {cid: (fid, fname, outfit, i) for fid, (fname, members) in FAMILIES.items() for i, (cid, outfit) in enumerate(members)}
 
 chars = []
@@ -84,6 +85,8 @@ for p in sorted((ROOT / "assets/portraits").glob("*.png")):
     if cid in FAMILY_OF:
         fid, fname, outfit, _ = FAMILY_OF[cid]
         chars[-1].update(family=fid, family_name=fname, outfit=outfit)
+        if fid == "cat":
+            chars[-1]["coat"] = outfit
 # a family sits in its first member's group (the roasted peanuts with the peanut)
 first = {c["family"]: c["group"] for c in chars if c.get("family") and FAMILY_OF[c["id"]][3] == 0}
 for c in chars:

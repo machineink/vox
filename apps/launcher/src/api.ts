@@ -620,6 +620,7 @@ export const FAR_KEYS = [
   "haze",
   "clouds",
   "cloud_shadows",
+  "foliage",
 ];
 
 /**
@@ -796,7 +797,41 @@ export interface GraphicsSettings {
   detail: string | null;
   intro: boolean | null;
   far: Record<string, string>;
+  /** off, fsr1, fsr2 or dlss; null is the preset's own (off, FSR 1 on the Steam Deck). */
+  upscaler: string | null;
+  /** native, quality, balanced, performance or ultra; null is quality. */
+  upscale_quality: string | null;
+  /** off, msaa, fxaa or smaa; null is the preset's own. */
+  anti_aliasing: string | null;
+  /** 0 to 1; null is the game's own. */
+  sharpness: number | null;
+  /** off or on; null is off. */
+  frame_generation: string | null;
 }
+
+/** The anti-aliasing choices (the file's `anti_aliasing` values). */
+export const AA_OPTIONS = [
+  { value: "off", label: "Off" },
+  { value: "msaa", label: "MSAA" },
+  { value: "fxaa", label: "FXAA" },
+  { value: "smaa", label: "SMAA" },
+];
+
+/** The upscalers the page offers, with the words it shows (the file's `upscaler` values). */
+export const UPSCALER_OPTIONS = [
+  { value: "off", label: "Off" },
+  { value: "fsr1", label: "FSR 1" },
+  { value: "fsr2", label: "FSR 2" },
+  { value: "dlss", label: "DLSS" },
+];
+/** The quality modes, sharpest first (the file's `upscale_quality` values). */
+export const UPSCALE_QUALITY_OPTIONS = [
+  { value: "native", label: "Native" },
+  { value: "quality", label: "Quality" },
+  { value: "balanced", label: "Balanced" },
+  { value: "performance", label: "Performance" },
+  { value: "ultra", label: "Ultra Performance" },
+];
 
 /** controls.json: inputs by action name, as `key:Space`, `mouse:Left click` or `pad:South`. */
 export interface ControlsFile {
@@ -1240,6 +1275,8 @@ export interface CastMember {
   family?: string;
   family_name?: string;
   outfit?: string;
+  /** a cat's coat: the cats are one family told apart by coat (their outfits are wearables) */
+  coat?: string;
 }
 
 export type Slot = "hat" | "face" | "hand" | "body" | "back" | "neck";
@@ -1249,6 +1286,10 @@ export interface WardrobeItem {
   slot: Slot;
   label: string;
   file: string;
+  /** A body item fitted per shape (data/wardrobe.json): its file for each body shape. */
+  files?: Partial<Record<"standard" | "wide" | "peanut", string>>;
+  /** A body item's display-only set: the other items "Wear the set" fills. */
+  set?: string[];
 }
 
 export interface Catalogue {
@@ -1258,6 +1299,55 @@ export interface Catalogue {
 
 export function accountCatalogue(): Promise<Catalogue> {
   return invoke<Catalogue>("account_catalogue");
+}
+
+/** One kind of thing in the bag: data/items.json's fields and how many are held. */
+export interface BagItem {
+  id: string;
+  name: string;
+  group: string;
+  stack: number;
+  value: number;
+  count: number;
+}
+
+/** The bag the worlds keep (vox-server's bag.rs): 24 slots, the hand (a tool), 4 belt slots, coins. */
+export interface Bag {
+  coins: number;
+  slots: (BagItem | null)[];
+  hand: BagItem | null;
+  belt: (BagItem | null)[];
+  /** held but with no place (the bag is full) */
+  loose: BagItem[];
+}
+
+/** One thing the account holds (vox-directory's /api/inventory). */
+export interface Holding {
+  id: string;
+  kind: "coin" | "deed" | "key" | "banner" | "trophy" | "wear";
+  name: string;
+  world?: string | null;
+  world_name?: string | null;
+  amount?: number;
+  code?: string;
+  slot?: string;
+  worn?: boolean;
+}
+
+export interface Inventory {
+  items: Holding[];
+  /** null when the worlds' host could not be asked */
+  bag: Bag | null;
+}
+
+/** What the account holds, with the bag. */
+export function accountInventory(): Promise<Inventory> {
+  return invoke<Inventory>("account_inventory");
+}
+
+/** Arranges the bag: item ids by place. Refused while you are in a world, or for anything you do not hold. */
+export function accountSetBag(layout: { slots: (string | null)[]; hand: string | null; belt: (string | null)[] }): Promise<Bag> {
+  return invoke<Bag>("account_set_bag", { layout });
 }
 
 /** Saves the account's character; the directory refuses an unknown model or two items in a slot. */

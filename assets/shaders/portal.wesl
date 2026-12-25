@@ -91,7 +91,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let fade_in = smoothstep(0.0, 0.07 + (1.0 - presence) * 0.15, e - ragged * (1.0 - presence * 0.6));
 
     // the echo, by where this is on screen; rippling near the edge
-    let screen = (in.position.xy - view.viewport.xy) / view.viewport.zw;
+    let screen = (in.position.xy - view.main_pass_viewport.xy) / view.main_pass_viewport.zw;
     let edge_k = 1.0 - smoothstep(0.0, 0.2, e);
     let wob = vec2(sin(uv.y * 31.0 + t * 2.1), cos(uv.x * 27.0 * aspect - t * 1.7)) * (0.002 + 0.006 * edge_k) * (1.4 - presence);
     var c = textureSample(echo_tex, echo_smp, clamp(screen + wob, vec2(0.0), vec2(1.0))).rgb * ready;

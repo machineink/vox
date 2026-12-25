@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "bun run build.ts",
+    "prototype": "bun run prototype.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test"
   },

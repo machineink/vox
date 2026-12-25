@@ -22,7 +22,7 @@ use vox_dist::look::{PackCharacter, PackEmote, WardrobeItem, WornId};
 
 use crate::files;
 use crate::pose::Remote;
-use crate::wardrobe::{Fit, Slot, hat_top, placement};
+use crate::wardrobe::{Fit, OUTFIT_JOINTS, Shape, Slot, hat_top, placement};
 
 /// One installed pack's look parts.
 #[derive(Clone, Debug, Default)]
@@ -93,54 +93,81 @@ pub struct Planned {
     pub parent: String,
     pub at: Vec3,
     pub scale: f32,
+    /// the index of the scene of the asset to spawn: 0, except for a body item's joints, where it
+    /// is the joint's index in `wardrobe::OUTFIT_JOINTS`
+    pub scene: usize,
+}
+
+/// A built-in body item's joints: one `Planned` per joint of `OUTFIT_JOINTS` except the head, each
+/// with its own scene. The file is the wearer's shape's, else the standard one; if neither is a
+/// string the item is left out (no entries).
+fn body_joints(id: &str, it: &serde_json::Value, shape: Shape) -> Vec<Planned> {
+    let picked = it.get("files").and_then(|f| f.get(shape.name()).and_then(|v| v.as_str()).or_else(|| f.get("standard").and_then(|v| v.as_str())));
+    let Some(file) = picked else { return Vec::new() };
+    OUTFIT_JOINTS
+        .iter()
+        .enumerate()
+        .filter(|(_, joint)| **joint != "Head")
+        .map(|(i, joint)| Planned { id: id.to_string(), asset: file.to_string(), slot: "body".to_string(), parent: joint.to_string(), at: Vec3::ZERO, scale: 1.0, scene: i })
+        .collect()
 }
 
 /// Which of `wear` can be drawn and where it goes. `builtin` is `data/wardrobe.json`'s items. A
 /// built-in hat, face piece or held thing sits by the head fit (`wardrobe::placement`); a pack's
-/// item sits where its own attachment data says. One item per slot (the first wins), at most six.
-/// Ids this client cannot draw are left out.
-pub fn plan(wear: &[String], fit: &Fit, bare_top: Option<f32>, has_bare_head: bool, builtin: &[serde_json::Value]) -> Vec<Planned> {
+/// item sits where its own attachment data says; a built-in body item is one piece per joint, in
+/// the wearer's `shape`. One item per slot (the first wins), at most six. Ids this client cannot
+/// draw are left out.
+pub fn plan(wear: &[String], shape: Shape, fit: &Fit, bare_top: Option<f32>, has_bare_head: bool, builtin: &[serde_json::Value]) -> Vec<Planned> {
     let mut out: Vec<Planned> = Vec::new();
     let mut slots: HashSet<String> = HashSet::new();
     for id in wear.iter().take(vox_dist::look::WEAR_MAX) {
-        let p = match WornId::parse(id) {
+        let ps: Vec<Planned> = match WornId::parse(id) {
             Some(WornId::Builtin(b)) => {
                 let Some(it) = builtin.iter().find(|i| i.get("id").and_then(|v| v.as_str()) == Some(b)) else { continue };
                 let slot = it.get("slot").and_then(|v| v.as_str()).unwrap_or("");
-                let Some(file) = it.get("file").and_then(|v| v.as_str()) else { continue };
-                let kind = match slot {
-                    "hat" => Slot::Hat,
-                    "face" => Slot::Face,
-                    "hand" => Slot::Hand,
-                    // the game's own wardrobe has nothing for the other slots yet
-                    _ => continue,
-                };
-                let placed = Fit { top: hat_top(fit, bare_top, has_bare_head), ..*fit };
-                let (at, scale) = placement(kind, b, &placed);
-                Planned {
-                    id: id.clone(),
-                    asset: file.to_string(),
-                    slot: slot.to_string(),
-                    parent: if kind == Slot::Hand { "LowerArm_R" } else { "Head" }.to_string(),
-                    at,
-                    scale,
+                if slot == "body" {
+                    body_joints(id, it, shape)
+                } else {
+                    let Some(file) = it.get("file").and_then(|v| v.as_str()) else { continue };
+                    let kind = match slot {
+                        "hat" => Slot::Hat,
+                        "face" => Slot::Face,
+                        "hand" => Slot::Hand,
+                        // the game's own wardrobe has nothing for the other slots yet
+                        _ => continue,
+                    };
+                    let placed = Fit { top: hat_top(fit, bare_top, has_bare_head), ..*fit };
+                    let (at, scale) = placement(kind, b, &placed);
+                    vec![Planned {
+                        id: id.clone(),
+                        asset: file.to_string(),
+                        slot: slot.to_string(),
+                        parent: if kind == Slot::Hand { "LowerArm_R" } else { "Head" }.to_string(),
+                        at,
+                        scale,
+                        scene: 0,
+                    }]
                 }
             }
             Some(WornId::Pack { pack, item, hash }) => {
                 let Some(it) = installed(pack, hash).and_then(|p| p.items.get(item)) else { continue };
-                Planned {
+                vec![Planned {
                     id: id.clone(),
                     asset: files::look_asset_path(hash, &it.file),
                     slot: it.slot.clone(),
                     parent: it.parent.clone(),
                     at: Vec3::from(it.offset),
                     scale: it.scale,
-                }
+                    scene: 0,
+                }]
             }
             None => continue,
         };
-        if slots.insert(p.slot.clone()) {
-            out.push(p);
+        // a slot is counted once, by the item that takes it first (a body item's joints share one)
+        if let Some(first) = ps.first()
+            && slots.insert(first.slot.clone())
+        {
+            out.extend(ps);
         }
     }
     out
@@ -159,6 +186,8 @@ pub struct Wardrobe {
     pub items: Vec<serde_json::Value>,
     pub fits: HashMap<String, Fit>,
     pub bare: HashMap<String, f32>,
+    /// model file -> its body shape (`data/body_fit.json`)
+    pub shapes: HashMap<String, Shape>,
 }
 
 impl Wardrobe {
@@ -168,12 +197,22 @@ impl Wardrobe {
             items: json.get("items").and_then(|v| v.as_array()).cloned().unwrap_or_default(),
             fits: crate::wardrobe::load_fits(),
             bare: crate::wardrobe::load_bare(),
+            shapes: crate::wardrobe::load_shapes(),
         }
     }
 
     /// The fit for a model: a pack character's own, else the game's table by file name, else the default.
     pub fn fit_of(&self, model: &str) -> Fit {
         pack_fit(model).unwrap_or_else(|| self.fits.get(model.rsplit('/').next().unwrap_or("")).copied().unwrap_or(crate::wardrobe::DEFAULT_FIT))
+    }
+
+    /// The body shape a model is fitted to: a pack character's own `shape`, else the game's table by
+    /// file name, else Standard.
+    pub fn shape_of(&self, model: &str) -> Shape {
+        if let Some(WornId::Pack { pack, item, hash }) = WornId::parse(model) {
+            return installed(pack, hash).and_then(|p| p.characters.get(item)).and_then(|c| c.shape.as_deref()).and_then(Shape::parse).unwrap_or_default();
+        }
+        self.shapes.get(model.rsplit('/').next().unwrap_or("")).copied().unwrap_or_default()
     }
 }
 
@@ -203,9 +242,10 @@ pub fn dress_remotes(
         let file = r.model.rsplit('/').next().unwrap_or("");
         let fit = wardrobe.fit_of(&r.model);
         let bare_top = wardrobe.bare.get(file).copied();
-        for p in plan(&w.0, &fit, bare_top, bones.contains_key("Head_bare"), &wardrobe.items) {
+        let shape = wardrobe.shape_of(&r.model);
+        for p in plan(&w.0, shape, &fit, bare_top, bones.contains_key("Head_bare"), &wardrobe.items) {
             let Some(&parent) = bones.get(&p.parent) else { continue };
-            let scene = assets.load(GltfAssetLabel::Scene(0).from_asset(p.asset));
+            let scene = assets.load(GltfAssetLabel::Scene(p.scene).from_asset(p.asset));
             commands
                 .spawn((WorldAssetRoot(scene), Transform::from_translation(p.at).with_scale(Vec3::splat(p.scale)), ChildOf(parent)))
                 .observe(crate::bevel::mark_bevellable);
@@ -294,6 +334,15 @@ mod tests {
         ]
     }
 
+    /// Two outfits: `chef` has a standard and a wide file, `robe` only a standard one, `loose` none.
+    fn body_items() -> Vec<serde_json::Value> {
+        vec![
+            json!({"id": "chef", "slot": "body", "files": {"standard": "props/outfits/chef/standard.glb", "wide": "props/outfits/chef/wide.glb"}}),
+            json!({"id": "robe", "slot": "body", "files": {"standard": "props/outfits/robe/standard.glb"}}),
+            json!({"id": "loose", "slot": "body"}),
+        ]
+    }
+
     fn pack(hash: &str) -> InstalledPack {
         InstalledPack {
             id: "vox-christmas".into(),
@@ -302,7 +351,7 @@ mod tests {
                 "scarf".to_string(),
                 WardrobeItem { id: "scarf".into(), label: "a scarf".into(), slot: "neck".into(), file: "look/wardrobe/scarf.glb".into(), parent: "Head".into(), offset: [0.0, -0.1, 0.0], scale: 1.0 },
             )]),
-            characters: HashMap::from([("elf".to_string(), PackCharacter { id: "elf".into(), label: "An elf".into(), file: "look/characters/elf.glb".into(), fit: Some(vox_dist::look::HeadFit { top: Some(0.9), ..Default::default() }) })]),
+            characters: HashMap::from([("elf".to_string(), PackCharacter { id: "elf".into(), label: "An elf".into(), file: "look/characters/elf.glb".into(), fit: Some(vox_dist::look::HeadFit { top: Some(0.9), ..Default::default() }), shape: None })]),
             emotes: vec![],
         }
     }
@@ -310,9 +359,10 @@ mod tests {
     #[test]
     fn builtin_items_are_planned_by_the_fit_and_one_per_slot() {
         let w = ["cowboy".to_string(), "crown".to_string(), "shades".to_string(), "nothing".to_string()];
-        let p = plan(&w, &DEFAULT_FIT, None, false, &builtin());
+        let p = plan(&w, Shape::Standard, &DEFAULT_FIT, None, false, &builtin());
         assert_eq!(p.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["cowboy", "shades"], "the first hat wins, the unknown one is skipped");
         assert_eq!((p[0].parent.as_str(), p[1].parent.as_str()), ("Head", "Head"));
+        assert!(p.iter().all(|x| x.scene == 0), "a hat or face piece is scene 0");
     }
 
     #[test]
@@ -322,7 +372,7 @@ mod tests {
         let mine = format!("vox-christmas:scarf@{hash}");
         let other = format!("vox-christmas:scarf@{}", "d".repeat(64));
         let wrong_pack = format!("someone-else:scarf@{hash}");
-        let p = plan(&[mine.clone(), other, wrong_pack, "vox-christmas:scarf".into()], &DEFAULT_FIT, None, false, &builtin());
+        let p = plan(&[mine.clone(), other, wrong_pack, "vox-christmas:scarf".into()], Shape::Standard, &DEFAULT_FIT, None, false, &builtin());
         assert_eq!(p.len(), 1);
         assert_eq!(p[0].id, mine);
         assert_eq!((p[0].slot.as_str(), p[0].parent.as_str(), p[0].at), ("neck", "Head", Vec3::new(0.0, -0.1, 0.0)));
@@ -333,5 +383,38 @@ mod tests {
         assert_eq!(model_asset(&format!("vox-christmas:elf@{}", "e".repeat(64))), None);
         assert_eq!(model_asset("models/blue.glb").as_deref(), Some("models/blue.glb"));
         assert_eq!(pack_fit(&model).map(|f| f.top), Some(0.9));
+    }
+
+    #[test]
+    fn a_body_item_is_one_piece_per_joint_in_the_wearers_shape() {
+        let mut all = builtin();
+        all.extend(body_items());
+        let p = plan(&["chef".to_string()], Shape::Wide, &DEFAULT_FIT, None, false, &all);
+        assert_eq!(p.len(), 9, "every joint but the head");
+        assert_eq!(p.iter().map(|x| x.scene).collect::<Vec<_>>(), [0, 2, 3, 4, 5, 6, 7, 8, 9]);
+        let parents: Vec<&str> = p.iter().map(|x| x.parent.as_str()).collect();
+        let want: Vec<&str> = OUTFIT_JOINTS.iter().enumerate().filter(|(i, _)| *i != 1).map(|(_, j)| *j).collect();
+        assert_eq!(parents, want);
+        assert!(p.iter().all(|x| x.asset == "props/outfits/chef/wide.glb" && x.id == "chef" && x.slot == "body" && x.at == Vec3::ZERO && x.scale == 1.0));
+    }
+
+    #[test]
+    fn a_body_item_falls_back_to_standard_and_a_bad_one_is_skipped() {
+        let mut all = builtin();
+        all.extend(body_items());
+        let p = plan(&["chef".to_string()], Shape::Peanut, &DEFAULT_FIT, None, false, &all);
+        assert_eq!(p.len(), 9);
+        assert!(p.iter().all(|x| x.asset == "props/outfits/chef/standard.glb"), "no peanut file: standard");
+        assert!(plan(&["loose".to_string()], Shape::Standard, &DEFAULT_FIT, None, false, &all).is_empty(), "no files: skipped");
+    }
+
+    #[test]
+    fn one_body_slot_takes_the_first_body_item_only() {
+        let mut all = builtin();
+        all.extend(body_items());
+        let p = plan(&["chef".to_string(), "robe".to_string(), "cowboy".to_string()], Shape::Standard, &DEFAULT_FIT, None, false, &all);
+        assert_eq!(p.len(), 9 + 1, "the first body item's nine joints, then the hat");
+        assert!(p[..9].iter().all(|x| x.id == "chef"));
+        assert_eq!((p[9].id.as_str(), p[9].scene), ("cowboy", 0));
     }
 }

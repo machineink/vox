@@ -261,6 +261,19 @@ valid:** the bench stood at the crypt's outer corner, where a plain world starts
 little but sky. It now goes to the boss room. No monster is in view: they come only in a party's own copy.
 
 
+**After merging `main` (0.8.6, with its new foliage), 2026-12-25,** the code this milestone ships, 20 s
+warm-up. Another program was building on the machine that evening, so a run counts only if no compiler
+ran during it (three of six; the others are not listed):
+
+| Run | Home, zoom 13: median / p95 ms | Home, zoom 45 | Dungeon, zoom 13 | Dungeon, zoom 45 | `far_rings` max |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 10.14 / 92.58 | 10.84 / 54.86 | 5.52 / 5.89 | 4.59 / 5.13 | 0 |
+| 2 | 8.99 / 10.81 | 9.39 / 12.26 | 5.39 / 5.92 | 4.59 / 5.07 | 0 |
+| 3 | 9.41 / 11.31 | 9.88 / 12.49 | 5.32 / 5.87 | 4.64 / 5.12 | 0 |
+
+Run 1's Home medians pass, but 138 and 222 of its 600 frames took over 16.7 ms: something stalled it, and
+what is not known. The notes below are on the runs before the merge.
+
 - **Home is about 9 ms, with slow runs near 16 ms.** In run 1 only `diablo13_default` was slow; its
   variants took 5.8 to 8.9 ms. In run 2 `diablo13_farOff` (16.60 ms) and `diablo13_noCloudSh`
   (12.64 ms) were slow too. A slow run also turned up once in
@@ -366,7 +379,7 @@ Each default is what the bead implements. The owner can change it before the bea
 | Instance cap | `--instances-per-hour` 3; the M1 rig passes 30 | C14, D15 | Sizing C |
 | Warden | Yard files (`data/levels/yard.agents/`). A fresh tile gets him. The live tile (39,154) does not gain him from a place that is already marked: an editor places him or the tile is reseeded | D9 | Sizing D, risk 2 |
 | Bag | `bags.db`, one per host; per account, not per character | C4 | Sizing C, decisions 1 and 3 |
-| Perf gate | Median frame 16.7 ms at zoom 13 on the Home tile and the generated dungeon, default tier. A proposal, met on 2026-12-23 (section 4, the M1 performance gate); the owner confirms the target | P2 | Sizing D, section 3.3 |
+| Perf gate | Median frame 16.7 ms at zoom 13 on the Home tile and the generated dungeon, default tier. A proposal, met on 2026-12-23 and again after merging main on 2026-12-25 (section 4, the M1 performance gate); the owner confirms the target | P2 | Sizing D, section 3.3 |
 | Planet shape | Cylinder in M1. Owner answer 6 (cube-sphere) is the target for M2 | (M2) | [realms-and-identity.md](realms-and-identity.md) section 9 |
 | PvP | Off; the hook exists | B12 | Owner answer 2 |
 | Combat default | Real time in the M1 dungeon; turn-based deferred | B1 to B18 | Owner answer 1 |

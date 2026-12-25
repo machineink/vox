@@ -38,11 +38,15 @@ pub enum Profile {
 }
 
 /// The setting names [`Detail::with_overrides`] accepts (`--far-<key>`, `VOX_FAR_<KEY>`).
-pub const OVERRIDE_KEYS: [&str; 16] = ["far", "view_m", "march", "march_m", "march_steps", "footprint_px", "tree_mb", "far_depth", "far_kbps", "far_mb", "far_ambient", "tex", "water", "haze", "clouds", "cloud_shadows"];
+pub const OVERRIDE_KEYS: [&str; 17] = ["far", "view_m", "march", "march_m", "march_steps", "footprint_px", "tree_mb", "far_depth", "far_kbps", "far_mb", "far_ambient", "tex", "water", "haze", "clouds", "cloud_shadows", "foliage"];
 
 /// The highest water level (`Detail::water`): 2 is full, 1 lite, 0 flat. Above it the water shader
 /// has no row of its table (docs/design/water.md section 9).
 pub const WATER_MAX: u8 = 2;
+
+/// The highest foliage level (`Detail::foliage`): 3 high, 2 full, 1 lite, 0 minimal. Above it the
+/// foliage table (`foliage::Lods::for_level`) has no row.
+pub const FOLIAGE_MAX: u8 = 3;
 
 /// The highest cloud level (`Detail::clouds`): 0 flat, 1 lite, 2 full, 3 high (`sky.wesl`'s
 /// `cloud_deck`, docs/design/clouds.md).
@@ -133,6 +137,7 @@ impl Profile {
                 depth_of_field: true,
                 anti_alias: AntiAlias::Msaa,
                 anisotropy: 8,
+                foliage: 2,
             },
             // measured on a Ryzen 7 9800X3D and an RTX 5080 (docs/design/load-performance.md): the
             // meshing runs on the async compute threads, so the frame's share stays small; 192 m of
@@ -167,6 +172,7 @@ impl Profile {
                 depth_of_field: true,
                 anti_alias: AntiAlias::Msaa,
                 anisotropy: 8,
+                foliage: 3,
             },
             // a Steam Deck in orbit ran 10 to 20 fps on the desktop profile, with the GPU at 17 ms
             // and frames of over half a second: the far rings' planning and spawning on four slow
@@ -205,6 +211,7 @@ impl Profile {
                 depth_of_field: true,
                 anti_alias: AntiAlias::Off,
                 anisotropy: 4,
+                foliage: 1,
             },
             Profile::Browser => Detail {
                 profile: self,
@@ -234,6 +241,7 @@ impl Profile {
                 depth_of_field: false,
                 anti_alias: AntiAlias::Fxaa,
                 anisotropy: 4,
+                foliage: 1,
             },
             Profile::Mobile => Detail {
                 profile: self,
@@ -263,6 +271,7 @@ impl Profile {
                 depth_of_field: false,
                 anti_alias: AntiAlias::Fxaa,
                 anisotropy: 2,
+                foliage: 0,
             },
         }
     }
@@ -353,15 +362,23 @@ pub struct Detail {
     /// the block texture arrays' anisotropic filtering, 1 to 16 (8 on the desktop and `high`, 4 in
     /// a browser and on the Deck, 2 on a phone): fewer taps for the ground at grazing angles
     pub anisotropy: u16,
+    /// how much foliage the client draws and how far (`foliage::Lods::for_level`): 3 high (trees
+    /// in full to 24 m, block-size to 56 m, leaf cards to 128 m), 2 full (18, 44, 96), 1 lite
+    /// (10, 26, 72: the Deck's, where the GPU's fill is what the frame lacks), 0 minimal (6, 16,
+    /// 40, no sway, a phone). The sway in the vertex shader is on from 1 up
+    pub foliage: u8,
 }
 
-/// How a camera smooths edges ([`Detail::anti_alias`]).
+/// How a camera smooths edges: a preset's choice ([`Detail::anti_alias`]), and what
+/// [`crate::aa::Aa::resolve`] settles on for the world camera.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AntiAlias {
     /// Bevy's 4x multisampling
     Msaa,
     /// no multisampling and FXAA over the finished image
     Fxaa,
+    /// no multisampling and SMAA over the finished image (only ever asked for by `--aa smaa`)
+    Smaa,
     /// none
     Off,
 }
@@ -440,6 +457,7 @@ impl Detail {
                 "haze" => flag(value).map(|v| d.haze = v),
                 "clouds" => whole(value).map(|v| d.clouds = v),
                 "cloud_shadows" => flag(value).map(|v| d.cloud_shadows = v),
+                "foliage" => whole(value).map(|v| d.foliage = v),
                 // clamped to a size a pack comes in, so a bad value never reaches the loader
                 "tex" => whole(value).map(|v| d.texture_px = clamp_px(v)),
                 _ => {
@@ -497,6 +515,8 @@ impl Detail {
         self.water = self.water.min(WATER_MAX);
         // likewise the clouds' table: a bigger level would march like the highest
         self.clouds = self.clouds.min(CLOUDS_MAX);
+        // likewise the foliage table: a bigger level has no row
+        self.foliage = self.foliage.min(FOLIAGE_MAX);
         self
     }
 }
@@ -991,5 +1011,26 @@ mod tests {
         let (d, problems) = Profile::Desktop.detail().with_overrides(&ov(&["water=lots"]));
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert_eq!(d.water, 2, "a value that does not parse is ignored");
+    }
+
+    #[test]
+    fn foliage_level_per_profile_and_override() {
+        assert!(OVERRIDE_KEYS.contains(&"foliage"));
+        // the Deck draws lighter foliage than the desktop, a phone the lightest, `high` the most
+        assert_eq!(Profile::Deck.detail().foliage, 1);
+        assert_eq!(Profile::Desktop.detail().foliage, 2);
+        assert_eq!(Profile::High.detail().foliage, 3);
+        assert_eq!(Profile::Mobile.detail().foliage, 0);
+        assert!(Profile::Deck.detail().foliage < Profile::Desktop.detail().foliage);
+
+        let (d, problems) = Profile::Deck.detail().with_overrides(&ov(&["foliage=2"]));
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(d.foliage, 2);
+        // a level above the table's top is held to it
+        let (d, _) = Profile::Desktop.detail().with_overrides(&ov(&["foliage=9"]));
+        assert_eq!(d.foliage, FOLIAGE_MAX);
+        let (d, problems) = Profile::Desktop.detail().with_overrides(&ov(&["foliage=lots"]));
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(d.foliage, 2, "a value that does not parse is ignored");
     }
 }

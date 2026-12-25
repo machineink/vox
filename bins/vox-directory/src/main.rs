@@ -189,7 +189,13 @@ async fn main() {
         },
         world_secret: env("VOX_WORLD_SECRET"),
         report_every: 50,
-        instance_host: arg("--instances-at"),
+        // the secret goes there in every request: https, or http to this machine only
+        instance_host: arg("--instances-at").map(|h| {
+            if !vox_directory::safe_instance_host(&h) {
+                refuse(&format!("--instances-at {h}: use https, or http only to 127.0.0.1, ::1 or localhost"));
+            }
+            h
+        }),
         // `--atlas earth=40x30[@seed]`, as given to vox-host (the seed is the host's business)
         atlases: all("--atlas")
             .iter()

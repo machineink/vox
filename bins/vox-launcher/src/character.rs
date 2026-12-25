@@ -1,6 +1,6 @@
 //! The character editor's fetches. The page's content policy lets it load nothing from the
 //! network, so Rust fetches what the editor shows and hands it over: a portrait as a data URI, and
-//! the 3D preview's files (a character's or a wardrobe item's GLB, and the two fit tables) as bytes.
+//! the 3D preview's files (a character's or a wardrobe item's GLB, and the three tables: head fit, bare heads, body shapes) as bytes.
 //! The path comes from the page, so it is checked here: a known folder, one name of lowercase
 //! letters, digits and underscores, the right extension, and a size cap for each kind. The preview's
 //! files are kept in memory for the session (`Cache`), bounded in total, so turning through
@@ -63,9 +63,15 @@ pub enum Kind {
 /// in `wardrobe`, held things in the others.
 const ITEM_DIRS: [&str; 5] = ["wardrobe", "lead", "cast", "cats", "roasted"];
 
+/// The files an outfit has under `props/outfits/<outfit>/`: one per body shape, and the hat and the
+/// face piece that go with it (data/wardrobe.json).
+const OUTFIT_FILES: [&str; 5] = ["standard", "wide", "peanut", "hat", "face"];
+
 /// The site path and the size cap of a file the 3D preview may fetch: `models/<name>.glb` (a
-/// character), `props/<folder>/<name>.glb` for a wardrobe item's folder, or `data/head_fit.json`
-/// and `data/bare_heads.json` (where hats and faces sit). None for anything else.
+/// character), `props/<folder>/<name>.glb` for a wardrobe item's folder,
+/// `props/outfits/<outfit>/<shape>.glb` for an outfit (`<shape>` is one of `OUTFIT_FILES`), or
+/// `data/head_fit.json`, `data/bare_heads.json` and `data/body_fit.json` (where hats, faces and
+/// body shapes are). None for anything else.
 pub fn preview_file(path: &str) -> Option<(String, usize, Kind)> {
     let glb = |rest: &str, cap| {
         let name = rest.strip_suffix(".glb")?;
@@ -73,10 +79,19 @@ pub fn preview_file(path: &str) -> Option<(String, usize, Kind)> {
     };
     if let Some(rest) = path.strip_prefix("models/") {
         glb(rest, MODEL_MAX)
+    } else if let Some(rest) = path.strip_prefix("props/outfits/") {
+        let (outfit, file) = rest.split_once('/')?;
+        let shape = file.strip_suffix(".glb")?;
+        (name_ok(outfit) && OUTFIT_FILES.contains(&shape))
+            .then(|| glb(file, ITEM_MAX))
+            .flatten()
     } else if let Some(rest) = path.strip_prefix("props/") {
         let (dir, file) = rest.split_once('/')?;
         ITEM_DIRS.contains(&dir).then(|| glb(file, ITEM_MAX)).flatten()
-    } else if matches!(path, "data/head_fit.json" | "data/bare_heads.json") {
+    } else if matches!(
+        path,
+        "data/head_fit.json" | "data/bare_heads.json" | "data/body_fit.json"
+    ) {
         Some((format!("/{path}"), TABLE_MAX, Kind::Json))
     } else {
         None
@@ -205,6 +220,37 @@ mod tests {
             "data/head_fit.json/",
             "/assets/models/a.glb",
             "https://evil.example/models/a.glb",
+        ] {
+            assert_eq!(ok(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn an_outfits_files_are_fetched_per_shape_and_the_body_table_too() {
+        let ok = preview_file;
+        assert_eq!(
+            ok("props/outfits/chef/wide.glb"),
+            Some(("/assets/props/outfits/chef/wide.glb".into(), ITEM_MAX, Kind::Glb))
+        );
+        assert!(ok("props/outfits/chef/standard.glb").is_some());
+        assert!(ok("props/outfits/chef/peanut.glb").is_some());
+        assert!(ok("props/outfits/chef/hat.glb").is_some());
+        assert!(ok("props/outfits/chef/face.glb").is_some());
+        assert_eq!(
+            ok("data/body_fit.json"),
+            Some(("/data/body_fit.json".into(), TABLE_MAX, Kind::Json))
+        );
+        for bad in [
+            "props/outfits/../x.glb",
+            "props/outfits/chef/../x.glb",
+            "props/outfits/chef/tall.glb",
+            "props/outfits/chef/Wide.glb",
+            "props/outfits/chef/wide.png",
+            "props/outfits/chef.glb",
+            "props/outfits/chef/a/wide.glb",
+            "props/outfits//wide.glb",
+            "props/outfits/Chef/wide.glb",
+            "props/outfits/chef/",
         ] {
             assert_eq!(ok(bad), None, "{bad}");
         }

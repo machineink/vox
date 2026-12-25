@@ -78,7 +78,6 @@ const REQUESTS_KEPT: u64 = 24 * 3600;
 const REFUND_WITHIN: u64 = 60;
 /// Where you last stood counts for a week.
 const SEEN_FOR: u64 = 7 * 24 * 3600;
-
 fn no(code: StatusCode, s: impl Into<String>) -> ApiError {
     ApiError(code, s.into())
 }
@@ -323,7 +322,8 @@ pub(crate) async fn send(State(d): State<Directory>, h: HeaderMap, Json(s): Json
 // ---- the inventory
 
 pub(crate) async fn inventory(State(d): State<Directory>, h: HeaderMap) -> Res<Json<Value>> {
-    let (id, _) = d.who(&h)?;
+    // on the launcher's allow-list (launcher.rs): the Character page's Inventory tab reads it
+    let (id, _) = d.who_allowed(&h)?;
     let worn = d.character(id).map(|c| c.wear).unwrap_or_default();
     let mut items: Vec<Value> = Vec::new();
     {
@@ -379,8 +379,10 @@ pub(crate) async fn inventory(State(d): State<Directory>, h: HeaderMap) -> Res<J
             "detail": { "slot": w.get("slot") },
         }));
     }
-    Ok(Json(json!({ "items": items })))
+    let bag = crate::bag::host_bag(&d, id).await;
+    Ok(Json(json!({ "items": items, "bag": bag })))
 }
+
 
 // ---- feats
 

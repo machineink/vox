@@ -8,7 +8,6 @@ import { Wordmark } from "./Wordmark";
 const PLACES: [string, string, string][] = [
   ["/", "Home", "/"],
   ["/create", "Character", "/create"],
-  ["/inventory", "Inventory", "/inventory"],
   ["/friends", "Friends and raids", "/friends"],
   ["/edit", "Level editor", "/edit"],
   ["/help", "Help", "/help"],

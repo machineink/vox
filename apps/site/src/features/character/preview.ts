@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { Slot } from "../../api/types";
+import { OUTFIT_JOINTS, outfitFile, shapeFor, type Shape } from "./outfit";
 
 export interface HeadFit {
   top: number;
@@ -19,6 +20,8 @@ export interface Worn {
   slot: Slot;
   id: string;
   file: string;
+  /** a body outfit's file for each body shape */
+  files?: Partial<Record<Shape, string>>;
 }
 
 const DEFAULT_FIT: HeadFit = { top: 0.62, width: 0.7, front: 0.31, eye_y: 0.25, mouth_y: 0.07 };
@@ -41,6 +44,7 @@ export class Preview {
     private readonly canvas: HTMLCanvasElement,
     private readonly fits: Record<string, HeadFit> = {},
     private readonly bare: Record<string, number> = {},
+    private readonly shapes: Record<string, string> = {},
   ) {
     const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     r.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -80,6 +84,8 @@ export class Preview {
     this.resizer.disconnect();
     this.controls.dispose();
     this.renderer.dispose();
+    // a page may open the preview many times: give the browser's WebGL context back now, not at some later GC
+    this.renderer.forceContextLoss();
   }
 
   private resize() {
@@ -104,7 +110,14 @@ export class Preview {
     if (!model) return;
     const ticket = ++this.want;
     const gltf = await this.load(model);
-    const items = await Promise.all(worn.map((w) => this.load(w.file).then((g) => ({ ...w, g }))));
+    const shape = shapeFor(this.shapes, model);
+    // a body outfit is the GLB for this model's body shape; the other items have one file
+    const items = await Promise.all(
+      worn.map((w) => {
+        const path = w.slot === "body" ? outfitFile(w.files, shape, w.file) : w.file;
+        return this.load(path).then((g) => ({ ...w, g }));
+      }),
+    );
     if (ticket !== this.want) return; // something newer was asked for meanwhile
     if (this.current) this.scene.remove(this.current);
     // a fresh copy each time, so what it wore before is gone
@@ -129,6 +142,10 @@ export class Preview {
       head.material = m;
     }
     for (const it of items) {
+      if (it.slot === "body") {
+        attachOutfit(body, it.g);
+        continue;
+      }
       const thing = it.g.scene.clone(true);
       castShadows(thing);
       if (it.slot === "hat" && head) {
@@ -168,6 +185,26 @@ export class Preview {
     this.mixer?.update(dt);
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
+  }
+}
+
+/**
+ * One scene per joint, in OUTFIT_JOINTS order: each goes under its bone with no offset. The head
+ * (scene 1) is left out: the outfit covers the body, and hats and face pieces sit on the head.
+ */
+function attachOutfit(body: THREE.Object3D, outfit: GLTF) {
+  const n = Math.min(outfit.scenes.length, OUTFIT_JOINTS.length);
+  for (let i = 0; i < n; i++) {
+    const joint = OUTFIT_JOINTS[i];
+    const scene = outfit.scenes[i];
+    if (i === 1 || joint === undefined || !scene) continue;
+    const bone = body.getObjectByName(joint);
+    if (!bone) continue;
+    const part = scene.clone(true);
+    part.position.set(0, 0, 0);
+    part.scale.set(1, 1, 1);
+    castShadows(part);
+    bone.add(part);
   }
 }
 

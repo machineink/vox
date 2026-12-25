@@ -1,11 +1,13 @@
 // The Installations tab: edit an installation (its name, channel, world, game folder, and the
-// resource packs it turns on, in order) and save it. An installation is a saved profile. Its
+// collections it turns on, in order) and save it. Below the form is the Collections section
+// (Collections.tsx): every collection, installed or offered by the directory. An installation is a saved profile. Its
 // graphics (detail, far settings, the intro) are not here: they are the game folder's settings.toml,
 // edited under Settings · Graphics & detail, and the line above the form links there. Rust checks
 // every field again; a refusal comes back as the error shown here. Delete asks first (Confirm.tsx).
 
 import { ActionIcon, Anchor, Button, Checkbox, Group, NativeSelect, Paper, Select, Stack, Text, TextInput, Title } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
+import { Collections } from "./Collections";
 import { Confirm } from "./Confirm";
 import {
   CHANNELS,
@@ -25,14 +27,18 @@ interface Props {
   protocol: number | null;
   running: boolean;
   onBook: (book: Book) => void;
+  /** The installed collections changed (the Collections section below). Optional: a no-op when not given. */
+  onPacks?: (packs: PackInfo[]) => void;
   onError: (message: string | null) => void;
   /** Opens Settings · Graphics & detail. */
   onGraphics: () => void;
   /** Steam mode: Steam holds the version, so an installation has no channel to pick. */
   steamMode?: boolean;
+  /** Whether the Installations tab is showing; the Collections section reads the directory's list when it is. */
+  active?: boolean;
 }
 
-export function Profiles({ book, packs, protocol, running, onBook, onError, onGraphics, steamMode = false }: Props) {
+export function Profiles({ book, packs, protocol, running, onBook, onPacks = () => {}, onError, onGraphics, steamMode = false, active = true }: Props) {
   // "" is an installation that is not saved yet.
   const [editing, setEditing] = useState(book.selected);
   const [draft, setDraft] = useState<Profile>(() => book.profiles.find((p) => p.id === book.selected) ?? newProfile());
@@ -164,11 +170,11 @@ export function Profiles({ book, packs, protocol, running, onBook, onError, onGr
 
         <Stack gap="xs">
           <Text size="sm" fw={500}>
-            Resource packs
+            Collections in this installation
           </Text>
           {toggles.length === 0 && (
             <Text size="sm" c="dimmed">
-              No packs are installed. Add one in Collections.
+              No collections are installed. Add one below.
             </Text>
           )}
           {enabled.map((pack, i) => (
@@ -217,6 +223,8 @@ export function Profiles({ book, packs, protocol, running, onBook, onError, onGr
           </Button>
           {running && <Text size="sm">Changes apply the next time you start the game.</Text>}
         </Group>
+
+        <Collections packs={packs} protocol={protocol} running={running} onPacks={onPacks} onBook={onBook} onError={onError} active={active} inInstallations />
       </Stack>
     </Paper>
   );

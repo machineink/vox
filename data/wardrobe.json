@@ -221,6 +221,492 @@
    "label": "a flashlight",
    "slot": "hand",
    "file": "props/lead/flashlight.glb"
+  },
+  {
+   "id": "outfit_chef",
+   "label": "chef's whites",
+   "slot": "body",
+   "file": "props/outfits/chef/standard.glb",
+   "files": {
+    "standard": "props/outfits/chef/standard.glb",
+    "wide": "props/outfits/chef/wide.glb",
+    "peanut": "props/outfits/chef/peanut.glb"
+   },
+   "set": [
+    "chef_hat"
+   ]
+  },
+  {
+   "id": "chef_hat",
+   "label": "a chef's toque",
+   "slot": "hat",
+   "file": "props/outfits/chef/hat.glb"
+  },
+  {
+   "id": "outfit_wizard",
+   "label": "a wizard's robe",
+   "slot": "body",
+   "file": "props/outfits/wizard/standard.glb",
+   "files": {
+    "standard": "props/outfits/wizard/standard.glb",
+    "wide": "props/outfits/wizard/wide.glb",
+    "peanut": "props/outfits/wizard/peanut.glb"
+   },
+   "set": [
+    "wizard_hat"
+   ]
+  },
+  {
+   "id": "wizard_hat",
+   "label": "a wizard's hat",
+   "slot": "hat",
+   "file": "props/outfits/wizard/hat.glb"
+  },
+  {
+   "id": "outfit_astronaut",
+   "label": "a spacesuit",
+   "slot": "body",
+   "file": "props/outfits/astronaut/standard.glb",
+   "files": {
+    "standard": "props/outfits/astronaut/standard.glb",
+    "wide": "props/outfits/astronaut/wide.glb",
+    "peanut": "props/outfits/astronaut/peanut.glb"
+   },
+   "set": [
+    "astronaut_hat"
+   ]
+  },
+  {
+   "id": "astronaut_hat",
+   "label": "a bubble helmet",
+   "slot": "hat",
+   "file": "props/outfits/astronaut/hat.glb"
+  },
+  {
+   "id": "outfit_pirate",
+   "label": "pirate's garb",
+   "slot": "body",
+   "file": "props/outfits/pirate/standard.glb",
+   "files": {
+    "standard": "props/outfits/pirate/standard.glb",
+    "wide": "props/outfits/pirate/wide.glb",
+    "peanut": "props/outfits/pirate/peanut.glb"
+   },
+   "set": [
+    "pirate_hat",
+    "pirate_face"
+   ]
+  },
+  {
+   "id": "pirate_hat",
+   "label": "a pirate's bandana",
+   "slot": "hat",
+   "file": "props/outfits/pirate/hat.glb"
+  },
+  {
+   "id": "pirate_face",
+   "label": "an eyepatch",
+   "slot": "face",
+   "file": "props/outfits/pirate/face.glb"
+  },
+  {
+   "id": "outfit_knight",
+   "label": "a knight's armour",
+   "slot": "body",
+   "file": "props/outfits/knight/standard.glb",
+   "files": {
+    "standard": "props/outfits/knight/standard.glb",
+    "wide": "props/outfits/knight/wide.glb",
+    "peanut": "props/outfits/knight/peanut.glb"
+   },
+   "set": [
+    "knight_hat"
+   ]
+  },
+  {
+   "id": "knight_hat",
+   "label": "an open helm",
+   "slot": "hat",
+   "file": "props/outfits/knight/hat.glb"
+  },
+  {
+   "id": "outfit_detective",
+   "label": "a trench coat",
+   "slot": "body",
+   "file": "props/outfits/detective/standard.glb",
+   "files": {
+    "standard": "props/outfits/detective/standard.glb",
+    "wide": "props/outfits/detective/wide.glb",
+    "peanut": "props/outfits/detective/peanut.glb"
+   },
+   "set": [
+    "detective_hat"
+   ]
+  },
+  {
+   "id": "detective_hat",
+   "label": "a deerstalker",
+   "slot": "hat",
+   "file": "props/outfits/detective/hat.glb"
+  },
+  {
+   "id": "outfit_ninja",
+   "label": "a ninja suit",
+   "slot": "body",
+   "file": "props/outfits/ninja/standard.glb",
+   "files": {
+    "standard": "props/outfits/ninja/standard.glb",
+    "wide": "props/outfits/ninja/wide.glb",
+    "peanut": "props/outfits/ninja/peanut.glb"
+   },
+   "set": [
+    "ninja_hat",
+    "ninja_face"
+   ]
+  },
+  {
+   "id": "ninja_hat",
+   "label": "a ninja's headband",
+   "slot": "hat",
+   "file": "props/outfits/ninja/hat.glb"
+  },
+  {
+   "id": "ninja_face",
+   "label": "a ninja's mask",
+   "slot": "face",
+   "file": "props/outfits/ninja/face.glb"
+  },
+  {
+   "id": "outfit_royal",
+   "label": "a royal robe",
+   "slot": "body",
+   "file": "props/outfits/royal/standard.glb",
+   "files": {
+    "standard": "props/outfits/royal/standard.glb",
+    "wide": "props/outfits/royal/wide.glb",
+    "peanut": "props/outfits/royal/peanut.glb"
+   },
+   "set": [
+    "royal_hat"
+   ]
+  },
+  {
+   "id": "royal_hat",
+   "label": "a jewelled crown",
+   "slot": "hat",
+   "file": "props/outfits/royal/hat.glb"
+  },
+  {
+   "id": "outfit_sailor",
+   "label": "a sailor suit",
+   "slot": "body",
+   "file": "props/outfits/sailor/standard.glb",
+   "files": {
+    "standard": "props/outfits/sailor/standard.glb",
+    "wide": "props/outfits/sailor/wide.glb",
+    "peanut": "props/outfits/sailor/peanut.glb"
+   },
+   "set": [
+    "sailor_hat"
+   ]
+  },
+  {
+   "id": "sailor_hat",
+   "label": "a sailor's cap",
+   "slot": "hat",
+   "file": "props/outfits/sailor/hat.glb"
+  },
+  {
+   "id": "outfit_firefighter",
+   "label": "turnout gear",
+   "slot": "body",
+   "file": "props/outfits/firefighter/standard.glb",
+   "files": {
+    "standard": "props/outfits/firefighter/standard.glb",
+    "wide": "props/outfits/firefighter/wide.glb",
+    "peanut": "props/outfits/firefighter/peanut.glb"
+   },
+   "set": [
+    "firefighter_hat"
+   ]
+  },
+  {
+   "id": "firefighter_hat",
+   "label": "a fire helmet",
+   "slot": "hat",
+   "file": "props/outfits/firefighter/hat.glb"
+  },
+  {
+   "id": "outfit_barista",
+   "label": "a barista's apron",
+   "slot": "body",
+   "file": "props/outfits/barista/standard.glb",
+   "files": {
+    "standard": "props/outfits/barista/standard.glb",
+    "wide": "props/outfits/barista/wide.glb",
+    "peanut": "props/outfits/barista/peanut.glb"
+   },
+   "set": [
+    "barista_hat"
+   ]
+  },
+  {
+   "id": "barista_hat",
+   "label": "a knit cap",
+   "slot": "hat",
+   "file": "props/outfits/barista/hat.glb"
+  },
+  {
+   "id": "outfit_rockstar",
+   "label": "a leather jacket",
+   "slot": "body",
+   "file": "props/outfits/rockstar/standard.glb",
+   "files": {
+    "standard": "props/outfits/rockstar/standard.glb",
+    "wide": "props/outfits/rockstar/wide.glb",
+    "peanut": "props/outfits/rockstar/peanut.glb"
+   },
+   "set": [
+    "rockstar_face"
+   ]
+  },
+  {
+   "id": "rockstar_face",
+   "label": "rock star shades",
+   "slot": "face",
+   "file": "props/outfits/rockstar/face.glb"
+  },
+  {
+   "id": "outfit_dj",
+   "label": "a hoodie",
+   "slot": "body",
+   "file": "props/outfits/dj/standard.glb",
+   "files": {
+    "standard": "props/outfits/dj/standard.glb",
+    "wide": "props/outfits/dj/wide.glb",
+    "peanut": "props/outfits/dj/peanut.glb"
+   },
+   "set": [
+    "dj_hat"
+   ]
+  },
+  {
+   "id": "dj_hat",
+   "label": "big headphones",
+   "slot": "hat",
+   "file": "props/outfits/dj/hat.glb"
+  },
+  {
+   "id": "outfit_gardener",
+   "label": "overalls",
+   "slot": "body",
+   "file": "props/outfits/gardener/standard.glb",
+   "files": {
+    "standard": "props/outfits/gardener/standard.glb",
+    "wide": "props/outfits/gardener/wide.glb",
+    "peanut": "props/outfits/gardener/peanut.glb"
+   },
+   "set": [
+    "gardener_hat"
+   ]
+  },
+  {
+   "id": "gardener_hat",
+   "label": "a straw sun hat",
+   "slot": "hat",
+   "file": "props/outfits/gardener/hat.glb"
+  },
+  {
+   "id": "outfit_painter",
+   "label": "a painter's smock",
+   "slot": "body",
+   "file": "props/outfits/painter/standard.glb",
+   "files": {
+    "standard": "props/outfits/painter/standard.glb",
+    "wide": "props/outfits/painter/wide.glb",
+    "peanut": "props/outfits/painter/peanut.glb"
+   },
+   "set": [
+    "painter_hat"
+   ]
+  },
+  {
+   "id": "painter_hat",
+   "label": "a beret",
+   "slot": "hat",
+   "file": "props/outfits/painter/hat.glb"
+  },
+  {
+   "id": "outfit_scientist",
+   "label": "a lab coat",
+   "slot": "body",
+   "file": "props/outfits/scientist/standard.glb",
+   "files": {
+    "standard": "props/outfits/scientist/standard.glb",
+    "wide": "props/outfits/scientist/wide.glb",
+    "peanut": "props/outfits/scientist/peanut.glb"
+   },
+   "set": [
+    "scientist_hat"
+   ]
+  },
+  {
+   "id": "scientist_hat",
+   "label": "goggles",
+   "slot": "hat",
+   "file": "props/outfits/scientist/hat.glb"
+  },
+  {
+   "id": "outfit_cowboy",
+   "label": "a cowhand's waistcoat",
+   "slot": "body",
+   "file": "props/outfits/cowboy/standard.glb",
+   "files": {
+    "standard": "props/outfits/cowboy/standard.glb",
+    "wide": "props/outfits/cowboy/wide.glb",
+    "peanut": "props/outfits/cowboy/peanut.glb"
+   },
+   "set": [
+    "cowboy_hat"
+   ]
+  },
+  {
+   "id": "cowboy_hat",
+   "label": "a cowhand's hat",
+   "slot": "hat",
+   "file": "props/outfits/cowboy/hat.glb"
+  },
+  {
+   "id": "outfit_ballerina",
+   "label": "a tutu",
+   "slot": "body",
+   "file": "props/outfits/ballerina/standard.glb",
+   "files": {
+    "standard": "props/outfits/ballerina/standard.glb",
+    "wide": "props/outfits/ballerina/wide.glb",
+    "peanut": "props/outfits/ballerina/peanut.glb"
+   },
+   "set": [
+    "ballerina_hat"
+   ]
+  },
+  {
+   "id": "ballerina_hat",
+   "label": "a silver tiara",
+   "slot": "hat",
+   "file": "props/outfits/ballerina/hat.glb"
+  },
+  {
+   "id": "outfit_hero",
+   "label": "a super suit",
+   "slot": "body",
+   "file": "props/outfits/hero/standard.glb",
+   "files": {
+    "standard": "props/outfits/hero/standard.glb",
+    "wide": "props/outfits/hero/wide.glb",
+    "peanut": "props/outfits/hero/peanut.glb"
+   },
+   "set": [
+    "hero_face"
+   ]
+  },
+  {
+   "id": "hero_face",
+   "label": "a domino mask",
+   "slot": "face",
+   "file": "props/outfits/hero/face.glb"
+  },
+  {
+   "id": "outfit_lucky",
+   "label": "a lucky bib and bell",
+   "slot": "body",
+   "file": "props/outfits/lucky/standard.glb",
+   "files": {
+    "standard": "props/outfits/lucky/standard.glb",
+    "wide": "props/outfits/lucky/wide.glb",
+    "peanut": "props/outfits/lucky/peanut.glb"
+   },
+   "set": [
+    "lucky_hat"
+   ]
+  },
+  {
+   "id": "lucky_hat",
+   "label": "red-lined ears",
+   "slot": "hat",
+   "file": "props/outfits/lucky/hat.glb"
+  },
+  {
+   "id": "outfit_explorer",
+   "label": "an explorer's kit",
+   "slot": "body",
+   "file": "props/outfits/explorer/standard.glb",
+   "files": {
+    "standard": "props/outfits/explorer/standard.glb",
+    "wide": "props/outfits/explorer/wide.glb",
+    "peanut": "props/outfits/explorer/peanut.glb"
+   },
+   "set": [
+    "explorer_hat"
+   ]
+  },
+  {
+   "id": "explorer_hat",
+   "label": "a pith helmet",
+   "slot": "hat",
+   "file": "props/outfits/explorer/hat.glb"
+  },
+  {
+   "id": "outfit_sweater",
+   "label": "a cosy jumper",
+   "slot": "body",
+   "file": "props/outfits/sweater/standard.glb",
+   "files": {
+    "standard": "props/outfits/sweater/standard.glb",
+    "wide": "props/outfits/sweater/wide.glb",
+    "peanut": "props/outfits/sweater/peanut.glb"
+   },
+   "set": []
+  },
+  {
+   "id": "outfit_office",
+   "label": "a shirt and tie",
+   "slot": "body",
+   "file": "props/outfits/office/standard.glb",
+   "files": {
+    "standard": "props/outfits/office/standard.glb",
+    "wide": "props/outfits/office/wide.glb",
+    "peanut": "props/outfits/office/peanut.glb"
+   },
+   "set": [
+    "office_face"
+   ]
+  },
+  {
+   "id": "office_face",
+   "label": "black-rimmed glasses",
+   "slot": "face",
+   "file": "props/outfits/office/face.glb"
+  },
+  {
+   "id": "outfit_pajamas",
+   "label": "pyjamas",
+   "slot": "body",
+   "file": "props/outfits/pajamas/standard.glb",
+   "files": {
+    "standard": "props/outfits/pajamas/standard.glb",
+    "wide": "props/outfits/pajamas/wide.glb",
+    "peanut": "props/outfits/pajamas/peanut.glb"
+   },
+   "set": [
+    "pajamas_hat"
+   ]
+  },
+  {
+   "id": "pajamas_hat",
+   "label": "a nightcap",
+   "slot": "hat",
+   "file": "props/outfits/pajamas/hat.glb"
   }
  ]
 }

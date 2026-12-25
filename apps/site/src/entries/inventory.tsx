@@ -1,4 +1,4 @@
-import { mount } from "../components/Shell";
-import { InventoryPage } from "../features/inventory/InventoryPage";
+// The inventory is the Inventory tab of the Character page now: /inventory sends you there.
+location.replace("/create#inventory");
 
-mount(<InventoryPage />);
+export {};

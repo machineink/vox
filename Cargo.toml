@@ -7,7 +7,7 @@ exclude = ["bins/vox-launcher"]
 resolver = "3"
 
 [workspace.package]
-version = "0.8.5"
+version = "0.8.6"
 edition = "2024"
 
 # Lints every member opts into (`[lints] workspace = true`; vox-6iq.1.5, G2). Only lints the tree
@@ -30,7 +30,7 @@ vox-format = { path = "crates/vox-format" }
 vox-settings = { path = "crates/vox-settings" }
 vox-support = { path = "crates/vox-support" }
 # the performance overlay (F3); pinned, it is a separate repository
-vox_hud = { git = "https://github.com/machineink/vox-hud", rev = "d3bfbf93d7ddb539de339b2cd07fedfb464e6305" }
+vox_hud = { git = "https://github.com/machineink/vox-hud", rev = "749f0e2d428809c93a92382f6d6c424e0a6c459d" }
 vox-server = { path = "bins/vox-server" }
 bevy = "0.20.1"
 serde = { version = "1.0.229", features = ["derive"] }

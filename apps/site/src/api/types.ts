@@ -38,20 +38,29 @@ export interface CastMember {
   family?: string;
   family_name?: string;
   outfit?: string;
+  /** a cat's coat: what its family picker calls it */
+  coat?: string;
 }
 
-export type Slot = "hat" | "face" | "hand";
+/** The six places something is worn (ADR 0022). */
+export type Slot = "hat" | "face" | "hand" | "body" | "back" | "neck";
 
 export interface WardrobeItem {
   id: string;
   slot: Slot;
   label: string;
   file: string;
+  /** a body outfit: its file for each body shape (data/wardrobe.json) */
+  files?: Partial<Record<"standard" | "wide" | "peanut", string>>;
+  /** display only: the other items the outfit is meant to go with */
+  set?: string[];
 }
 
 export interface Catalogue {
   characters: CastMember[];
   wardrobe: WardrobeItem[];
+  /** model file → body shape (data/body_fit.json), when the directory sends it */
+  body_fit?: Record<string, string>;
 }
 
 export interface Download {
@@ -127,8 +136,30 @@ export interface Item {
   };
 }
 
+/** One kind of thing in the bag: data/items.json's fields and how many are held. */
+export interface BagItem {
+  id: string;
+  name: string;
+  group: string;
+  stack: number;
+  value: number;
+  count: number;
+}
+
+/** The bag the worlds keep (vox-server's bag.rs): 24 slots, the hand (a tool), 4 belt slots, coins. */
+export interface Bag {
+  coins: number;
+  slots: (BagItem | null)[];
+  hand: BagItem | null;
+  belt: (BagItem | null)[];
+  /** held but with no place (the bag is full) */
+  loose: BagItem[];
+}
+
 export interface Inventory {
   items: Item[];
+  /** null when the worlds' host could not be asked */
+  bag?: Bag | null;
 }
 
 export interface Feats {

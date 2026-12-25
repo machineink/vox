@@ -41,9 +41,12 @@ jobs:
         run: |
           if [ -n "$PR_NUMBER" ]; then label="pr$PR_NUMBER"; else label="run$RUN_ID"; fi
           echo "label=$label" >> "$GITHUB_OUTPUT"
+      # the DLSS SDK (fetched, never committed): the client is built with it, and the runtime
+      # library and NVIDIA's notices are staged beside the program (deploy/steam/stage.sh)
+      - uses: ./.github/actions/dlss-sdk
       - name: Build
         shell: bash
-        run: cargo build --release --locked -p vox-client
+        run: cargo build --release --locked -p vox-client --features dlss
       # stage.sh runs under Git Bash here, as it does in steam.yml
       - name: Stage the client
         shell: bash

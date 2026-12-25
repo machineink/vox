@@ -46,6 +46,8 @@ steamworks = { version = "0.13", optional = true }
 libc.workspace = true
 
 [features]
+# DLSS upscaler (vox-world's `dlss`): needs the NVIDIA DLSS SDK to build, see docs/upscaling.md
+dlss = ["vox-world/dlss"]
 # The Steam build: signs in with the Steam client's ticket. Needs Steam's API library beside the program.
 steam = ["dep:steamworks"]
 # Tracy profiler: Bevy's spans and frames go to a Tracy app on this machine (docs/dev/profiling.md). Off in release.

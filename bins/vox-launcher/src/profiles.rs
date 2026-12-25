@@ -32,7 +32,7 @@ const WORLD_MAX: usize = 256;
 /// The detail names `vox-client --detail` takes (`vox_world::detail::Profile::parse`).
 pub const DETAILS: [&str; 5] = ["desktop", "browser", "mobile", "high", "deck"];
 /// The far-field settings `--far-<key>` takes (`vox_world::detail::OVERRIDE_KEYS`).
-pub const FAR_KEYS: [&str; 16] = [
+pub const FAR_KEYS: [&str; 17] = [
     "far",
     "view_m",
     "march",
@@ -49,6 +49,7 @@ pub const FAR_KEYS: [&str; 16] = [
     "haze",
     "clouds",
     "cloud_shadows",
+    "foliage",
 ];
 
 fn yes() -> bool {
@@ -321,7 +322,7 @@ fn read_book(root: &Path, installed: &[String]) -> Result<Option<Profiles>, Stri
 /// The graphics a profile sets, in the form `settings.toml` keeps them. Intro is only moved as
 /// `false`: a file without the key plays the intro, so `true` has nothing to carry.
 fn graphics_of(p: &Profile) -> Graphics {
-    Graphics { detail: p.detail.clone(), intro: (!p.intro).then_some(false), far: p.far.clone() }
+    Graphics { detail: p.detail.clone(), intro: (!p.intro).then_some(false), far: p.far.clone(), ..Default::default() }
 }
 
 /// Whether the profile sets a graphics option the move has to carry.

@@ -1,6 +1,7 @@
 //! A player's bag and equipment as the server keeps them (docs/design/items.md): the one place that
-//! reads and writes `player_bag` and `player_equip`, so the shop, the item messages and a joining
-//! player all see the same things.
+//! writes `player_bag` and `player_equip`, so the shop, the item messages and a joining player all
+//! see the same things. The Character page's arrangement of that bag (`bag.rs`,
+//! `player_bag_layout`) is kept in the same file and reached through the same [`Store`].
 //!
 //! The tables live in the first of these that is set: `Config::bag_db` (vox-host sets it to
 //! `<data>/bags.db`, so every world of a host reaches one bag), else the planet's own database
@@ -8,7 +9,8 @@
 //! keeps nothing on disk (`db` is `:memory:`), which is why a host must give it a `bag_db`.
 //!
 //! A bag used to be kept in the planet's database. The first time an account's bag is touched in a
-//! shared database, its rows are copied in from the first `Config::bag_import` file that has some,
+//! shared database, its rows (and the page's arrangement of them) are copied in from the first
+//! `Config::bag_import` file that has some,
 //! and a marker (`bag_imported`) is written in the same `BEGIN IMMEDIATE` transaction, so two worlds
 //! of one host touching a new account at once import it once. Starter coins are given only when
 //! that found nothing. Every change is one transaction. A connection is opened for each use, as the
@@ -31,8 +33,9 @@ use crate::world::waypoints::planet_db_path;
 /// What a new account starts with, in copper coins.
 pub(crate) const STARTER_COINS: u32 = 100;
 
-const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS player_bag(account INTEGER NOT NULL, item TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(account, item));
+pub(crate) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS player_bag(account INTEGER NOT NULL, item TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(account, item));
 CREATE TABLE IF NOT EXISTS player_equip(account INTEGER NOT NULL, slot TEXT NOT NULL, item TEXT NOT NULL, PRIMARY KEY(account, slot));
+CREATE TABLE IF NOT EXISTS player_bag_layout(account INTEGER PRIMARY KEY, layout TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS bag_imported(account INTEGER PRIMARY KEY);";
 
 /// What each item does, from the repository's `data/gear.json` (the client reads the same file).
@@ -42,7 +45,7 @@ pub(crate) fn gear() -> &'static Gearbook {
 }
 
 /// The name a slot is stored under.
-fn slot_name(slot: Slot) -> &'static str {
+pub(crate) fn slot_name(slot: Slot) -> &'static str {
     match slot {
         Slot::Weapon => "weapon",
         Slot::Ammo => "ammo",
@@ -71,25 +74,31 @@ impl<'a> Store<'a> {
     /// Opens the store for a world with `cfg`; `world_db` is the world's own connection, used when
     /// neither `bag_db` nor a planet gives a file. None if the file will not open.
     pub(crate) fn open(cfg: &Config, world_db: &'a Connection) -> Option<Store<'a>> {
-        let path = cfg.bag_db.clone().or_else(|| planet_db_path(cfg));
-        let db = match &path {
-            Some(p) => {
-                let c = Connection::open(p).map_err(|e| tracing::warn!("{}: the bag database {}: {e}", cfg.name, p.display())).ok()?;
-                // another world of the host may be writing: wait a little rather than lose the change
-                let _ = c.busy_timeout(Duration::from_secs(1));
-                // as the world's databases are: a reader (a join on the world thread) then never waits on another world's writer
-                let _ = c.execute_batch("PRAGMA journal_mode=WAL;");
-                Held::Own(c)
-            }
-            None => Held::Shared(world_db),
-        };
-        let named = path.as_ref().map_or_else(|| "the world's database".to_string(), |p| p.display().to_string());
-        let store = Store { db, named, imports: cfg.bag_import.iter().filter(|p| Some(*p) != path.as_ref()).cloned().collect() };
-        store.conn().execute_batch(SCHEMA).map_err(|e| tracing::warn!("{}: the bag tables: {e}", cfg.name)).ok()?;
+        match cfg.bag_db.clone().or_else(|| planet_db_path(cfg)) {
+            Some(path) => Store::file(&path, &cfg.bag_import, &cfg.name),
+            None => Store::ready(Held::Shared(world_db), "the world's database".to_string(), cfg.bag_import.clone(), &cfg.name),
+        }
+    }
+
+    /// Opens the bag database at `path`, which other worlds and the host may be writing too, with
+    /// `imports` as the older files to copy from; `who` names the caller in the log.
+    pub(crate) fn file(path: &Path, imports: &[PathBuf], who: &str) -> Option<Store<'a>> {
+        let c = Connection::open(path).map_err(|e| tracing::warn!("{who}: the bag database {}: {e}", path.display())).ok()?;
+        // another world of the host may be writing: wait a little rather than lose the change
+        let _ = c.busy_timeout(Duration::from_secs(1));
+        // as the world's databases are: a reader (a join on the world thread) then never waits on another world's writer
+        let _ = c.execute_batch("PRAGMA journal_mode=WAL;");
+        let imports = imports.iter().filter(|p| p.as_path() != path).cloned().collect();
+        Store::ready(Held::Own(c), path.display().to_string(), imports, who)
+    }
+
+    fn ready(db: Held<'a>, named: String, imports: Vec<PathBuf>, who: &str) -> Option<Store<'a>> {
+        let store = Store { db, named, imports };
+        store.conn().execute_batch(SCHEMA).map_err(|e| tracing::warn!("{who}: the bag tables: {e}")).ok()?;
         Some(store)
     }
 
-    fn conn(&self) -> &Connection {
+    pub(crate) fn conn(&self) -> &Connection {
         match &self.db {
             Held::Own(c) => c,
             Held::Shared(c) => c,
@@ -232,9 +241,12 @@ impl<'a> Store<'a> {
         let mut found = false;
         for path in &self.imports {
             // a file that cannot be read stops the import: better no bag now than a second purse
-            let Some(rows) = old_rows(path, a).inspect_err(|e| tracing::warn!("the bag import file {} could not be read: {e}", path.display()))? else { continue };
-            for (item, count) in rows {
+            let Some(old) = old_bag(path, a).inspect_err(|e| tracing::warn!("the bag import file {} could not be read: {e}", path.display()))? else { continue };
+            for (item, count) in old.rows {
                 tx.execute("INSERT OR IGNORE INTO player_bag(account, item, count) VALUES (?1, ?2, ?3)", params![a, item, count])?;
+            }
+            if let Some(layout) = old.layout {
+                tx.execute("INSERT OR IGNORE INTO player_bag_layout(account, layout) VALUES (?1, ?2)", params![a, layout])?;
             }
             found = true;
             break;
@@ -247,21 +259,32 @@ impl<'a> Store<'a> {
     }
 }
 
-/// The account's rows in an older database's `player_bag`; None if the file, the table or the rows
-/// are not there. Opened read-only, so a missing file is not made.
-fn old_rows(path: &Path, a: i64) -> rusqlite::Result<Option<Vec<(String, i64)>>> {
+/// An account's bag as an older database kept it.
+struct OldBag {
+    rows: Vec<(String, i64)>,
+    /// the Character page's arrangement, if one was stored beside the rows
+    layout: Option<String>,
+}
+
+/// The account's rows in an older database's `player_bag`, with its arrangement; None if the file,
+/// the table or the rows are not there. Opened read-only, so a missing file is not made.
+fn old_bag(path: &Path, a: i64) -> rusqlite::Result<Option<OldBag>> {
     if !path.is_file() {
         return Ok(None);
     }
     let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
     let _ = db.busy_timeout(Duration::from_secs(1));
-    let table = db.query_row("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'player_bag'", [], |_| Ok(())).optional()?;
-    if table.is_none() {
+    let has = |table: &str| db.query_row("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1", [table], |_| Ok(())).optional().map(|t| t.is_some());
+    if !has("player_bag")? {
         return Ok(None);
     }
     let mut q = db.prepare("SELECT item, count FROM player_bag WHERE account = ?1")?;
     let rows = q.query_map([a], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok((!rows.is_empty()).then_some(rows))
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    let layout = if has("player_bag_layout")? { db.query_row("SELECT layout FROM player_bag_layout WHERE account = ?1", [a], |r| r.get(0)).optional()? } else { None };
+    Ok(Some(OldBag { rows, layout }))
 }
 
 fn held(n: i64) -> u32 {

@@ -4,8 +4,15 @@ version.workspace = true
 edition.workspace = true
 description = "A Vox world on screen: blocks, sky and weather, portals, the link to a world server, walking and building. Shared by the desktop app and the player client (desktop and browser)."
 
+[features]
+# NVIDIA DLSS Super Resolution for `--upscaler dlss` (RTX GPUs, Vulkan, Windows/Linux). Off by default:
+# it needs the NVIDIA DLSS SDK at build time (the DLSS_SDK environment variable) and its runtime
+# library beside the program; see docs/upscaling.md. Without it `--upscaler dlss` falls back to FSR 2.
+dlss = ["bevy/dlss", "dep:uuid"]
+
 [dependencies]
 bevy.workspace = true
+uuid = { version = "1", optional = true }
 vox-core.workspace = true
 vox-format.workspace = true
 vox-art = { path = "../vox-art" }

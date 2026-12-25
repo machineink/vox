@@ -96,6 +96,8 @@ mod urn;
 pub use oauth::{OAuthClient, OAuthKey};
 pub mod packs;
 mod rescale;
+mod outfits;
+mod bag;
 pub mod reports;
 mod support;
 mod structures;
@@ -194,6 +196,8 @@ pub fn world_id(name: &str) -> String {
 struct Catalogue {
     characters: Vec<Value>,
     wardrobe: Vec<Value>,
+    /// body shape by model file name (data/body_fit.json); an empty object when the file is missing
+    body_fit: Value,
     /// models by path
     models: Vec<String>,
     /// wardrobe item id → slot
@@ -211,12 +215,17 @@ impl Catalogue {
         };
         let characters = read("characters.json", "characters");
         let wardrobe = read("wardrobe.json", "items");
+        let body_fit = std::fs::read_to_string(data.join("body_fit.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+            .filter(Value::is_object)
+            .unwrap_or_else(|| json!({}));
         let models = characters.iter().filter_map(|c| c.get("model")?.as_str().map(String::from)).collect();
         let slots = wardrobe
             .iter()
             .filter_map(|i| Some((i.get("id")?.as_str()?.to_string(), i.get("slot")?.as_str()?.to_string())))
             .collect();
-        Catalogue { characters, wardrobe, models, slots }
+        Catalogue { characters, wardrobe, body_fit, models, slots }
     }
 
     /// A character as asked for, if it's one you can be (ADR 0022). A bare id is one of the game's
