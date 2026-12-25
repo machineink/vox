@@ -305,8 +305,8 @@ if scene == "shapes":
 if scene.startswith("fires"):
     # fire blocks on the grass (its top is y -1), at y 0: one alone, a row of four, a 10 by 6 patch
     # (bigger than the 8 a flame merges to), and a 7 by 4 patch over the chunk edge at x 32
-    cells = [[8, 0, -3, "fire"]]
-    cells += [[x, 0, -3, "fire"] for x in range(11, 15)]
+    cells = [[3, 0, 2, "fire"]]
+    cells += [[x, 0, 2, "fire"] for x in range(11, 15)]
     cells += [[x, 0, z, "fire"] for x in range(18, 28) for z in range(-9, -3)]
     cells += [[x, 0, z, "fire"] for x in range(29, 36) for z in range(-9, -5)]
     d.setdefault("blocks", []).extend(cells)

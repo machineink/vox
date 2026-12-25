@@ -1022,7 +1022,7 @@ pub(crate) fn flame_cell(out: &mut MeshData, p: IVec3, n: u8, s: f32) {
                 out.nrm.push(if flip { (-nrm).to_array() } else { nrm.to_array() });
                 out.uv.push([u, v]);
                 out.tan.push([along.x, along.y, along.z, 1.0]);
-                out.col.push([seed, 1.0, 1.0, 1.0]);
+                out.col.push([seed, 1.0 + 0.8 * t, 1.0, 1.0]);
             }
             if flip {
                 out.idx.extend_from_slice(&[base, base + 2, base + 1, base, base + 3, base + 2]);
