@@ -26,8 +26,9 @@
 //! the same ground across the crossing. Worlds without either are unchanged.
 //!
 //! A world can also set how its water looks (`"water": {"colour": [r, g, b], "swell": metres,
-//! "opacity": 0-1}`): the colour it's tinted, how high its swell rolls, and how much it hides
-//! what's under it (see `shaders/water.wesl`).
+//! "opacity": 0-1, "regions": 0-1}`): the colour it's tinted, how high its swell rolls, how much it
+//! hides what's under it, and how much one stretch of sea differs from the next in roughness and
+//! colour ([`crate::water::water_region`]; see `shaders/water.wesl`).
 //!
 //! Either way the same sky (without its small detail) is drawn into an environment map, so the
 //! whole sky lights the world softly and shows in glass, metal and water; haze takes the

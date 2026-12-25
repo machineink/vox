@@ -85,12 +85,12 @@ impl bevy::pbr::MaterialExtension for WaterExt {
 /// The size (m) of a cell of the sea's regions; the shader's `REGION_M` is the same. A planet's
 /// tile is a whole number of them across (256 m of quarter-metre blocks, 512 m of half-metre
 /// ones), so the field meets itself where the map wraps.
-pub const REGION_M: f32 = 256.0;
+pub const REGION_M: f32 = 128.0;
 
 /// The shader's `region`: x, y the world's own origin in the field (cells), z how many cells the
 /// field takes to come round again west to east (0: never), w how strong the regions are (0-1).
 /// Tiles of one planet read one field: without the origin the sea would change its look as you
-/// crossed from a tile to the next, because each tile counts its blocks from its own corner.
+/// crossed from a tile to the next, because each tile counts its blocks from its own middle.
 /// `block_m` is the world's block size.
 pub fn water_region(source: Option<&Source>, block_m: f32, strength: f32) -> Vec4 {
     let Some(Source::Planet { planet, origin, .. }) = source else { return Vec4::new(0.0, 0.0, 0.0, strength) };

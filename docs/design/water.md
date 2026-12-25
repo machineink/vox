@@ -349,6 +349,14 @@ setting (`outdoors.rs:1266-1274`) moves both. **The Sea shows no depth gradient*
 is near 1 past 5 cm and the deep colour is that times `(0.35, 0.6, 0.8)`. The depth check is on a
 lake (a `home` tile). The constants are starting points to tune by eye (beads 16 and 17).
 
+**Regions.** One stretch of sea differs from the next in how rough it is and in its deep colour. It
+is still one material: the shader reads two noise fields at the fragment's place (128 m cells,
+`region_field` in `water.wesl`), which hold still. The uniform at binding 106 places the world in the
+fields (`water_region`, `crates/vox-world/src/water.rs`): the tiles of a planet share one field, which
+comes round with the map, so nothing changes at a tile's edge. The colour is a factor on the world's
+own. A world's `regions` setting (0 to 1, default 1) says how strong they are. The fields are noise:
+they do not know where the bays or the currents are.
+
 **Edge fade and foam.**
 
 - The shore fades by itself (`a` is 0 at depth 0). Shore foam: `smoothstep(0.5, 0.0, d) * streak(p, t)`, a moving stripe of noise (reuse `vnoise`,
