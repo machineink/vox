@@ -14,7 +14,7 @@ use bevy::prelude::*;
 use vox_core::state::{ChunkStates, Kind};
 use vox_core::world::{Cell, ChunkKey};
 
-use crate::blocks::{Blocks, MeshData, MeshPart, PartMaterials, Palette, flame_patches, insert_part};
+use crate::blocks::{Blocks, MeshData, MeshPart, PartMaterials, Palette, flame_cell, flame_neighbours, insert_part};
 use crate::client::WorldClient;
 
 /// Most chunks' flame meshes rebuilt in a frame; the rest wait for the next.
@@ -41,13 +41,21 @@ pub fn flame_cells(cells: &[Cell], solid: impl Fn(Cell) -> bool) -> Vec<Cell> {
     cells.iter().map(|c| [c[0], c[1] + 1, c[2]]).filter(|above| !solid(*above)).collect()
 }
 
-/// The flame mesh over some flame cells (from [`flame_cells`]), neighbouring cells merged into one
-/// flame (`blocks::flame_patches`), at `size` world units a block (the
-/// palette's), in world positions (as the chunk meshes are).
-pub fn flame_mesh(cells: &[Cell], size: f32) -> MeshData {
+/// How many of its eight neighbours on its level are flame too, for each of some flame cells (from
+/// [`flame_cells`]); `has` says whether a cell anywhere holds flame, so a chunk's flames follow the
+/// fire next door.
+pub fn flame_reach(cells: &[Cell], has: impl Fn(Cell) -> bool) -> Vec<u8> {
+    cells.iter().map(|c| flame_neighbours(IVec3::from(*c), |p| has(p.to_array()))).collect()
+}
+
+/// The flame mesh over some flame cells (from [`flame_cells`], with their [`flame_reach`]), at
+/// `size` world units a block (the palette's), in world positions (as the chunk meshes are). A cell
+/// with fire beside it reaches into the next and stands taller (`blocks::flame_cell`).
+pub fn flame_mesh(cells: &[Cell], reach: &[u8], size: f32) -> MeshData {
     let mut out = MeshData::default();
-    let cells: Vec<IVec3> = cells.iter().map(|c| IVec3::from(*c)).collect();
-    flame_patches(&mut out, &cells, size);
+    for (c, n) in cells.iter().zip(reach) {
+        flame_cell(&mut out, IVec3::from(*c), *n, size);
+    }
     out
 }
 
@@ -69,7 +77,7 @@ impl FireDirty {
 pub struct FireDraw {
     /// the world these are for: a new world drops them all
     world: Option<String>,
-    chunks: HashMap<ChunkKey, (Entity, Vec<Cell>)>,
+    chunks: HashMap<ChunkKey, (Entity, Vec<(Cell, u8)>)>,
     /// the [`FireDirty`] count the last full scan saw (none: scan)
     seen: Option<u64>,
 }
@@ -123,7 +131,12 @@ pub fn draw_fire(
             continue;
         }
         live.insert(k);
-        if fire.chunks.get(&k).is_some_and(|(_, shown)| *shown == cells) {
+        // a cell's flame follows the fire round it, across chunk edges too: a flame cell is the cell
+        // above a burning one, with no block in it
+        let has = |c: Cell| confirmed.state([c[0], c[1] - 1, c[2]], Kind::Burning) > 0 && !confirmed.solid(c);
+        let reach = flame_reach(&cells, has);
+        let shown_now: Vec<(Cell, u8)> = cells.iter().copied().zip(reach.iter().copied()).collect();
+        if fire.chunks.get(&k).is_some_and(|(_, shown)| *shown == shown_now) {
             continue;
         }
         if rebuilt == REBUILDS_PER_FRAME {
@@ -131,11 +144,11 @@ pub fn draw_fire(
             continue;
         }
         rebuilt += 1;
-        let mesh = flame_mesh(&cells, pal.size);
+        let mesh = flame_mesh(&cells, &reach, pal.size);
         let mut e = commands.spawn(Name::new(format!("fire {:?}", k.0)));
         insert_part(&mut e, &mats, &mut meshes, MeshPart::Flame, mesh);
         let e = e.id();
-        if let Some((old, _)) = fire.chunks.insert(k, (e, cells)) {
+        if let Some((old, _)) = fire.chunks.insert(k, (e, shown_now)) {
             commands.entity(old).try_despawn();
         }
     }
@@ -358,39 +371,63 @@ mod tests {
 
     #[test]
     fn each_burning_cell_is_four_flame_quads() {
-        let m = flame_mesh(&[[0, 0, 0], [3, 1, 2]], 0.25);
+        let m = mesh_of(&[[0, 0, 0], [3, 1, 2]], 0.25);
         assert_eq!(m.faces(), 8);
         assert!(m.pos.iter().all(|p| p.iter().all(|v| v.is_finite())));
     }
 
-    #[test]
-    fn flames_side_by_side_are_one_flame() {
-        // a lone cell is the crossed pair (4 quads); two in a row are one patch: a plane along the
-        // row and one across each cell, each both ways round, with no gap at the join
-        let one = flame_mesh(&[[0, 0, 0]], 1.0);
-        assert_eq!(one.faces(), 4);
-        let row = flame_mesh(&[[0, 0, 0], [1, 0, 0]], 1.0);
-        assert_eq!(row.faces(), (1 + 2) * 2);
-        let xs = row.pos.iter().map(|p| p[0]);
-        assert!(xs.clone().fold(f32::MAX, f32::min) < 0.2 && xs.fold(f32::MIN, f32::max) > 1.8);
-        // the long plane runs the whole row: its green says it spans two blocks
-        assert!(row.col.iter().any(|c| c[1] == 2.0));
-        // cells that only touch at a corner, or on different levels, stay apart
-        assert_eq!(flame_mesh(&[[0, 0, 0], [1, 0, 1]], 1.0).faces(), 8);
-        assert_eq!(flame_mesh(&[[0, 0, 0], [0, 1, 0]], 1.0).faces(), 8);
+    /// The flame mesh of some flame cells, each one's reach read from the same cells.
+    fn mesh_of(cells: &[Cell], size: f32) -> MeshData {
+        let reach = flame_reach(cells, |c| cells.contains(&c));
+        flame_mesh(cells, &reach, size)
+    }
+
+    fn top_of(m: &MeshData) -> f32 {
+        m.pos.iter().map(|p| p[1]).fold(f32::MIN, f32::max)
     }
 
     #[test]
-    fn merged_flames_do_not_depend_on_the_order_and_cover_the_patch() {
-        let cells: Vec<Cell> = (0..6).flat_map(|x| (0..3).map(move |z| [x, 4, z])).collect();
-        let mut rev = cells.clone();
-        rev.reverse();
-        let (a, b) = (flame_mesh(&cells, 0.25), flame_mesh(&rev, 0.25));
-        assert_eq!(a.pos, b.pos);
-        // the flames cover the whole patch
-        let (xs, zs) = (a.pos.iter().map(|p| p[0]), a.pos.iter().map(|p| p[2]));
-        assert!(xs.clone().fold(f32::MAX, f32::min) < 0.05 && xs.fold(f32::MIN, f32::max) > 1.45);
-        assert!(zs.clone().fold(f32::MAX, f32::min) < 0.05 && zs.fold(f32::MIN, f32::max) > 0.7);
+    fn a_lone_flame_is_the_crossed_pair_and_a_flame_with_fire_beside_it_reaches_out() {
+        let one = mesh_of(&[[0, 0, 0]], 1.0);
+        assert_eq!(one.faces(), 4);
+        assert!((top_of(&one) - 1.45).abs() < 1e-5);
+        let (lo, hi) = (one.pos.iter().map(|p| p[0]).fold(f32::MAX, f32::min), one.pos.iter().map(|p| p[0]).fold(f32::MIN, f32::max));
+        assert!((lo - 0.1).abs() < 1e-5 && (hi - 0.9).abs() < 1e-5);
+        // with fire beside it, the quads run out past the cell's own edge, into the next one's
+        let row = mesh_of(&[[0, 0, 0], [1, 0, 0], [2, 0, 0]], 1.0);
+        assert!(row.pos.iter().any(|p| p[0] < 0.0) && row.pos.iter().any(|p| p[0] > 3.0));
+        // cells that only touch at a corner count as beside; cells on another level do not
+        assert!(top_of(&mesh_of(&[[0, 0, 0], [1, 0, 1]], 1.0)) > 1.45);
+        assert!((top_of(&mesh_of(&[[0, 0, 0], [0, 1, 0]], 1.0)) - 2.45).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_patch_is_highest_in_the_middle_and_hides_the_cost_of_its_inside() {
+        let cells: Vec<Cell> = (0..7).flat_map(|x| (0..7).map(move |z| [x, 0, z])).collect();
+        let reach = flame_reach(&cells, |c| cells.contains(&c));
+        let height = |c: Cell| {
+            let i = cells.iter().position(|d| *d == c).unwrap();
+            top_of(&flame_mesh(&cells[i..=i], &reach[i..=i], 1.0))
+        };
+        // corner < edge < middle
+        assert!(height([0, 0, 0]) < height([3, 0, 0]) && height([3, 0, 0]) < height([3, 0, 3]));
+        // a cell with fire all round draws half the quads (one pair), so a patch of 49 costs well
+        // under 49 lone fires' 196 quads
+        let m = flame_mesh(&cells, &reach, 1.0);
+        assert!(m.faces() < 49 * 4 - 25 * 2 + 1);
+    }
+
+    #[test]
+    fn the_flame_does_not_depend_on_where_chunks_are_cut() {
+        // the same fire seen from two chunks: each cell's reach is read from the world, so the
+        // cells on either side of the line agree with a mesh made in one piece
+        let cells: Vec<Cell> = (30..35).map(|x| [x, 4, 0]).collect();
+        let reach = flame_reach(&cells, |c| cells.contains(&c));
+        let whole = flame_mesh(&cells, &reach, 1.0);
+        let left = flame_mesh(&cells[..2], &reach[..2], 1.0);
+        let right = flame_mesh(&cells[2..], &reach[2..], 1.0);
+        assert_eq!(whole.pos.len(), left.pos.len() + right.pos.len());
+        assert_eq!(reach, vec![1, 2, 2, 2, 1]);
     }
 
     #[test]
@@ -399,7 +436,7 @@ mod tests {
         let cells = flame_cells(&[[4, 9, 4], [5, 9, 4]], |c| c == [5, 10, 4]);
         assert_eq!(cells, vec![[4, 10, 4]]);
         // the flame's quads start at the top of the block (its cell's top, y + 1)
-        let m = flame_mesh(&cells, 0.25);
+        let m = mesh_of(&cells, 0.25);
         let lowest = m.pos.iter().map(|p| p[1]).fold(f32::INFINITY, f32::min);
         assert_eq!(lowest, 10.0 * 0.25);
     }

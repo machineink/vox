@@ -16,7 +16,7 @@
 //! The mesh draws only faces that can be seen, shades the corners where blocks meet (like light
 //! that can't get into a corner), and keeps glass in its own see-through mesh.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use bevy::{
@@ -968,16 +968,50 @@ impl MeshData {
 
 /// The level as two meshes: solid blocks, and glass. Only faces that can be seen are drawn; a
 /// corner where blocks meet is shaded darker.
-/// Two crossed quads through a block, each both ways round, a block and a half tall; uv runs
-/// 0-1 across and 0 (bottom) to 1 (top); the colour's red is a random seed per fire.
-pub(crate) fn flame_quads(out: &mut MeshData, p: IVec3, s: f32) {
+/// How many of a flame cell's eight neighbours on its level are flame too, by `has`. It is all a
+/// flame needs to know of the fire round it, so a chunk's flames only read one cell past its edge.
+pub(crate) fn flame_neighbours(p: IVec3, has: impl Fn(IVec3) -> bool) -> u8 {
+    let mut n = 0;
+    for dx in -1..=1 {
+        for dz in -1..=1 {
+            n += u8::from((dx, dz) != (0, 0) && has(p + IVec3::new(dx, 0, dz)));
+        }
+    }
+    n
+}
+
+/// Flames over some fire cells, each reaching into the ones next to it, so a patch burns as one
+/// body: a cell with fire beside it spreads its quads out past its own edges, into its neighbours'
+/// (no gap where two meet), and stands taller the more fire is round it (a patch is lowest at its
+/// rim and highest in the middle). A lone cell is exactly [`flame_quads`]. A cell with fire all
+/// round it is hidden by the others, so it draws one of its two crossed pairs, alternating by
+/// place, which keeps a big fire's fill cost near a lone fire's per block.
+/// `has` says whether a cell holds flame, whatever chunk it is in, so the result does not depend
+/// on where chunks are cut.
+pub(crate) fn flame_patches(out: &mut MeshData, cells: &[IVec3], has: impl Fn(IVec3) -> bool, s: f32) {
+    for &p in cells {
+        flame_cell(out, p, flame_neighbours(p, &has), s);
+    }
+}
+
+/// The flame of one cell with `n` of its eight neighbours burning (see [`flame_patches`]).
+pub(crate) fn flame_cell(out: &mut MeshData, p: IVec3, n: u8, s: f32) {
     let seed = {
         let h = (p.x as u32).wrapping_mul(73856093) ^ (p.y as u32).wrapping_mul(19349663) ^ (p.z as u32).wrapping_mul(83492791);
         (h % 1000) as f32 / 1000.0
     };
+    let t = f32::from(n) / 8.0;
     let o = p.as_vec3() * s;
-    let (y0, y1) = (o.y, o.y + 1.45 * s);
-    for (a, b) in [(Vec2::new(0.1, 0.1), Vec2::new(0.9, 0.9)), (Vec2::new(0.1, 0.9), Vec2::new(0.9, 0.1))] {
+    let (y0, y1) = (o.y, o.y + 1.45 * (1.0 + 0.9 * t * t) * s);
+    // how far in from the cell's edge the quads start: 0.1, and out past the edge with fire beside
+    let inset = 0.1 - 0.34 * (f32::from(n) / 3.0).min(1.0);
+    let (lo, hi) = (inset, 1.0 - inset);
+    let diagonals = [(Vec2::new(lo, lo), Vec2::new(hi, hi)), (Vec2::new(lo, hi), Vec2::new(hi, lo))];
+    let only = (n == 8).then_some(((p.x + p.z) & 1) as usize);
+    for (k, (a, b)) in diagonals.into_iter().enumerate() {
+        if only.is_some_and(|o| o != k) {
+            continue;
+        }
         let (a, b) = (Vec3::new(o.x + a.x * s, 0.0, o.z + a.y * s), Vec3::new(o.x + b.x * s, 0.0, o.z + b.y * s));
         let along = (b - a).normalize();
         let nrm = along.cross(Vec3::Y);
@@ -989,93 +1023,6 @@ pub(crate) fn flame_quads(out: &mut MeshData, p: IVec3, s: f32) {
                 out.uv.push([u, v]);
                 out.tan.push([along.x, along.y, along.z, 1.0]);
                 out.col.push([seed, 1.0, 1.0, 1.0]);
-            }
-            if flip {
-                out.idx.extend_from_slice(&[base, base + 2, base + 1, base, base + 3, base + 2]);
-            } else {
-                out.idx.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
-            }
-        }
-    }
-}
-
-/// The most blocks a merged flame spans across (and along): a bigger patch of fire is several.
-const FLAME_MERGE_MAX: i32 = 8;
-
-/// Flames over some fire cells, neighbours merged: a patch of fire cells side by side on one level is
-/// cut into rectangles (at most [`FLAME_MERGE_MAX`] a side), and each rectangle burns as one flame,
-/// its quads running unbroken from one edge to the other, so the fire has no gap where two blocks
-/// meet. A lone cell is the crossed pair [`flame_quads`] draws. The cut depends only on the set of
-/// cells, not on their order.
-pub(crate) fn flame_patches(out: &mut MeshData, cells: &[IVec3], s: f32) {
-    let mut left: Vec<IVec3> = cells.to_vec();
-    left.sort_by_key(|c| (c.y, c.x, c.z));
-    left.dedup();
-    let set: HashSet<IVec3> = left.iter().copied().collect();
-    let mut taken: HashSet<IVec3> = HashSet::new();
-    for &c in &left {
-        if taken.contains(&c) {
-            continue;
-        }
-        let free = |p: IVec3| set.contains(&p) && !taken.contains(&p);
-        // grow along x, then out along z while the whole row is free
-        let mut w = 1;
-        while w < FLAME_MERGE_MAX && free(c + IVec3::X * w) {
-            w += 1;
-        }
-        let mut d = 1;
-        while d < FLAME_MERGE_MAX && (0..w).all(|i| free(c + IVec3::new(i, 0, d))) {
-            d += 1;
-        }
-        for i in 0..w {
-            for k in 0..d {
-                taken.insert(c + IVec3::new(i, 0, k));
-            }
-        }
-        if w == 1 && d == 1 {
-            flame_quads(out, c, s);
-        } else {
-            flame_rect(out, c, w, d, s);
-        }
-    }
-}
-
-/// One flame over a `w` x `d` rectangle of cells whose lowest corner cell is `p`: a plane along x
-/// through the middle of each row of cells, and one along z through each column, so the fire stands
-/// over the whole patch. The colour's green is how many blocks a plane
-/// spans (`shaders/flame.wesl` draws a wall of fire, tongues along its top, for more than one); a
-/// bigger patch burns a little higher.
-fn flame_rect(out: &mut MeshData, p: IVec3, w: i32, d: i32, s: f32) {
-    let seed = {
-        let h = (p.x as u32).wrapping_mul(73856093) ^ (p.y as u32).wrapping_mul(19349663) ^ (p.z as u32).wrapping_mul(83492791);
-        (h % 1000) as f32 / 1000.0
-    };
-    let o = p.as_vec3() * s;
-    let grow = 1.0 + 0.12 * (((w * d) as f32).sqrt() - 1.0);
-    let (y0, y1) = (o.y, o.y + 1.45 * grow * s);
-    let inset = 0.1;
-    // (start, end) of each plane, in world units, and the blocks it spans: one along x through the
-    // middle of each row of cells, one along z through each column
-    let mut planes = Vec::new();
-    for k in 0..d {
-        let z = o.z + (k as f32 + 0.5) * s;
-        planes.push((Vec3::new(o.x + inset * s, 0.0, z), Vec3::new(o.x + (w as f32 - inset) * s, 0.0, z), w as f32));
-    }
-    for i in 0..w {
-        let x = o.x + (i as f32 + 0.5) * s;
-        planes.push((Vec3::new(x, 0.0, o.z + inset * s), Vec3::new(x, 0.0, o.z + (d as f32 - inset) * s), d as f32));
-    }
-    for (a, b, span) in planes {
-        let along = (b - a).normalize();
-        let nrm = along.cross(Vec3::Y);
-        for flip in [false, true] {
-            let base = out.pos.len() as u32;
-            for (x, y, u, v) in [(a, y0, 0.0, 0.0), (b, y0, 1.0, 0.0), (b, y1, 1.0, 1.0), (a, y1, 0.0, 1.0)] {
-                out.pos.push([x.x, y, x.z]);
-                out.nrm.push(if flip { (-nrm).to_array() } else { nrm.to_array() });
-                out.uv.push([u, v]);
-                out.tan.push([along.x, along.y, along.z, 1.0]);
-                out.col.push([seed, span, 1.0, 1.0]);
             }
             if flip {
                 out.idx.extend_from_slice(&[base, base + 2, base + 1, base, base + 3, base + 2]);
@@ -1630,7 +1577,7 @@ fn mesh_cells_roofs(
         ];
         quad(&mut m.opaque, corners, (dir, udir, vdir), r, Place::Blocks([w as u8, h as u8]), [shade; 4], (md, light));
     }
-    flame_patches(&mut m.flame, &flames, s);
+    flame_patches(&mut m.flame, &flames, |p| flags.get(get(p) as usize).is_some_and(|f| f & FLAME != 0), s);
     m
 }
 
@@ -3879,7 +3826,7 @@ mod mesh_equality_tests {
                 quad(&mut m.opaque, corners, (dir, udir, vdir), r, Place::Blocks([w as u8, h as u8]), [shade; 4], (0, 0));
             }
         }
-        flame_patches(&mut m.flame, &flames, s);
+        flame_patches(&mut m.flame, &flames, |p| pal.def(get(p)).is_some_and(|d| d.flame), s);
         m
     }
 
