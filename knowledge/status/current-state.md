@@ -3,7 +3,7 @@ type: Status
 title: Current State of main (as of 2026-12-20)
 description: "A dated snapshot of main (2026-12-20, release 0.8.6 prepared, launcher 0.3.6 released): maturity, metrics, what ships, what is unverified and what waits on the owner."
 tags: [status, snapshot, main]
-generated: { by: agent/mcp, at: "2026-12-20T23:01:36Z" }
+generated: { by: agent/mcp, at: "2026-12-25T05:44:23Z" }
 status: stable
 stale_after: 2027-01-03
 ---
@@ -19,7 +19,7 @@ Wearable outfits (`decisions/wearable-outfits`, `docs/design/wearable-outfits.md
 | Measure | Value |
 | --- | --- |
 | Protocol | 21 (21: the server builds each player's look, ADR 0022); neighbour link 3 |
-| Official pack | `vox` version 8, id `8932829d…` |
+| Official pack | `vox` version 8, id `8932829d…` (with M1, not released yet: version 12, id `44fc595e…`, and protocol 22; [M1 as built](m1-outcome-2026-12-24.md)) |
 | Launcher | 0.3.6 |
 | R2 buckets | `vox-packs`, `vox-dl`, `vox-originals`, `vox-support` (30-day rule), `vox-symbols`, `vox-data` |
 
@@ -34,7 +34,7 @@ Summaries of 0.4.x to 0.8.5 are in their release notes (`docs/releases/`) and th
 
 ## Next
 - A launcher with `INVENTORY_TAB` on, once 0.8.6 is live on vox.fail.
-- The belt and the held tool in the game (bead `vox-ybi.23`, protocol 22).
+- The belt and the held tool in the game (bead `vox-ybi.23`).
 
 # Related Concepts
 - [Wearable outfits](../decisions/wearable-outfits.md): what 0.8.6 and launcher 0.3.6 ship

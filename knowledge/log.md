@@ -1,3 +1,8 @@
+## 2026-12-25
+* **Update** [2026-12-25T05:44:23Z]: Updated concept `status/m1-outcome-2026-12-24.md`. — Numbers after merging main; two lessons.
+* **Update** [2026-12-25T05:44:23Z]: Updated concept `status/current-state.md`. — What M1 changes, not released.
+* **Update** [2026-12-25T05:44:23Z]: Updated concept `decisions/wearable-outfits.md`. — The bag is in bags.db since M1.
+
 ## 2026-12-24
 * **Update** [2026-12-24T17:33:31Z]: Updated concept `status/m1-plan-2026-12-20.md`. — M1 is built; points to the outcome.
 * **Creation** [2026-12-24T17:33:31Z]: Documented concept `status/m1-outcome-2026-12-24.md` (M1 as Built (2026-12-24): The First Playable Slice).
