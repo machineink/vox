@@ -318,6 +318,8 @@ pub struct Outdoors {
     density: Option<Handle<Image>>,
     detail: Vec<f32>,
     last_bake: f32,
+    /// the swell's height now (m): eases towards [`swell_for_wind`] so a change of weather rolls in
+    swell_now: f32,
     baked_at: Vec3,
     /// the next fog texture, a few rows a frame ([`FOG_ROWS_PER_FRAME`])
     fog_bake: Option<FogBake>,
@@ -396,6 +398,7 @@ impl Default for Outdoors {
             density: None,
             detail: Vec::new(),
             last_bake: f32::NEG_INFINITY,
+            swell_now: -1.0,
             baked_at: Vec3::ZERO,
             fog_bake: None,
             floor: None,
@@ -1540,6 +1543,23 @@ impl Default for WaterLook {
     }
 }
 
+/// How high the swell rolls in a wind of `speed` m/s on a sea whose own (storm) swell is `world`
+/// metres. A fully developed sea's wave height is 0.21 v^2 / g, so the height goes with the square
+/// of the wind: it reaches the world's own at 12 m/s (a gale) and is a quarter of it, never less,
+/// in a breeze.
+pub fn swell_for_wind(world: f32, speed: f32) -> f32 {
+    world * (speed * speed / 144.0).clamp(0.25, 1.0)
+}
+
+/// `now` eased towards `target` over about 20 s (`dt` seconds since the last step). A negative
+/// `now` (not set yet) takes the target at once.
+pub fn ease_swell(now: f32, target: f32, dt: f32) -> f32 {
+    if now < 0.0 {
+        return target;
+    }
+    target + (now - target) * (-dt / 20.0).exp()
+}
+
 /// Where the water's swell fades out, as metres from the camera: from 0.6 of `view_m` (the reach
 /// of full detail) to none at `view_m`. Beyond full detail the water is flat ring water (the far
 /// field), so the swell must be gone there or the surface steps. With no rings there is no
@@ -2422,8 +2442,13 @@ pub fn weather_look(
         let speed = wind.length();
         let dir = if speed > 0.05 { wind / speed } else { Vec2::new(0.8, 0.6) };
         let wp = Vec4::new((0.5 + speed / 5.0).clamp(0.4, 2.5), 1.0, dir.x, dir.y);
-        // the swell rolls higher in a gale, never less than two thirds of the world's own
-        let lift = out.water.swell * (0.67 + (speed / 12.0).min(1.0) * 0.33);
+        // the swell follows the wind (Pierson-Moskowitz: height goes with wind speed squared),
+        // easing towards it: the shader's wavelength follows the height, so a jump would jerk
+        // every crest sideways
+        let target = swell_for_wind(out.water.swell, speed);
+        let dt = if out.last_bake.is_finite() { (now - out.last_bake).clamp(0.0, 1.0) } else { 0.0 };
+        out.swell_now = ease_swell(out.swell_now, target, dt);
+        let lift = out.swell_now;
         let [r, g, b] = out.water.tint;
         let tint = Color::srgba(r, g, b, 1.0);
         let (shallow, deep) = crate::blocks::water_colours(out.water.tint);

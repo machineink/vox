@@ -354,7 +354,10 @@ fn fragment(vertex_output: VertexOutput, @builtin(front_facing) is_front: bool) 
             let stripe = select(1.0, 0.5 + 0.5 * sin(across * 4.1 + 1.7 * sin(along * 0.35) + sin(across * 1.3)), streaks);
             // whitecaps on the crests; in a gale (wave height over 2) thin streaks everywhere
             let lanes = select(0.0, gale * 0.3 * smoothstep(0.75, 0.98, stripe) * (0.5 + 0.5 * sin(along * 0.11 + across * 0.07)), streaks);
-            crest = clamp(high * (0.5 + 0.5 * steep) * (0.55 + 0.45 * stripe) + lanes, 0.0, 1.0) * swell.y;
+            // whitecaps come with the wind: a quarter on a calm day, all of them from a fresh
+            // breeze (wave height 1.7, about 6 m/s) up
+            let caps = 0.25 + 0.75 * smoothstep(1.1, 1.7, waves.x);
+            crest = clamp(high * caps * (0.5 + 0.5 * steep) * (0.55 + 0.45 * stripe) + lanes, 0.0, 1.0) * swell.y;
         }
         // shore foam: streaks drifting with the wind where the water is a film (its width is
         // water_numbers.z); flow foam on fast water, and white on a foot (bit 8)
