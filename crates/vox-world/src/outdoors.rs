@@ -320,6 +320,8 @@ pub struct Outdoors {
     last_bake: f32,
     /// the swell's height now (m): eases towards [`swell_for_wind`] so a change of weather rolls in
     swell_now: f32,
+    /// when `swell_now` was last eased (s): its own clock, since `last_bake` is also the fog's
+    swell_at: f32,
     baked_at: Vec3,
     /// the next fog texture, a few rows a frame ([`FOG_ROWS_PER_FRAME`])
     fog_bake: Option<FogBake>,
@@ -399,6 +401,7 @@ impl Default for Outdoors {
             detail: Vec::new(),
             last_bake: f32::NEG_INFINITY,
             swell_now: -1.0,
+            swell_at: 0.0,
             baked_at: Vec3::ZERO,
             fog_bake: None,
             floor: None,
@@ -2447,7 +2450,8 @@ pub fn weather_look(
         // lengths come from the world's own swell (`swell_fade.z`), because a length that moved
         // would turn every crest's phase by an amount that grows with the distance from the origin
         let target = swell_for_wind(out.water.swell, speed);
-        let dt = if out.last_bake.is_finite() { (now - out.last_bake).clamp(0.0, 1.0) } else { 0.0 };
+        let dt = (now - out.swell_at).clamp(0.0, 1.0);
+        out.swell_at = now;
         out.swell_now = ease_swell(out.swell_now, target, dt);
         let lift = out.swell_now;
         let [r, g, b] = out.water.tint;
