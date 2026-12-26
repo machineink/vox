@@ -38,22 +38,14 @@
 //! The flag is on by default (vox-1eg.22; `off` goes back to the poses). The gate for it:
 //! `walk_diverge_max_m` in shadow mode (`--authoritative-moves off`, `--shadow-walk on`, a real client
 //! sending `Input`; `tools/dev/walk_gate.sh`) stays below 0.05 m on a walk through trees and stairs
-//! (the bots' figure is a load number, not this gate). On 2026-12-25 it passed 13 runs of
-//! 16 (docs/design/load-test-2026-12-20.md). Still open with it on:
+//! (the bots' figure is a load number, not this gate). On 2026-12-25 it passed 14 runs of
+//! 18 (docs/design/load-test-2026-12-20.md). Still open with it on:
 //! - A pose's blob is not decoded here. Junk, or a blob that repeats one old tick, counts as showing
 //!   the player though no other client can draw it (vox-1eg.17).
 //! - The client sends no pose until its avatar has loaded, so until then a walking player is pulled
 //!   back; at 2 to 3 frames a second some commands outlive the last pose and are let go (vox-1eg.17).
 //! - A silent player hangs: with no commands, or no pose, the body is not stepped, so there is no
 //!   gravity and one who stops in mid-air stays there (the pose's path allowed the same).
-//! - In two cases the client moves its own body and the server's walk does not learn of it, so the
-//!   first `Moved` pulls the player back (vox-1eg.20). Shadow mode cannot show them: there the walk
-//!   takes the pose, before its first command and after a gap.
-//!   - A held crossing that is slow to dial while the player walks: of more than about 20 waiting
-//!     commands (a third of a second) a new walk drops the oldest, and of more than 32 the client
-//!     sends none.
-//!   - The client's step out of a doorway on arrival (`step_out_after_arrival`) sends no command, so
-//!     the server's body stays in the doorway.
 //!
 //! The commands are spent against the server's own clock, never faster than real time: a bank
 //! earns [`STEP_HZ`] steps a second (read from the fast tick's step) plus [`BANK_SLACK`] of slack,

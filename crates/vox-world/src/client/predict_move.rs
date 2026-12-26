@@ -55,6 +55,12 @@ pub const BLEND_S: f64 = 0.1;
 /// to stay under the server's cap on messages.
 const MAX_INPUT_MESSAGES: usize = 2;
 
+/// The most commands walked while a crossing's new link has not said hello. They all wait to be
+/// sent, and the server's new walk steps this many in its first tick (its bank starts with 6 steps
+/// and earns 2.4 a tick at 25 Hz, `world/walk.rs`). More would leave it that far behind for good, near where it
+/// drops commands and `Moved` pulls the body back, so the body stands until the link is up (vox-1eg.20).
+pub const HELD_CMDS: usize = 8;
+
 /// A step's worth of slack when counting, so that sixty frames of 1/60 s make sixty steps and not
 /// fifty-nine (an `f32` sum of sixty sixtieths falls a hair short of one second).
 const SLACK: f32 = 1e-3;
@@ -100,6 +106,30 @@ impl Predict {
         // (never below zero: the slack may have counted a step a hair early)
         self.accum = (self.accum - steps as f32 * STEP_S).max(0.0);
         steps
+    }
+
+    /// The steps of `steps` to walk now: with `waiting_on_link` (crossing to a world that has
+    /// not been said hello to) only while no more than [`HELD_CMDS`] wait to be sent. A body held
+    /// there is drawn where it stands, with no time kept, so it does not shake between its last two places.
+    pub fn held_steps(&mut self, steps: u32, waiting_on_link: bool) -> u32 {
+        if !waiting_on_link {
+            return steps;
+        }
+        if self.full() {
+            self.accum = 0.0;
+            self.render_from = self.render_to;
+            return 0;
+        }
+        steps.min((HELD_CMDS - self.unsent()) as u32)
+    }
+
+    /// Whether as many commands wait to be sent as a crossing may walk ahead ([`HELD_CMDS`]).
+    pub fn full(&self) -> bool {
+        self.unsent() >= HELD_CMDS
+    }
+
+    fn unsent(&self) -> usize {
+        self.seq.wrapping_sub(self.rec.sent_next) as usize
     }
 
     /// How far between the last two places the frame is, 0 to 1.
@@ -153,11 +183,10 @@ impl Predict {
 
     /// The commands not sent yet, oldest first, as the `ToServer::Input` messages to send now: each
     /// the number of its first command and at most [`MAX_INPUT_CMDS`] of them. When more wait than
-    /// [`MAX_INPUT_MESSAGES`] can hold (a crossing that took long to dial), none is sent, and the
-    /// next commands start the server's stream from there, as a break: a part of them would leave its
-    /// walk short of the missing steps, with nothing to show it. In shadow mode the pose that follows
-    /// places the server's walk. With `--authoritative-moves` it does not (an owned walk is never
-    /// moved to a pose), so the first `Moved` pulls the body back to the server's (vox-1eg.20).
+    /// [`MAX_INPUT_MESSAGES`] can hold, none is sent, and the next commands start the server's
+    /// stream from there, as a break: a part of them would leave its walk short of the missing
+    /// steps, with nothing to show it. A slow crossing does not come to that: the walk is held at
+    /// [`HELD_CMDS`] until the link is up ([`Predict::held_steps`]).
     pub fn take_input(&mut self) -> Vec<(u32, Vec<MoveCmd>)> {
         let fresh = self.seq.wrapping_sub(self.rec.sent_next) as usize;
         self.rec.sent_next = self.seq;
@@ -419,6 +448,34 @@ mod tests {
         let total: f32 = frames.iter().sum();
         let steps = steps_over(&frames);
         assert!((steps as f32 - total * 60.0).abs() < 1.0, "{steps} steps for {total} s");
+    }
+
+    #[test]
+    fn predict_move_a_crossing_not_yet_greeted_walks_only_what_the_server_takes() {
+        let mut p = Predict::default();
+        let mut walked = 0;
+        // a second of frames while the new link dials
+        for _ in 0..60 {
+            let steps = p.advance(STEP_S, true);
+            for _ in 0..p.held_steps(steps, true) {
+                p.push(MoveCmd::default());
+                walked += 1;
+            }
+        }
+        assert_eq!(walked, HELD_CMDS);
+        // held, it is drawn still, whatever part of a step the frames are
+        p.moved([0.0; 3], [1.0, 0.0, 0.0]);
+        for _ in 0..10 {
+            let steps = p.advance(STEP_S * 0.4, true);
+            assert_eq!(p.held_steps(steps, true), 0);
+            assert!(p.full(), "on a frame too short for a step too");
+            assert_eq!(p.drawn([1.0, 0.0, 0.0]), [1.0, 0.0, 0.0]);
+        }
+        // what waited goes in one message, none dropped, and the walk goes on
+        let sent = p.take_input();
+        assert_eq!(sent.iter().map(|(_, c)| c.len()).sum::<usize>(), HELD_CMDS);
+        assert_eq!(p.held_steps(3, true), 3);
+        assert_eq!(p.held_steps(30, false), 30, "a link that is up is not held");
     }
 
     #[test]
@@ -692,7 +749,7 @@ mod tests {
         let mut p = Predict::default();
         walk(&mut p, standing(), 32);
         assert_eq!(sizes(&p.take_input()), [(0, MAX_INPUT_CMDS), (16, MAX_INPUT_CMDS)]);
-        // commands logged while a held crossing dialled: no part of them goes
+        // more commands logged than two messages hold (a stall): no part of them goes
         walk(&mut p, standing(), 40);
         assert!(p.take_input().is_empty());
         let next = p.seq;

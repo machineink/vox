@@ -600,7 +600,14 @@ pub fn controls(
     // draws the body between its last two places (none while the editor's view is on: the body
     // stands still)
     let frame = real.delta_secs().min(predict_move::MAX_FRAME_S);
-    let steps = w.predict.advance(frame, !view_on) as usize;
+    let steps = w.predict.advance(frame, !view_on);
+    // crossing to a world not yet greeted: what is walked now waits to be sent, so only so much
+    let waiting = w.travelling() && !w.session.greeted();
+    let steps = w.predict.held_steps(steps, waiting) as usize;
+    if steps == 0 && waiting && w.predict.full() {
+        // held: standing, so the clip does not walk in place
+        w.velocity = [0.0; 3];
+    }
     // the editor's view holds the body still: it starts again from rest, not at its old speed
     if view_on {
         w.move_v = [0.0; 2];

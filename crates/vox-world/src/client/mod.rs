@@ -1089,9 +1089,9 @@ impl WorldClient {
     }
 
     /// The doorway step for an arrival whose portals came after its Welcome (`arrive` found none
-    /// then): once they are known, step out of the doorway you stand in onto the side you face
-    /// (`step_out`). The facing stays. Only while you are still where you came out; after that you
-    /// walk on as you are.
+    /// then): once they are known, walk out of the doorway you stand in onto the side you face
+    /// (`step_out`), as move commands, so the server's walk takes the same steps (vox-1eg.20).
+    /// Only while you are still where you came out; after that you walk on as you are.
     pub(crate) fn step_out_after_arrival(&mut self) {
         let Some(at) = self.arrived_at.take() else { return };
         let pos = self.body.pos;
@@ -1100,7 +1100,7 @@ impl WorldClient {
             return;
         }
         if let Some(p) = step_out(&self.portals, Vec3::from(pos), self.cam_yaw) {
-            self.body.pos = p.to_array();
+            self.goal = Some(p);
         }
     }
 

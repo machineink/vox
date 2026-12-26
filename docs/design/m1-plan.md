@@ -30,7 +30,7 @@ more coins in the bag after the boss than at the start) and the hand-in. It does
 authoritative movement: the rig runs `--trust-moves` (the script's `world:goto` needs it, `commands.rs:20-25`) so no player in it
 is owned by the server. Authoritative movement has A11 to A13's own tests, A16's load table
 for its cost, and its gate with a real client (`tools/dev/walk_gate.sh`,
-docs/design/load-test-2026-12-20.md, `vox-1eg.22`), passes 13 runs of 16 since 2026-12-25; it is on by default
+docs/design/load-test-2026-12-20.md, `vox-1eg.22`), passes 14 runs of 18 since 2026-12-25; it is on by default
 (section 9, risk 2).
 
 ## 3. Decisions the plan makes
@@ -407,10 +407,9 @@ it into `BodyView::bodies(at_time)`, so the rewind is wired in M1. It is asked o
    step: ship A1 to A6, A14 and A15 first. They carry the scaling gain and change no wire.
 2. **The acceptance does not test authority.** The M1 rig runs `--trust-moves`, so `m1.witness` never
    exercises authoritative movement: A11 to A13's own tests cover it, A16's load table gives its cost,
-   and the real-client gate (`walk_diverge_max_m` below 0.05 m) passed 13 runs of 16 on 2026-12-25 (the
-   others read 0.054 m), after a failed reading on 2026-12-23 (`vox-1eg.22`). The flag is on by default. Still open: a modified client can
-   walk unseen by sending junk poses (`vox-1eg.17`), and two client moves the server does not learn of
-   pull the player back (`vox-1eg.20`).
+   and the real-client gate (`walk_diverge_max_m` below 0.05 m) passed 14 runs of 18 on 2026-12-25 (the
+   others read 0.054 m), after a failed reading on 2026-12-23 (`vox-1eg.22`). The flag is on by default. The owner accepted that
+   reading. Still open: a modified client can walk unseen by sending junk poses (`vox-1eg.17`).
 3. **Decals on `BlockMaterial` are unverified.** B18 starts with a 30-minute spike. The fallback is a
    ground-draped mesh, which may look noisy on uneven terrain.
 4. **Quest and reward races.** D4 saves each book change as it happens (a step change is rare) and

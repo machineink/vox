@@ -245,6 +245,61 @@ async fn authoritative_move_a_portal_arrival_resets_the_state() {
     assert!(metres(t.at, predict(arrive, &cmds)) < 0.05, "at {:?} from {arrive:?}", t.at);
 }
 
+/// A crossing's ticket to `arrive`.
+fn ticket_to(arrive: [f32; 3]) -> String {
+    auth::sign_ticket(&Ticket { claims: Claims { expires: claims(7).issued + auth::TICKET_LIFETIME, ..claims(7) }, world: "test".into(), arrive, nonce: 12, motion: Motion::default() }, &key())
+}
+
+/// Arrives at `arrive` by a ticket, as a crossing does.
+async fn arrive_at(url: &str, arrive: [f32; 3]) -> Ws {
+    join(url, "Ann", Some(ticket_to(arrive))).await.0
+}
+
+/// A client crossing to a slow link holds its walk at `HELD_CMDS` (8, `client::predict_move`) and
+/// sends them, with the frame's own, right after its Hello; then it walks on at 60 a second. All of
+/// it is walked: nothing is dropped, so the body ends where the client's does.
+#[tokio::test(flavor = "multi_thread")]
+async fn authoritative_move_what_waited_for_a_crossings_link_is_all_walked() {
+    let (_s, url) = serve(config()).await;
+    let arrive = [40.5, 0.0, 40.5];
+    let (mut a, _) = connect_async(&url).await.unwrap();
+    send(&mut a, &ToServer::Hello { protocol: PROTOCOL, name: "Ann".into(), avatar: vec![], token: Some(ticket_to(arrive)), resume: None }).await;
+    let cmds = [forward(); 70];
+    let waited = 10;
+    send(&mut a, &ToServer::Input { first: 1, cmds: cmds[..waited].to_vec() }).await;
+    pose(&mut a).await;
+    let last = walk(&mut a, 1 + waited as u32, &cmds[waited..]).await;
+    let t = moved_to(&mut a, last).await;
+    assert!(metres(t.at, predict(arrive, &cmds)) < 0.05, "at {:?} from {arrive:?}", t.at);
+}
+
+/// The step out of a doorway on arrival, walked as the client's controls walk to a point: from
+/// half a metre behind the plane to half a metre past it. The server's body ends there too. (That the
+/// client asks for a walk and does not move its body is tested in vox-world's `client/tests.rs`.)
+#[tokio::test(flavor = "multi_thread")]
+async fn authoritative_move_a_step_out_walked_as_commands_is_followed() {
+    let (_s, url) = serve(config()).await;
+    let plane = 40.5;
+    let (arrive, out) = ([40.5, 0.0, plane - 2.0], plane + 2.0);
+    let mut a = arrive_at(&url, arrive).await;
+    let mut cmds: Vec<MoveCmd> = Vec::new();
+    for _ in 0..120 {
+        let left = out - predict(arrive, &cmds)[2];
+        if left < 0.4 {
+            break;
+        }
+        cmds.push(MoveCmd { dir: MoveCmd::quantise([0.0, (left / 2.0).clamp(0.35, 1.0)]), flags: 0 });
+    }
+    // and to a stop
+    cmds.extend([still(); 15]);
+    let here = predict(arrive, &cmds);
+    assert!((here[2] - out).abs() < 0.6, "the walk ends at the step's place: {here:?}");
+    let last = walk(&mut a, 1, &cmds).await;
+    let t = moved_to(&mut a, last).await;
+    assert!(t.at[2] > plane + 1.0, "left in the doorway: {:?}", t.at);
+    assert!(metres(t.at, here) < 0.05, "server {:?}, here {here:?}", t.at);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn authoritative_move_a_correct_after_a_respawn_resets_the_walk() {
     let (_s, url) = serve(config()).await;

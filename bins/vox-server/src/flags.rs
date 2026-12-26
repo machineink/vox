@@ -45,11 +45,7 @@
 //! - a player can walk before their avatar has loaded (the client sends no pose until then, so they
 //!   are pulled back), and at 2 to 3 frames a second: vox-1eg.17;
 //! - it is accepted that a silent player hangs: with no `Input`, or no pose, their body is not
-//!   stepped, so one who stops in mid-air stays there, as the pose's path allows too;
-//! - the server learns of every move the client makes on its own (vox-1eg.20). Today it misses two,
-//!   and shadow mode cannot show them (there the walk takes the pose): a held crossing slow to dial
-//!   while the player walks loses commands (more than about a third of a second's), and the step out
-//!   of a doorway on arrival sends none. Each ends with the player pulled back.
+//!   stepped, so one who stops in mid-air stays there, as the pose's path allows too.
 //!
 //! `--shadow-walk on|off` (off by default): for a player the server does not own, on steps a walk of
 //! their `Input` that only measures (the `walk_*` stats) and changes nothing for players. Turn it on

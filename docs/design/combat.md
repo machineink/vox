@@ -119,7 +119,7 @@ Turn-based needs none of this.
 **The owner's gate for `--authoritative-moves`.** A real client, in shadow mode
 (`--authoritative-moves off --shadow-walk on`, `tools/dev/walk_gate.sh`), keeps
 `walk_diverge_max_m` below 0.05 m, with no reseed, on a walk through trees and up and down stairs.
-It did not on 2026-12-23; on 2026-12-25 it did in 13 runs of 16
+It did not on 2026-12-23; on 2026-12-25 it did in 14 runs of 18 on Home
 ([load test, "Real-client gate"](load-test-2026-12-20.md#real-client-gate), `vox-1eg.22`), so the flag
 is on by default. The load bots' figure is not the gate. What is still open with it on is at the top of
 `world/walk.rs`.
