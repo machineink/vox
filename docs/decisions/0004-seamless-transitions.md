@@ -104,7 +104,8 @@ for a minute.
   world's chunks are what is on screen. With no prepared world, nothing is kept.
 - **Fail safe (4).** After a crossing that keeps ground under the arrival point, you walk on
   borrowed ground for up to 6 s (`HELD_FOR`) while the new world's welcome is awaited; after that
-  you wait as before.
+  you wait as before. (Since 2026-12-25, only the first 8 steps, about 0.13 s, until the new link has
+  said hello: the server's walk could not take more at once, `vox-1eg.20`.)
 
 ### Orbit to sea: two worlds, one fall
 

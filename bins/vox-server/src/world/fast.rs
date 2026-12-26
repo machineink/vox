@@ -89,21 +89,17 @@ impl WorldState {
         scale.blocks(vox_core::moves::Falling::from_settings(&self.applied).max_fall).max(scale.blocks(FOOT_SPEED_M))
     }
 
-    /// Keeps where each agent that can be hit stands, at the world clock, after the agents' tick
-    /// (10 Hz, which is as often as they move). An agent that is gone or down is forgotten, so the
-    /// map holds only those standing.
+    /// Keeps where each agent that is shown stands, at the world clock, after the agents' tick
+    /// (10 Hz, which is as often as they move): a hit is rewound from it, and the walk pushes a
+    /// player off where their client saw an agent. An agent that is gone or down is forgotten, so
+    /// the map holds only those standing.
     pub(super) fn record_agents(&mut self) {
         let (t, fastest) = (self.clock_s(), self.fastest_speed());
-        let bodies = self.agents.agents.bodies();
-        let live: HashSet<u32> = bodies.iter().filter_map(|b| match b.who {
-            Who::Agent(id) => Some(id),
-            Who::Player(_) => None,
-        }).collect();
+        let shown: Vec<(u32, [f32; 3])> = self.agents.agents.views().map(|a| (a.id.0, a.at)).collect();
+        let live: HashSet<u32> = shown.iter().map(|&(id, _)| id).collect();
         self.agent_history.retain(|id, _| live.contains(id));
-        for b in bodies {
-            if let Who::Agent(id) = b.who {
-                self.agent_history.entry(id).or_default().push(t, b.feet, fastest);
-            }
+        for (id, at) in shown {
+            self.agent_history.entry(id).or_default().push(t, at, fastest);
         }
     }
 

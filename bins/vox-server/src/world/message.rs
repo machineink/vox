@@ -362,9 +362,7 @@ impl WorldState {
                                 audit_paced(p, now, &format!("teleport from {} to {}", at_text(from), at_text(at)));
                             }
                         }
-                        if owned {
-                            self.back_to_start(conn, at, now);
-                        }
+                        self.back_to_start(conn, at, now);
                         // kept on every world: the fast tick sends it to those it is for (`replicate::pose_flush`),
                         // and a planet tile's neighbours' ghosts read it too (ghosts.rs, export_ghosts). A pose that
                         // comes before the next flush replaces this one: the newest wins. An owned player's

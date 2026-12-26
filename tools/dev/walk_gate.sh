@@ -72,7 +72,7 @@ wait "$poller" 2>/dev/null || true
 echo "stats: $run/stats.jsonl"
 python3 - "$run/stats.jsonl" <<'PY'
 import json, os, sys
-worst, reseeds, dropped, seen = 0.0, 0, 0, 0
+worst, reseeds, dropped, seen, fixes = 0.0, 0, 0, 0, 0
 if os.path.exists(sys.argv[1]):
     last = {}
     for line in open(sys.argv[1]):
@@ -81,17 +81,18 @@ if os.path.exists(sys.argv[1]):
         except ValueError:
             continue  # blank, or cut short when the reading stopped
         for w in worlds:
-            now = (w["walk_diverge_max_m"], w["walk_diverge_avg_m"], w["walk_reseeds"], w["walk_dropped"])
+            now = (w["walk_diverge_max_m"], w["walk_diverge_avg_m"], w["walk_reseeds"], w["walk_dropped"], w["walk_corrections"])
             # the same published window is read about three times: count it once
             if last.get(w["world"]) == now:
                 continue
             last[w["world"]] = now
+            fixes += w["walk_corrections"]
             if w["walk_diverge_max_m"] > 0:
                 seen += 1
             worst = max(worst, w["walk_diverge_max_m"])
             reseeds = max(reseeds, w["walk_reseeds"])
             dropped = max(dropped, w["walk_dropped"])
-print(f"walk_diverge_max_m {worst:.4f}  reseeds (most in a window) {reseeds}  dropped commands {dropped}  windows with a difference {seen}")
+print(f"walk_diverge_max_m {worst:.4f}  reseeds (most in a window) {reseeds}  corrections {fixes}  dropped commands {dropped}  windows with a difference {seen}")
 if seen == 0 and reseeds == 0:
     print("nothing was measured, or every step agreed exactly: walk for at least 20 s and try again")
     sys.exit(2)

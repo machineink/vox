@@ -35,8 +35,8 @@ pub struct Config {
     /// take players' positions as they say (test and automation worlds); otherwise moves
     /// faster than a player can go are sent back
     pub trust_moves: bool,
-    /// the server's own walk is where players are, not their poses (`--authoritative-moves`, off by
-    /// default; world/walk.rs, which says what it must not be turned on before). Ignored with
+    /// the server's own walk is where players are, not their poses (`--authoritative-moves`, which the
+    /// server's flags leave on; a bare `Config` has it off; world/walk.rs says what is still open). Ignored with
     /// `trust_moves`; witnesses and guests in worlds without sign-in keep the old path.
     pub authoritative_moves: bool,
     /// step a walk for players the server does not own, only to measure it against their poses

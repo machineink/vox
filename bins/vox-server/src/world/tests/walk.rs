@@ -328,10 +328,11 @@ fn walk_shadow_diverge_uses_claimed_pose() {
     s.message(1, ToServer::Pose { at: claim, blob: vec![] });
     s.fast_step(TICK);
     assert_eq!(s.players[&1].at, Some(claim), "the position is the pose's, never the simulation's");
-    assert_ne!(pos(&s, 1), claim);
+    // counted, and the body put there, as a client with authority on would have been corrected
+    assert_eq!(pos(&s, 1), claim);
     let w = s.walk_window();
     assert!((w.max_m - 0.5).abs() <= 0.05, "max {} m", w.max_m);
-    assert_eq!(w.reseeds, 0);
+    assert_eq!((w.reseeds, w.corrections), (0, 1));
     // the window starts again
     assert_eq!(s.walk_window().max_m, 0.0);
 }
@@ -390,6 +391,42 @@ fn walk_shadow_push_matches_movement_push() {
         let got = [(p[0] - at[0]) * 60.0, (p[2] - at[2]) * 60.0];
         assert!((got[0] - push[0]).abs() < 1e-3 && (got[1] - push[1]).abs() < 1e-3, "player {conn}: {got:?} vs {push:?}");
     }
+}
+
+#[test]
+fn walk_shadow_push_is_from_where_the_others_were_seen() {
+    let mut s = open("push-seen");
+    let at = floor(&mut s);
+    let _rx = join(&mut s, 1, at).into_iter().chain(join(&mut s, 2, at)).collect::<Vec<_>>();
+    // the other stands here now, but was 40 blocks off when the first client saw them
+    let (now, far) = (s.clock_s(), [at[0] + 40.0, at[1], at[2]]);
+    let fastest = s.fastest_speed();
+    let other = &mut s.players.get_mut(&2).unwrap().history;
+    other.push(now - 0.2, far, fastest);
+    other.push(now - 0.01, far, fastest);
+    send(&mut s, 1, 1, vec![MoveCmd::default()]);
+    s.fast_step(TICK);
+    assert_eq!(pos(&s, 1), at, "not pushed by someone not yet seen");
+}
+
+#[test]
+fn walk_shadow_back_to_the_start_stands_the_body_at_the_spawn() {
+    let mut s = open("fell-out");
+    let at = floor(&mut s);
+    let _rx = join(&mut s, 1, at);
+    let mut c = Client::new(at);
+    c.send(&mut s, 1, &[forward(); 3]);
+    s.fast_step(TICK);
+    // fallen far out of the world, then the client starts again at rest at the spawn
+    let walk = s.players.get_mut(&1).unwrap().walk.as_mut().unwrap();
+    walk.state.body.pos[1] -= 400.0;
+    walk.state.vy = -100.0;
+    c = Client { seq: c.seq + 1, ..Client::new(s.spawn) };
+    c.send(&mut s, 1, &[forward(); 3]);
+    s.fast_step(TICK);
+    let w = s.walk_window();
+    assert_eq!((w.reseeds, w.corrections), (0, 0));
+    assert!(metres(pos(&s, 1), c.st.body.pos) < 0.01, "{:?} {:?}", pos(&s, 1), c.st.body.pos);
 }
 
 #[test]

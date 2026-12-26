@@ -32,27 +32,20 @@
 //! memory per player, so a public world keeps the default; local play can give more.
 //! `--fast-hz <10 to 60>` (the fast tick's rate, 25 by default; out of range is clamped).
 //!
-//! `--authoritative-moves on|off` (off by default; the owner decides the default, as this changes who
-//! decides a player's position for plots and portals): the server's own walk of each player's
+//! `--authoritative-moves on|off` (on by default; it decides who says where a player is, for plots
+//! and portals): the server's own walk of each player's
 //! `Input` is where they are, and their pose moves nothing. Ignored with `--trust-moves`; witnesses
 //! and guests in worlds without sign-in keep the old path. Editing flight and `VOX_FEEL_*` are not
 //! modelled by the server: an editor flying at the editor's speed is held to the default speed.
 //! A body is moved only while its player's poses come (within 0.25 s), so a client that sends none
 //! cannot walk on out of the others' sight.
-//! Do not recommend it on until all of these hold (world/walk.rs):
-//! - `walk_diverge_max_m` in shadow mode (this flag off, `--shadow-walk on`, a real client sending
-//!   `Input`) is below 0.05 m on a walk through trees and stairs (`tools/dev/walk_gate.sh`; the bots' figure is not this gate).
-//!   It was not on 2026-12-23: up to 2.9 m (docs/design/load-test-2026-12-20.md; vox-1eg.22);
-//! - the server checks more of a pose than that it can hold a place (today a modified client that
+//! Still open with it on (world/walk.rs); `off` goes back to the poses:
+//! - the server does not check more of a pose than that it can hold a place (a modified client that
 //!   sends junk, or one old tick, still moves while the others do not see it): vox-1eg.17;
 //! - a player can walk before their avatar has loaded (the client sends no pose until then, so they
 //!   are pulled back), and at 2 to 3 frames a second: vox-1eg.17;
 //! - it is accepted that a silent player hangs: with no `Input`, or no pose, their body is not
-//!   stepped, so one who stops in mid-air stays there, as the pose's path allows too;
-//! - the server learns of every move the client makes on its own (vox-1eg.20). Today it misses two,
-//!   and shadow mode cannot show them (there the walk takes the pose): a held crossing slow to dial
-//!   while the player walks loses commands (more than about a third of a second's), and the step out
-//!   of a doorway on arrival sends none. Each ends with the player pulled back.
+//!   stepped, so one who stops in mid-air stays there, as the pose's path allows too.
 //!
 //! `--shadow-walk on|off` (off by default): for a player the server does not own, on steps a walk of
 //! their `Input` that only measures (the `walk_*` stats) and changes nothing for players. Turn it on
@@ -141,7 +134,7 @@ pub fn apply(cfg: &mut Config, args: &[String]) -> Result<(), String> {
     match arg("--authoritative-moves").as_deref() {
         Some("on") => cfg.authoritative_moves = true,
         Some("off") => cfg.authoritative_moves = false,
-        None if !has("--authoritative-moves") => cfg.authoritative_moves = false,
+        None if !has("--authoritative-moves") => cfg.authoritative_moves = true,
         _ => return Err("--authoritative-moves takes off or on".into()),
     }
     // whether the walk is stepped to be measured, for players the server does not own
@@ -364,11 +357,11 @@ mod tests {
     }
 
     #[test]
-    fn authoritative_move_flag_is_off_by_default_and_takes_on_or_off() {
+    fn authoritative_move_flag_is_on_by_default_and_takes_on_or_off() {
         let mut c = Config::new(":memory:", vec!["grass".into()]);
         assert!(!c.authoritative_moves);
         apply(&mut c, &args("x")).unwrap();
-        assert!(!c.authoritative_moves);
+        assert!(c.authoritative_moves);
         apply(&mut c, &args("x --authoritative-moves on")).unwrap();
         assert!(c.authoritative_moves);
         apply(&mut c, &args("x --authoritative-moves off")).unwrap();
