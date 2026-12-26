@@ -114,13 +114,14 @@ pub(super) struct Walk<'a> {
 }
 
 impl Walk<'_> {
-    /// The surroundings of the body where it stands now.
-    pub(super) fn env(&self, w: &WorldClient) -> MoveEnv {
+    /// The surroundings of `body` where it stands: read before every step, as the server reads them
+    /// (`world/walk.rs`), so a frame holding several steps changes speed at the same step.
+    fn env(&self, w: &WorldClient, body: &Body) -> MoveEnv {
         // the biome you're in: slower on sand, snow and mud; lighter in space (vox_core::biome::rules)
-        let rules = w.biome_rules();
+        let rules = w.biome_rules_at(body.pos);
         // a walk is slowed where the body stands in a crown or cover (not while flying, which passes
         // through them)
-        let slow = if w.fly { 1.0 } else { w.body.slow(|c| self.plants.map_or(1.0, |p| p.slow_at(c))) };
+        let slow = if w.fly { 1.0 } else { body.slow(|c| self.plants.map_or(1.0, |p| p.slow_at(c))) };
         // players push apart: a velocity from the others' places, so solid cells and step-up still
         // hold (not while flying or editing, which pass through)
         let push = if w.fly || self.edit {
@@ -131,11 +132,11 @@ impl Walk<'_> {
             if let Some(views) = self.agents {
                 others.extend(views.drawn_blocks(w.block_size).into_iter().map(|(id, p)| (crate::agents::push_id(id), p)));
             }
-            push_from_others(w.body.pos, w.you.unwrap_or(u32::MAX), &others, w.scale())
+            push_from_others(body.pos, w.you.unwrap_or(u32::MAX), &others, w.scale())
         };
         // water slows a fall (ADR 0004 decision 9): in water of level 4 or more the fall is held to
         // a sinking pace (`movement::step` does it, told `in_water`)
-        let feet = w.body.pos.map(|v| v.floor() as i32);
+        let feet = body.pos.map(|v| v.floor() as i32);
         let sinks = |c: [i32; 3]| w.water_level(w.view.get(c)) >= SINK_LEVEL;
         let in_water = sinks([feet[0], feet[1] + 1, feet[2]]) || sinks(feet);
         MoveEnv {
@@ -150,17 +151,18 @@ impl Walk<'_> {
         }
     }
 
-    /// One step of the walk, against what stops the body where it is.
-    pub(super) fn step(&self, w: &WorldClient, env: &MoveEnv, ms: &mut MoveState, cmd: MoveCmd) {
+    /// One step of the walk, in the surroundings of the body as this step finds it and against
+    /// what stops it there.
+    pub(super) fn step(&self, w: &WorldClient, ms: &mut MoveState, cmd: MoveCmd) {
+        let env = self.env(w, &ms.body);
         let boxes = walk_boxes(&ms.body, block_boxes(w, self.pal), self.props, self.trunks);
-        step(ms, cmd, env, boxes);
+        step(ms, cmd, &env, boxes);
     }
 
     /// Takes up the server's waiting `Moved`, if there is one, replaying with this walk.
     pub(super) fn reconcile(&self, w: &mut WorldClient) {
         if w.predict.has_moved() {
-            let env = self.env(w);
-            predict_move::apply_moved(w, |wr, ms, cmd| self.step(wr, &env, ms, cmd));
+            predict_move::apply_moved(w, |wr, ms, cmd| self.step(wr, ms, cmd));
         }
     }
 }
@@ -591,14 +593,21 @@ pub fn controls(
         dir = Vec3::ZERO;
     }
     // the biome you're in: slower on sand, snow and mud; lighter in space (vox_core::biome::rules)
-    let rules = w.biome_rules();
+    let rules = w.biome_rules_at(w.body.pos);
     let speed = if w.fly { fly_speed } else { (if run { tune.run } else { tune.walk }) * feel::biome_speed(rules.speed) } / size;
     // in fixed steps of 1/60 s (`predict_move`), as many as the frame's time holds, so a slow frame
     // (or a slow machine) still moves in real time and a fast one may make none; the frame then
     // draws the body between its last two places (none while the editor's view is on: the body
     // stands still)
     let frame = real.delta_secs().min(predict_move::MAX_FRAME_S);
-    let steps = w.predict.advance(frame, !view_on) as usize;
+    let steps = w.predict.advance(frame, !view_on);
+    // crossing to a world not yet greeted: what is walked now waits to be sent, so only so much
+    let waiting = w.travelling() && !w.session.greeted();
+    let steps = w.predict.held_steps(steps, waiting) as usize;
+    if steps == 0 && waiting && w.predict.full() {
+        // held: standing, so the clip does not walk in place
+        w.velocity = [0.0; 3];
+    }
     // the editor's view holds the body still: it starts again from rest, not at its old speed
     if view_on {
         w.move_v = [0.0; 2];
@@ -625,7 +634,6 @@ pub fn controls(
     // the walk itself is the shared step (`vox_core::movement`): its velocity eases toward what the
     // keys ask, quick to start and quicker to stop and slower in the air; flying takes the ask at
     // once; the push from others is added on top and is not eased
-    let env = walk.env(&w);
     let mut flags = 0;
     for (on, flag) in [(run, MoveCmd::RUN), (w.fly, MoveCmd::FLY), (up, MoveCmd::UP), (down, MoveCmd::DOWN)] {
         if on {
@@ -637,7 +645,7 @@ pub fn controls(
         let was_grounded = ms.grounded;
         let cmd = MoveCmd { dir: MoveCmd::quantise([dir.x, dir.z]), flags: if jump { flags | MoveCmd::JUMP } else { flags } };
         let from = ms.body.pos;
-        walk.step(&w, &env, &mut ms, cmd);
+        walk.step(&w, &mut ms, cmd);
         w.predict.push(cmd);
         if i + 1 == steps {
             w.predict.moved(from, ms.body.pos);

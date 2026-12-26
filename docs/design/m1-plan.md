@@ -1,6 +1,6 @@
 # M1: the first playable slice (plan)
 
-Status: proposed, 2026-12-19; revised the same day after the opus plan review (decisions L1 to L14 in section 3) and again after its re-review (decisions RR1 to RR9, also in section 3). Built by 2026-12-24, with one gate not passed: `--authoritative-moves` stays off (section 9, risk 2). Epic: `vox-1eg.16`. Plan review: `vox-1eg.16.90`.
+Status: proposed, 2026-12-19; revised the same day after the opus plan review (decisions L1 to L14 in section 3) and again after its re-review (decisions RR1 to RR9, also in section 3). Built by 2026-12-24, and its last gate, the real-client walk, passes most runs since 2026-12-25 (not every one): `--authoritative-moves` is on by default (section 9, risk 2). Epic: `vox-1eg.16`. Plan review: `vox-1eg.16.90`.
 Related: [ADR 0023](../decisions/0023-engine-realms-and-identity.md) (realms and rulesets),
 [ADR 0024](../decisions/0024-planet-scale.md) (planet scale), [combat.md](combat.md),
 [campaigns-and-quests.md](campaigns-and-quests.md), [audit-2026-12-19-engine-rendering.md](audit-2026-12-19-engine-rendering.md).
@@ -27,10 +27,11 @@ existing `vox-p2k.*` beads. A writer bead closes after its own review passes (se
 
 What `m1.witness` proves, and what it does not. It plays the quest as a player, with loot (at least 40
 more coins in the bag after the boss than at the start) and the hand-in. It does not exercise
-authoritative movement: the rig runs `--trust-moves` (the script's `world:goto` needs it, `commands.rs:20-25`) and `--authoritative-moves`
-is off by default. Authoritative movement has A11 to A13's own tests and A16's load table
-for its cost, and its gate with a real client is **not passed** (`tools/dev/walk_gate.sh`,
-docs/design/load-test-2026-12-20.md, `vox-1eg.22`), so it stays off (section 9, risk 2).
+authoritative movement: the rig runs `--trust-moves` (the script's `world:goto` needs it, `commands.rs:20-25`) so no player in it
+is owned by the server. Authoritative movement has A11 to A13's own tests, A16's load table
+for its cost, and its gate with a real client (`tools/dev/walk_gate.sh`,
+docs/design/load-test-2026-12-20.md, `vox-1eg.22`), passes 14 runs of 18 since 2026-12-25; it is on by default
+(section 9, risk 2).
 
 ## 3. Decisions the plan makes
 
@@ -48,7 +49,7 @@ the lead's decisions after the re-review (RR1 to RR9).
 | Damage | Half-hearts, 1 to 20 per hit (`health.rs`, `MAX_HP`). Agents use the same unit, with `max_hp` up to 255. | B1, B2, B11 |
 | Where combat is on | Only where `damage_here()` is true. No PvP: `pvp_allowed` returns false. | B12 |
 | Class | Not in the token. The class is the equipped weapon's `class` field. | C2 |
-| Movement | Authoritative movement behind `--authoritative-moves`, default off. | A13 |
+| Movement | Authoritative movement behind `--authoritative-moves`, built default off; on by default since 2026-12-25 (vox-1eg.22). | A13 |
 | Acceptance | Played as a player, not a witness. The witness allow-list stays as it is; a `--play-login` player mode runs the script. | D13, D15 |
 | Solo dungeons | `--solo-dungeons`, default off. The M1 rig turns it on. The solo party has no raid target, so reaching the Objective finishes no raid and pays no raid reward. | D14 |
 | Instance cap | `--instances-per-hour`, default 3 (today's `INSTANCES_PER_HOUR`). The M1 rig passes 30. | C14, D15 |
@@ -83,7 +84,7 @@ two differ.
 | # | Decision | Beads |
 | --- | --- | --- |
 | RR1 | **One clock for rewind.** History entries (A14) and `at_time` (B12, A18) are in world seconds: `WorldState::clock_s()` is the seconds since the world started, read from one monotonic source the world thread already has (A4 adds it if missing, beside the fast tick). Agent time converts to it at the tick (`aw.tick as f64 * DT` is not used for rewind). A14's `rewound(at_s: f64)` takes world seconds; `tick_of` is dropped. | A4, A14, B12, A18 |
-| RR2 | **The divergence gate is read in shadow mode.** A11's shadow mode (the server simulates, the client is still authoritative) measures `walk_diverge_max_m`; A2b's bots (signed in with a directory key, so A13 does not treat them as guests) and A16's run report it with `--authoritative-moves off` and `--shadow-walk on`. A13's owner gate needs that number from a real client (`tools/dev/walk_gate.sh`), not from the bots, which model the server with its own step; it was not passed (section 9, risk 2). A2b names the walk (trees and stairs) as a fixed bot route. | A2b, A11, A13, A16 |
+| RR2 | **The divergence gate is read in shadow mode.** A11's shadow mode (the server simulates, the client is still authoritative) measures `walk_diverge_max_m`; A2b's bots (signed in with a directory key, so A13 does not treat them as guests) and A16's run report it with `--authoritative-moves off` and `--shadow-walk on`. A13's owner gate needs that number from a real client (`tools/dev/walk_gate.sh`), not from the bots, which model the server with its own step; it passed on 2026-12-25 (section 9, risk 2). A2b names the walk (trees and stairs) as a fixed bot route. | A2b, A11, A13, A16 |
 | RR3 | **Push is shared pure code.** A8 moves `push_from_others` and its constants (`controls.rs:133` and the consts it uses) into `vox_core::movement` as pure functions; A9a makes vox-world call them; A11 calls the same function on the server with server positions. | A8, A9a, A11 |
 | RR4 | **Order of the two busiest server files.** `world/message.rs`: B10 -> C3 -> C5 -> C7 -> B12 -> D5 -> C10 -> A6 -> A10 -> A11 -> A14 -> A13. `world/combat.rs`: B12 -> B13 -> B14 -> C11 -> A18. Every dependency these chains imply is in `bd`; `bd dep cycles` found none, so none was removed. | all in the chains |
 | RR5 | **Other shared files.** D4 starts after A4 (the `Event` enum in `lib.rs`); A6 (`vox-p2k.14`) already comes after D4 through C10 -> D5 -> D4, so a D4 -> A6 edge would be a cycle and is not added. A4 starts after C4 (`config.rs`). D12 starts after A0 (`tools/ci/file_budget.txt`). `vox-p2k.28` starts after C7 (`world/sim_tick.rs`). C13 starts after B18, and D7 after C12 and C13 (vox-world `lib.rs`, `hud.rs`, `client/mod.rs`, `receive.rs`). | A4, C4, D4, D7, D12, C7, C13 |
@@ -371,7 +372,7 @@ Each default is what the bead implements. The owner can change it before the bea
 | Question | Default | Bead | Source |
 | --- | --- | --- | --- |
 | Models | Sonnet writes code, haiku data, opus reviews; an M1 exception to AGENTS.md | all | The owner's request, 2026-12-19 |
-| Authoritative movement | `--authoritative-moves` off | A13 | Shadow mode first (A11) |
+| Authoritative movement | `--authoritative-moves` off (on since 2026-12-25) | A13 | Shadow mode first (A11) |
 | Pose interest | Full rate to 32 m; 10 Hz out to the receiver's view radius; nothing beyond. Raid party: 5 Hz at any distance. Watchers: 10 Hz. Joined and Left stay global. | A5, A6 | Sizing A, decision 4 |
 | Fast tick | 25 Hz (`--fast-hz`) | A4 | Sizing A |
 | Governor budget | 60 ms, per world (`"tick_budget_ms"`) | A15 | Sizing A |
@@ -404,13 +405,11 @@ it into `BodyView::bodies(at_time)`, so the rewind is wired in M1. It is asked o
    and cover slowdown, plant trunks, push from others. With the flag on, reconciliation will show visible corrections
    until A11's divergence numbers are near zero (with it off, the server sends no `Moved`). A11 and A13 are the riskiest beads. A cheaper first
    step: ship A1 to A6, A14 and A15 first. They carry the scaling gain and change no wire.
-2. **Player motion is client-claimed, and the acceptance does not test authority.** Until A13 is on,
-   a modified client can stand anywhere. Hits are server-decided, but attacker and target positions
-   are only budget-checked. B12 is safe for instances, not for open play. The M1 rig runs
-   `--trust-moves` and leaves `--authoritative-moves` off, so `m1.witness` never exercises
-   authoritative movement: A11 to A13's own tests cover it and A16's load table gives its cost. The
-   gate (`walk_diverge_max_m` below 0.05 m) needs a real client, not the bots, and was not passed on
-   2026-12-23: up to 2.9 m (`vox-1eg.22`). The flag stays off.
+2. **The acceptance does not test authority.** The M1 rig runs `--trust-moves`, so `m1.witness` never
+   exercises authoritative movement: A11 to A13's own tests cover it, A16's load table gives its cost,
+   and the real-client gate (`walk_diverge_max_m` below 0.05 m) passed 14 runs of 18 on 2026-12-25 (the
+   others read 0.054 m), after a failed reading on 2026-12-23 (`vox-1eg.22`). The flag is on by default. The owner accepted that
+   reading. Still open: a modified client can walk unseen by sending junk poses (`vox-1eg.17`).
 3. **Decals on `BlockMaterial` are unverified.** B18 starts with a 30-minute spike. The fallback is a
    ground-draped mesh, which may look noisy on uneven terrain.
 4. **Quest and reward races.** D4 saves each book change as it happens (a step change is rare) and

@@ -149,7 +149,7 @@ at all: the client simply moves you, and the server ignores <code>Through</code>
 <figure data-fig="por.client_states">The client's side of a crossing, and its two ways back.</figure>
 <p><strong>Failure is safe.</strong> If <code>Through</code> gets no answer within 5 s, the client says "The way is closed" and you stay. If, after the hop, the link
 can't reach World B or there is no welcome within 20 s, the client goes back to the old world where you were. A crossing that kept ground
-loaded lets you walk on that <em>borrowed ground</em> for up to 6 s while the new world answers.</p>
+loaded lets you walk on that <em>borrowed ground</em> for up to 6 s while the new world answers (only the first 8 steps until the new link has said hello).</p>
 <p class="src">bins/vox-server/src/world.rs:161, 1693, 1719-1735, 1840-1876, 5193-5213 · bins/vox-server/src/connection.rs:42-78, 355-383 · bins/vox-directory/src/game.rs:1566-1617 · crates/vox-world/src/client/mod.rs:442, 1041-1100, 1204-1474 · receive.rs:485-493</p>
 
 <h2 id="por-security">Tokens and tickets: the security model</h2>

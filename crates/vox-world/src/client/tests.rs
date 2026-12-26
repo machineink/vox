@@ -364,7 +364,7 @@ fn step_out_moves_a_player_behind_the_plane_to_the_side_they_face() {
 }
 
 #[test]
-fn step_out_after_arrival_moves_once_and_keeps_the_facing() {
+fn step_out_after_arrival_walks_out_once_and_keeps_the_facing() {
     use std::f32::consts::FRAC_PI_2;
     let mut w = WorldClient {
         portals: crate::portals::parse(&serde_json::json!({ "portals": [
@@ -379,20 +379,22 @@ fn step_out_after_arrival_moves_once_and_keeps_the_facing() {
     w.move_yaw = Some(east);
     w.arrived_at = Some([-0.37, 0.5, 0.5]);
     w.step_out_after_arrival();
-    assert!((w.body.pos[0] - STEP).abs() < 1e-5, "{:?}", w.body.pos);
-    assert_eq!((w.body.pos[1], w.body.pos[2]), (0.5, 0.5));
+    // not moved there: walked, so that the server's walk goes too
+    assert_eq!(w.body.pos, [-0.37, 0.5, 0.5]);
+    let to = w.goal.take().expect("a place to walk to");
+    assert!((to.x - STEP).abs() < 1e-5, "{to}");
+    assert_eq!((to.y, to.z), (0.5, 0.5));
     assert_eq!((w.cam_yaw, w.yaw, w.move_yaw), (east, 0.3, Some(east)), "the facing is kept");
     assert_eq!(w.arrived_at, None, "done once");
     // a second call does nothing, even with the arrival set again
-    let after = w.body.pos;
     w.step_out_after_arrival();
-    assert_eq!(w.body.pos, after);
+    assert_eq!(w.goal, None);
     // (a metre out, not the step's own edge: a body exactly at STEP can move by float noise)
     let out = [vox_core::in_blocks(1.0), 0.5, 0.5];
     w.body.pos = out;
     w.arrived_at = Some(out);
     w.step_out_after_arrival();
-    assert_eq!(w.body.pos, out, "already out: no step");
+    assert_eq!((w.body.pos, w.goal), (out, None), "already out: no step");
 }
 
 fn armed() -> BuildRepeat {

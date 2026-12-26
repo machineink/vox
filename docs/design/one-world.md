@@ -57,7 +57,7 @@ Every one of them ends in the same call, `send_on`, and the same client step, `W
 - **Holds.** A world that is stopped is woken by `Prepare`, but a crossing that cannot be hidden
   holds you at the sill (`Held`, `crossing.rs:103`, `crossing.rs:278`) for up to 90 s
   (`consts.rs:18`), told as "The way to X is opening" (`travel.rs:142-150`). After a crossing you
-  walk on borrowed ground for up to 6 s (`HELD_FOR`, `mod.rs:139`), then the client waits.
+  walk on borrowed ground for up to 6 s (`HELD_FOR`, `mod.rs:139`; only 8 steps until the new link has said hello), then the client waits.
 - **Dungeon doors cannot prepare.** A dungeon portal has no address until the directory has made
   the copy (`door_target` returns `Err(Dest::Dungeon)`, `crossing.rs:13`), so there is nothing to
   open early. This is the slowest crossing and the least hidden. (Inferred from `door_target`; I
