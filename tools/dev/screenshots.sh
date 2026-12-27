@@ -26,6 +26,7 @@ shots=(
   "gate|host:7784|4|goto:0:0:-6;look:0:-4"                 # the Planet Gate: the yard on its far side
   "sea|sea|3|time:20.5"                                    # the pier's fires over the swell
   "islands|islands|3|look:90:-5"                           # a doorway among the floating islands
+  "above|host:7781|10|camera:diablo;zoom:16"               # the yard from above, the view the game starts in
   "yard|host:7781|6|camera:behind;zoom:9"                  # a character at home, on the planet
   "home|host:7781|10|goto:-200:70:-100;look:300:-8"         # the planet's generated land round the yard: meadow, birch and oak
   "orbit|host:7784|4|goto:0:-400:0;look:0:-30"             # the planet from just below the station
