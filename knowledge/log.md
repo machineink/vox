@@ -1,4 +1,5 @@
 ## 2026-12-27
+* **Update** [2026-12-27T22:31:36Z]: Updated concept `status/current-state.md`. — 0.9.0 released; 0.9.1 turns solo dungeons on for vox.fail.
 * **Update** [2026-12-27T15:18:58Z]: Updated concept `status/player-capacity-estimate.md`. — Authoritative movement is on by default since 0.9.0.
 * **Update** [2026-12-27T13:16:23Z]: Updated concept `status/roadmap.md` (set stale_after 2027-01-26). — Still the list; M1 has shipped in 0.9.0 (status/current-state).
 * **Update** [2026-12-27T13:16:23Z]: Updated concept `status/m1-outcome-2026-12-24.md`. — Merged; authoritative movement on by default.

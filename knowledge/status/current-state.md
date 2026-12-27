@@ -1,25 +1,25 @@
 ---
 type: Status
 title: Current State of main (as of 2026-12-27)
-description: "A dated snapshot of main (2026-12-27, release 0.9.0 prepared, launcher 0.3.7 released): maturity, metrics, what ships, what is unverified and what waits on the owner."
+description: "A dated snapshot of main (2026-12-27, 0.9.0 released, 0.9.1 prepared, launcher 0.3.7 released): maturity, metrics, what ships, what is unverified and what waits on the owner."
 tags: [status, snapshot, main]
-generated: { by: agent/cli, at: "2026-12-27T13:16:23Z" }
+generated: { by: agent/cli, at: "2026-12-27T22:31:36Z" }
 status: stable
 stale_after: 2027-01-10
 ---
 
-# Current State of `main` (2026-12-27, release 0.9.0 prepared)
+# Current State of `main` (2026-12-27, 0.9.0 released, 0.9.1 prepared)
 
-**Scope**: `main` at the 0.9.0 release pull request. The repository is `machineink/vox`. Game tags run to `v0.8.6`; `launcher-v0.3.7` is released.
+**Scope**: `main` at the 0.9.1 release pull request. The repository is `machineink/vox`. Game tags run to `v0.9.0`; `launcher-v0.3.7` is released.
 
 ## What 0.9.0 adds
-M1, the first playable slice ([M1 as built](m1-outcome-2026-12-24.md)): the Warden's quest, a generated crypt, real-time combat from above, loot, one bag per account in `bags.db`. Also foliage with leaf cards, FSR 1, an FSR 2-style upscaler, DLSS and vsync frame generation, merged fires, wind-driven sea, rubble. `--authoritative-moves` is on by default. Dungeons on vox.fail are for raid parties (a party of one will do); `--solo-dungeons` is off there. Notes: `docs/releases/0.9.0.md`.
+M1, the first playable slice ([M1 as built](m1-outcome-2026-12-24.md)): the Warden's quest, a generated crypt, real-time combat from above, loot, one bag per account in `bags.db`. Also foliage with leaf cards, FSR 1, an FSR 2-style upscaler, DLSS and vsync frame generation, merged fires, wind-driven sea, rubble. `--authoritative-moves` is on by default. Since 0.9.1 vox.fail runs `--solo-dungeons` (directory and hosts), so a signed-in player can enter a dungeon alone. Notes: `docs/releases/0.9.0.md`.
 
 ## Metrics
 | Measure | Value |
 | --- | --- |
 | Protocol | 22; neighbour link 3 |
-| Official pack | `vox` version 13, id `38174668…`; files and manifest on R2, the head pointer still at version 8 until the release |
+| Official pack | `vox` version 13, id `38174668…`; on R2, and the head pointer names it |
 | Launcher | 0.3.7 |
 | R2 buckets | `vox-packs`, `vox-dl`, `vox-originals`, `vox-support` (30-day rule), `vox-symbols`, `vox-data` |
 

@@ -48,6 +48,8 @@ lumen=100x100
 moon=40x40
 --instances-at
 http://127.0.0.1:7790
+# a player with no party goes into a dungeon as a party of one (host.args has the same flag)
+--solo-dungeons
 --packs-dir
 /var/lib/vox/packs
 # the test character (docs/design/witness.md): its account signs in for 15-minute witness tokens;

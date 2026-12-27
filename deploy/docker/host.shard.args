@@ -20,6 +20,8 @@ https://vox.fail
 # (a planet tile is about 1 GB with a player; standard-1 has 4 GiB)
 --warm-max
 3
+# a dungeon doorway on a planet tile here shows open to a player with no party, as in host.args
+--solo-dungeons
 --no-snapshots
 # a doorway's warm request for a world another shard holds goes through the front end (the Worker
 # routes POST /w/<id>/warm to that shard), so a crossing finds the tile already running. Used only

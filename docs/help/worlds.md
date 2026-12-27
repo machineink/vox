@@ -81,8 +81,9 @@ empty for five minutes.
 ## The Generated Crypt
 
 The Generated Crypt is where the Warden's quest, **The Crypt's Heart**, takes you. Its doorway is by the
-Crypt's gate, east of the yard. It is for raid parties, and a party of one will do: make it on the
-**Friends and raids** page. Each party gets its own copy, with its own layout.
+Crypt's gate, east of the yard. Sign in first; guests cannot enter. Go alone, or make a raid party on the
+**Friends and raids** page to go together. Each party gets its own copy, with its own layout, and so does a
+player alone.
 
 1. Talk to the Warden, beside you in the yard, and take the quest. The journal (J) shows the step you are on.
 2. Go through the doorway and find the Crypt Lord. How to fight is in [Controls](controls.md#from-above).

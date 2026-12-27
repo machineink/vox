@@ -8,7 +8,7 @@ game runs on the desktop and in a browser tab.
 
 ![The yard on the planet Home, seen from above](docs/screenshots/above.png)
 
-The latest version is **0.9.0** ([release notes](docs/releases/0.9.0.md)). Vox is in alpha:
+The latest version is **0.9.1** ([release notes](docs/releases/0.9.1.md)). Vox is in alpha:
 expect rough edges.
 
 ## What you can do
@@ -62,9 +62,9 @@ You start in Limbo, a white waiting place. Press Space after five seconds to go 
 
 Controllers work too. All the keys are in [Controls](docs/help/controls.md).
 
-**The quest.** Talk to the Warden, who stands beside you in the yard, and ask for work. The crypt is
-for raid parties, so first make one on the **Friends and raids** page of vox.fail; a party of just you
-will do. Then follow the marker to the doorway east of the yard.
+**The quest.** Talk to the Warden, who stands beside you in the yard, and ask for work. Then follow the
+marker to the doorway east of the yard. You can go alone or with a raid party, which you make on the
+**Friends and raids** page of vox.fail.
 
 More help: [getting started](docs/help/getting-started.md), [building](docs/help/building.md),
 [worlds](docs/help/worlds.md), [FAQ](docs/help/faq.md),
