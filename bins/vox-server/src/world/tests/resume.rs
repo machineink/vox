@@ -189,6 +189,11 @@ fn the_book_remembers_a_bounded_number_of_accounts_and_forgets_the_oldest() {
     assert!(!book.admits(4999, 1), "the newest is kept");
     book.issue(4999, 77);
     assert!(book.admits(4999, 77) && !book.admits(4999, 5000));
+    // revoked: no nonce at all is admitted, until a new one is given
+    book.revoke(4999);
+    assert!([0, 1, 77].iter().all(|&n| !book.admits(4999, n)));
+    book.issue(4999, 78);
+    assert!(book.admits(4999, 78) && !book.admits(4999, 77));
     book.take(4999);
     assert!(book.admits(4999, 1));
 }

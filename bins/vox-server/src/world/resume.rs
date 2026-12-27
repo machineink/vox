@@ -21,8 +21,8 @@ const MAX_REMEMBERED: usize = 4096;
 /// The newest resume nonce given to each account.
 #[derive(Default)]
 pub(crate) struct ResumeBook {
-    /// account to (its newest nonce, the number it was given at)
-    newest: HashMap<u64, (u64, u64)>,
+    /// account to (its newest nonce, None when its tokens were revoked; the number it was given at)
+    newest: HashMap<u64, (Option<u64>, u64)>,
     /// the numbers in `newest`, oldest first, to account
     order: BTreeMap<u64, u64>,
     given: u64,
@@ -31,6 +31,10 @@ pub(crate) struct ResumeBook {
 impl ResumeBook {
     /// `nonce` is now the newest of `account`.
     pub(crate) fn issue(&mut self, account: u64, nonce: u64) {
+        self.set(account, Some(nonce));
+    }
+
+    fn set(&mut self, account: u64, nonce: Option<u64>) {
         self.given += 1;
         if let Some((_, was)) = self.newest.insert(account, (nonce, self.given)) {
             self.order.remove(&was);
@@ -44,13 +48,13 @@ impl ResumeBook {
 
     /// Is `nonce` the newest of `account`, or has the world given it none (a restart)?
     pub(crate) fn admits(&self, account: u64, nonce: u64) -> bool {
-        self.newest.get(&account).is_none_or(|(newest, _)| *newest == nonce)
+        self.newest.get(&account).is_none_or(|(newest, _)| *newest == Some(nonce))
     }
 
     /// Makes every token `account` holds stale, until it is given a new one. (Forgetting the nonce
-    /// would admit any of them.) A token's nonce is random, so 0 is in effect no token's.
+    /// would admit any of them.)
     pub(crate) fn revoke(&mut self, account: u64) {
-        self.issue(account, 0);
+        self.set(account, None);
     }
 
     /// Forget `account`'s newest nonce: its token was used.

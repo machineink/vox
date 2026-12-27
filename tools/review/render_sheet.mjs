@@ -51,12 +51,16 @@ const shots = [
 
 // serve the page, three.js and the model from one origin
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.glb': 'model/gltf-binary' };
+// what the page may ask for, by its address: the page, the model and three.js, listed before the server
+// starts. A request only looks its address up, so no path is ever made from one.
+const served = new Map([['/model.glb', model]]);
+for (const f of fs.readdirSync(here)) if (f.endsWith('.html')) served.set(`/${f}`, path.join(here, f));
+for (const f of fs.readdirSync(path.join(here, 'node_modules/three'), { recursive: true })) {
+  if (f.endsWith('.js')) served.set(`/node_modules/three/${f.split(path.sep).join('/')}`, path.join(here, 'node_modules/three', f));
+}
 const srv = http.createServer((q, r) => {
-  const url = decodeURIComponent(q.url.split('?')[0]);
-  // only files inside this folder (and the model): resolved first, then checked against the folder
-  // with its separator, so neither `..` nor a sibling folder that shares the prefix gets through
-  const file = url === '/model.glb' ? model : path.resolve(here, '.' + url);
-  if (file !== model && !file.startsWith(here + path.sep)) { r.writeHead(403); return r.end(); }
+  const file = served.get(q.url.split('?')[0]);
+  if (!file) { r.writeHead(404); return r.end(); }
   fs.readFile(file, (e, b) => {
     if (e) { r.writeHead(404); return r.end(); }
     r.writeHead(200, { 'Content-Type': types[path.extname(file)] ?? 'application/octet-stream' });
