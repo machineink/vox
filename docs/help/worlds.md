@@ -78,6 +78,16 @@ nobody else can enter. The
 raid is won when one of you reaches the altar. A copy is gone an hour later, or once it has been
 empty for five minutes.
 
+## The Generated Crypt
+
+The Generated Crypt is where the Warden's quest, **The Crypt's Heart**, takes you. Its doorway is by the
+Crypt's gate, east of the yard. It is for raid parties, and a party of one will do: make it on the
+**Friends and raids** page. Each party gets its own copy, with its own layout.
+
+1. Talk to the Warden, beside you in the yard, and take the quest. The journal (J) shows the step you are on.
+2. Go through the doorway and find the Crypt Lord. How to fight is in [Controls](controls.md#from-above).
+3. Leave by the door you came in, and hand the Heart to the Warden for 150 coins and a ring.
+
 ## Portals
 
 Walk into a portal to cross to another world. A portal can show its destination before you
@@ -177,12 +187,14 @@ In rain, ground the sky can see gets wet and dries again in dry air, and wet gro
 
 ## Health
 
-The Dark Sea has health. The other worlds do not: nothing hurts you there, and no hearts show.
+The Dark Sea and the Generated Crypt have health. The other worlds do not: nothing hurts you there, and
+no hearts show.
 
 You have 20 points of health, shown as ten red pixel hearts above the hotbar. A heart breaks
 in thirds as you lose health, so one point is two thirds of a heart (the row rounds to the nearest
 third). These take points away:
 
+- Monsters, in the Generated Crypt. Their blows and shots cost points.
 - Fire and magma. Standing in fire or magma, or next to a burning block, costs a point each
   second. Water puts a fire out, so a burning cell under water does not hurt.
 - Falls. A fall of up to 4 m does no harm. Past 4 m, each whole metre costs a point. A fall
@@ -199,7 +211,7 @@ other penalty.
 Going through a doorway gives you full health in the next world. If you come back to a world within
 a minute of leaving it, you have the health you left it with.
 
-You cannot fly in a world with health. Nobody hurts anyone else.
+You cannot fly in a world with health. Players cannot hurt each other.
 
 ## Plots, authority and raids
 

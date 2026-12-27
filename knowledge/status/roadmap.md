@@ -3,9 +3,9 @@ type: Status
 title: Roadmap and Next Steps
 description: "The planned milestones from the project document, updated with what the restructure and follow-on commits already delivered."
 tags: [status, roadmap, planning]
-generated: { by: agent/mcp, at: "2026-12-16T15:05:00Z" }
+generated: { by: agent/cli, at: "2026-12-27T13:16:23Z" }
 status: stable
-stale_after: 2026-12-26
+stale_after: 2027-01-26
 ---
 
 # Roadmap

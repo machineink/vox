@@ -25,23 +25,8 @@ More in [The Vox launcher](launcher.md).
 
 ## Running from source
 
-Developers can run the local worlds from the repository root. This starts Limbo, the yard, the
-islands, the Dark Sea and orbit on your machine, with guests allowed, and opens the client in
-Limbo:
-
-```bash
-tools/dev/play-local.sh
-tools/dev/play-local.sh --name Sam --model models/dog.glb   # your name and character
-```
-
-The first run builds in release mode. The first build compiles Bevy and takes several minutes.
-
-The script refuses to start if ports 7780 to 7784 are taken. A leftover server is the usual
-cause. Clear it with:
-
-```bash
-pkill vox-server
-```
+Developers can run the worlds and the game on their own machine with `tools/dev/play-local.sh`. See the
+[development guide](../development.md).
 
 A client started by hand can join with a launch code from the start page instead:
 

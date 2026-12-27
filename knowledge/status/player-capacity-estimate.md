@@ -3,7 +3,7 @@ type: Analysis
 title: "Player Capacity: Measured with Bots (2026-12-23), and the First Estimate"
 description: "Load-tested with bots on one laptop after M1: 100 in one world with none dropped and a 2 to 3 ms simulation tick, about 1.6 Mbit/s a client at 50 and 3.1 at 100 with poses sent by interest; the production container, a real network and real clients are not measured, so the 2026-11-28 arithmetic (10 to 20 across the live site) still stands there."
 tags: [status, analysis, scaling, performance, vox-server, networking]
-generated: { by: agent/mcp, at: "2026-12-24T17:32:55Z" }
+generated: { by: agent/cli, at: "2026-12-27T15:18:58Z" }
 status: draft
 stale_after: 2027-01-28
 ---
@@ -18,7 +18,7 @@ The first sections are arithmetic from the code on 2026-11-28; the measured numb
 - **100 bots in one world: none dropped,** simulation tick 2 to 3 ms on average (39 ms at most) of its 100 ms, no server warning. That is the sweep's limit, not the world's.
 - **Poses go by interest** (`vox-p2k.14`, `world/replicate.rs`) on a 25 Hz fast tick: with the desktop's 128 m view and bots within 40 m, each bot receives 1.6 Mbit/s at 50 and 3.1 Mbit/s at 100, where it was 2.9 and 5.8 before.
 - **The price is pose age:** about 17 to 21 ms at the median (the wait for the fast tick), under 1 ms before.
-- **The server's own walk** (`--authoritative-moves` or `--shadow-walk`, both off by default) costs 3 to 4 ms of each 40 ms fast tick at 50 players.
+- **The server's own walk** (`--authoritative-moves`, on by default since 0.9.0, or `--shadow-walk`, off by default) costs 3 to 4 ms of each 40 ms fast tick at 50 players.
 - **Not measured:** the production container (a quarter of a vCPU), a real network, real clients drawing the crowd, several busy worlds in one host. The live site's estimate below still stands on arithmetic.
 
 ## Update (2026-12-19, before M1)

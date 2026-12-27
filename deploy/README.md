@@ -229,9 +229,9 @@ in `bins/vox-directory/tests/oauth.rs`.
 **Before tagging**, bring the docs up to date in the release's pull request (or one merged just
 before the tag), by hand or by an agent:
 
-1. **`README.md`**: what the release changes. That includes the features ("What makes it
-   different"), the quick start, the folders table, and the pictures (`tools/dev/screenshots.sh`)
-   if the look changed.
+1. **`README.md`**: the version line, and what Vox is and can do if the release changes that. Keep it
+   short: what changed goes in the release notes, and building goes in `docs/development.md`. Redraw the
+   pictures (`tools/dev/screenshots.sh`) if the look changed.
 2. **`knowledge/`**, with the `okf` tool, never by hand (see `AGENTS.md`):
    - `okf changes knowledge --since <the last tag's date>`: what has been recorded since the last
      release;

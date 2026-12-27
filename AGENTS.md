@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Orientation for anyone (human or AI agent) working in this repository. Read this first; the
-[README](README.md) is the user-facing manual for Vox Stream and the Vox worlds.
+[README](README.md) says what Vox is and how to play it; [docs/development.md](docs/development.md) is the short guide to building it.
 
 ## Read this first (30 seconds)
 

@@ -1,3 +1,9 @@
+## 2026-12-27
+* **Update** [2026-12-27T15:18:58Z]: Updated concept `status/player-capacity-estimate.md`. — Authoritative movement is on by default since 0.9.0.
+* **Update** [2026-12-27T13:16:23Z]: Updated concept `status/roadmap.md` (set stale_after 2027-01-26). — Still the list; M1 has shipped in 0.9.0 (status/current-state).
+* **Update** [2026-12-27T13:16:23Z]: Updated concept `status/m1-outcome-2026-12-24.md`. — Merged; authoritative movement on by default.
+* **Update** [2026-12-27T13:16:23Z]: Updated concept `status/current-state.md` (set stale_after 2027-01-10). — 0.9.0 prepared: M1, protocol 22, pack v13.
+
 ## 2026-12-25
 * **Update** [2026-12-25T05:44:23Z]: Updated concept `status/m1-outcome-2026-12-24.md`. — Numbers after merging main; two lessons.
 * **Update** [2026-12-25T05:44:23Z]: Updated concept `status/current-state.md`. — What M1 changes, not released.
