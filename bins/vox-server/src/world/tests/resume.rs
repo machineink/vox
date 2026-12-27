@@ -193,6 +193,24 @@ fn the_book_remembers_a_bounded_number_of_accounts_and_forgets_the_oldest() {
     assert!(book.admits(4999, 1));
 }
 
+/// Revoked, an account's tokens are all stale, whatever their nonce, until it is given a new one.
+/// The nonces are random, as a real token's are.
+#[test]
+fn a_revoked_account_admits_no_nonce_until_a_new_one_is_given() {
+    use std::hash::{BuildHasher, Hasher, RandomState};
+    let random = || RandomState::new().build_hasher().finish();
+    let (old, new) = (random(), random());
+    assert_ne!(old, new);
+    let mut book = ResumeBook::default();
+    book.issue(7, old);
+    assert!(book.admits(7, old));
+    book.revoke(7);
+    // (the default was once what a revoked account held, so a token could match it)
+    assert!([old, new, u64::default()].iter().all(|&n| !book.admits(7, n)));
+    book.issue(7, new);
+    assert!(book.admits(7, new) && !book.admits(7, old));
+}
+
 /// `open`, with damage on, and somewhere the dead are sent if `limbo`.
 fn open_damage(name: &str, limbo: bool) -> WorldState {
     let mut s = open(name);
