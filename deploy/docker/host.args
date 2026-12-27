@@ -19,6 +19,8 @@ http://127.0.0.1:7700
 --keep
 limbo
 --instances
+# a dungeon doorway shows open to a player with no party (directory.args has the same flag)
+--solo-dungeons
 --no-snapshots
 # a doorway's warm request for a world another shard holds goes through the front end (the Worker
 # routes POST /w/<id>/warm to that shard), so a crossing finds the tile already running. Used only
