@@ -45,6 +45,11 @@ pub struct Stats {
     pub walk_reseeds: u32,
     /// shadow mode: times a walk was put back at the pose for ending 5 cm or more from it (how often a player would be corrected)
     pub walk_corrections: u32,
+    /// poses the walk was measured against in the window. A divergence of 0 means the two walks agreed
+    /// exactly only when this is not 0
+    pub walk_measured: u32,
+    /// steps walked in the window with a push from others that the client said it felt
+    pub walk_pushed: u32,
     /// move commands the walk dropped in the window: for waiting more than 12 steps past what the clock allows (a client that sends in bursts or floods), or because 120 already waited
     pub walk_dropped: u32,
     /// connections playing (witnesses included)
@@ -114,6 +119,8 @@ impl Stats {
             "walk_diverge_avg_m": self.walk_diverge_avg_m,
             "walk_reseeds": self.walk_reseeds,
             "walk_corrections": self.walk_corrections,
+            "walk_measured": self.walk_measured,
+            "walk_pushed": self.walk_pushed,
             "walk_dropped": self.walk_dropped,
             "players": self.players,
             "watchers": self.watchers,
@@ -163,6 +170,8 @@ impl WorldState {
             walk_diverge_avg_m: walk.avg_m(),
             walk_reseeds: walk.reseeds,
             walk_corrections: walk.corrections,
+            walk_measured: walk.n,
+            walk_pushed: walk.pushed,
             walk_dropped: walk.dropped,
             players: self.players.len(),
             watchers: self.watchers.len(),
@@ -284,6 +293,8 @@ mod tests {
             walk_diverge_avg_m: 0.25,
             walk_reseeds: 1,
             walk_corrections: 0,
+            walk_measured: 0,
+            walk_pushed: 0,
             walk_dropped: 2,
             players: 1,
             watchers: 2,
@@ -315,7 +326,7 @@ mod tests {
         all.dedup();
         assert_eq!(
             all,
-            ["agent", "chunks_pending", "chunks_sent", "conn", "edit_sends", "edits_waiting", "far_pending", "fast_ms_avg", "fast_ms_max", "light", "light_sends", "per_player", "player", "players", "rest", "script", "shedding", "sim", "sim_ms", "sim_ms_avg", "sim_ms_max", "step_ms_max", "stream", "ticks", "uptime_s", "walk_corrections", "walk_diverge_avg_m", "walk_diverge_max_m", "walk_dropped", "walk_reseeds", "watchers", "weather", "whole_chunks_waiting", "world"]
+            ["agent", "chunks_pending", "chunks_sent", "conn", "edit_sends", "edits_waiting", "far_pending", "fast_ms_avg", "fast_ms_max", "light", "light_sends", "per_player", "player", "players", "rest", "script", "shedding", "sim", "sim_ms", "sim_ms_avg", "sim_ms_max", "step_ms_max", "stream", "ticks", "uptime_s", "walk_corrections", "walk_diverge_avg_m", "walk_diverge_max_m", "walk_dropped", "walk_measured", "walk_pushed", "walk_reseeds", "watchers", "weather", "whole_chunks_waiting", "world"]
         );
         let text = json.to_string();
         assert!(!text.contains("name") && !text.contains("account") && !text.contains("avatar"), "{text}");

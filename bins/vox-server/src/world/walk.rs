@@ -190,6 +190,8 @@ pub(crate) struct Window {
     pub(crate) corrections: u32,
     /// commands dropped for waiting too long
     pub(crate) dropped: u32,
+    /// steps walked with a push the client said it felt
+    pub(crate) pushed: u32,
 }
 
 impl Window {
@@ -207,6 +209,7 @@ impl Window {
         self.reseeds = self.reseeds.saturating_add(o.reseeds);
         self.corrections = self.corrections.saturating_add(o.corrections);
         self.dropped = self.dropped.saturating_add(o.dropped);
+        self.pushed = self.pushed.saturating_add(o.pushed);
     }
 
     /// The mean divergence in metres; 0 with none counted.
@@ -1089,7 +1092,10 @@ impl Walk {
             env.push = match felt {
                 _ if cmd.flags & MoveCmd::FLY != 0 => [0.0; 2],
                 Some([0, 0]) => [0.0; 2],
-                Some(q) if others.iter().any(|&(_, o)| in_push_reach(pos, o, scale)) => push_of(q, scale),
+                Some(q) if others.iter().any(|&(_, o)| in_push_reach(pos, o, scale)) => {
+                    self.window.pushed = self.window.pushed.saturating_add(1);
+                    push_of(q, scale)
+                }
                 Some(_) => [0.0; 2],
                 None => push_from_others(pos, me, others, scale),
             };
