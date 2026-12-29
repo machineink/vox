@@ -66,14 +66,20 @@ pub fn send_pose(mut w: ResMut<WorldClient>, tf: Query<&Transform>) {
     w.last_pose = now;
     // the commands go first, on the same socket: the server judges a pose against the command it
     // follows (`world/walk.rs`), so it must already have them
-    for (first, cmds) in w.predict.take_input() {
+    let sent = w.predict.take_input();
+    let felt = w.predict.felt(&sent);
+    for (first, cmds) in sent {
         w.send(&ToServer::Input { first, cmds });
     }
-    let Some((root, rig)) = &w.rig else { return };
     let tick = (now * HZ) as u64;
-    let pose = net::capture(tick, net::WORLD_PLAYER, *root, rig, None, &tf);
+    // until the avatar has loaded, a pose at rest: the server moves only a player it can show
+    let pose = match &w.rig {
+        Some((root, rig)) => net::capture(tick, net::WORLD_PLAYER, *root, rig, None, &tf),
+        None => net::resting(tick, net::WORLD_PLAYER),
+    };
     let at = Vec3::from(w.body.pos) * w.block_size;
-    let blob = postcard::to_stdvec(&Placed { at: at.to_array(), yaw: w.yaw, pose }).unwrap_or_default();
+    let placed = Placed { at: at.to_array(), yaw: w.yaw, pose };
+    let blob = felt.map_or_else(|| placed.blob(), |f| placed.blob_with(&f));
     let pos = w.body.pos;
     w.send(&ToServer::Pose { at: pos, blob });
 }
@@ -209,5 +215,29 @@ mod tests {
         assert_eq!(o.stream.poses.len(), 1);
         assert_eq!(o.stream.poses[0].tick, 200);
         assert!(!o.silent(now));
+    }
+
+    /// Before your avatar has loaded a pose goes all the same, one the server can show the others, so
+    /// that it walks your body and does not pull you back (vox-1eg.17).
+    #[test]
+    fn a_pose_goes_out_before_the_avatar_has_loaded_with_what_the_steps_felt() {
+        let mut app = App::new();
+        let mut w = WorldClient { ready: true, ..WorldClient::default() };
+        w.link = Some(super::super::link::open_link("ws://127.0.0.1:9/ws".into()));
+        w.session.greet();
+        assert!(w.rig.is_none());
+        w.body.pos = [4.0, 0.0, 8.0];
+        w.last_pose = -1.0;
+        let first = w.predict.push_felt(Default::default(), [5, -6]);
+        app.insert_resource(w);
+        app.add_systems(Update, send_pose);
+        app.update();
+        let w = app.world().resource::<WorldClient>();
+        let sent: Vec<ToServer> = w.sent.lock().unwrap().iter().map(|b| vox_core::wire::decode(b).unwrap()).collect();
+        let [ToServer::Input { first: f, .. }, ToServer::Pose { at, blob }] = &sent[..] else { panic!("{sent:?}") };
+        assert_eq!((*f, *at), (first, [4.0, 0.0, 8.0]));
+        let s = vox_core::pose::Sent::read(blob).expect("a pose the others can draw");
+        assert_ne!(s.placed.pose.face, 0, "a face shows");
+        assert_eq!(s.felt.unwrap().each().collect::<Vec<_>>(), [(first, [5, -6])]);
     }
 }

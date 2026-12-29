@@ -1,6 +1,7 @@
 //! The server's walk against real block shapes (a door, stairs, a fence) and past a planet tile's
 //! edge, on the borrowed ground or held at the edge for the next tile.
 
+use super::shown_blob;
 use crate::world::walk::Walk;
 use crate::world::*;
 use std::collections::HashMap;
@@ -63,7 +64,7 @@ fn pos(s: &WorldState) -> [f32; 3] {
 fn one(s: &mut WorldState, seq: u32, cmd: MoveCmd) {
     s.message(1, ToServer::Input { first: seq, cmds: vec![cmd] });
     if walk(s).owned {
-        s.message(1, ToServer::Pose { at: pos(s), blob: vec![0; 40] });
+        s.message(1, ToServer::Pose { at: pos(s), blob: shown_blob() });
     }
     s.fast_step(TICK);
     assert!(walk(s).queue.is_empty(), "command {seq} was not stepped");

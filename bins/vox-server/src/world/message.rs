@@ -315,6 +315,14 @@ impl WorldState {
                 if self.cfg.shadow_walk || p.walk.is_some() {
                     walk::claim(&mut p.walk, at, self.cfg.scale(), self.cfg.bounds);
                 }
+                // what the client felt rides behind the pose: taken off here, as the others have no use for it
+                let sent = vox_core::pose::Sent::read(&blob);
+                if let Some(s) = &sent {
+                    blob.truncate(s.len);
+                    if let (Some(w), Some(felt)) = (p.walk.as_mut(), &s.felt) {
+                        w.feel(felt);
+                    }
+                }
                 // the server steps this player's body itself (`--authoritative-moves`): the pose is only
                 // what they say, and it moves nothing
                 let owned = p.walk.as_ref().is_some_and(|w| w.owned);
@@ -327,6 +335,11 @@ impl WorldState {
                 // an owned body is where the server has it, so such a pose is only dropped: a `Correct`
                 // would reset its fall and let it jump again in mid-air
                 if owned && !inside {
+                    return;
+                }
+                // nor one the others cannot draw, or would take for an old one: it does not show the
+                // player, so their body is not stepped for it (vox-1eg.17)
+                if owned && !sent.is_some_and(|s| p.walk.as_mut().is_some_and(|w| w.show(s.placed.pose.tick, now))) {
                     return;
                 }
                 // a fall 64 blocks under the floor goes to Limbo, once per fall, where this world has
@@ -372,10 +385,6 @@ impl WorldState {
                         if !owned || p.at.is_some_and(|a| wire::set_pose_blob_at(&mut blob, a.map(|v| v * size))) {
                             p.blob = blob;
                             p.pose_n += 1;
-                            // others can be shown them: their body may be stepped (`walk_step`)
-                            if let Some(w) = p.walk.as_mut() {
-                                w.shown = Some(now);
-                            }
                         }
                         // a witness's pose goes to the others as a player's does, in the flush; they draw it as a
                         // ghost (witness.md section 4). An owned player's place is read in the fast tick.

@@ -82,7 +82,6 @@ use bevy::{
     prelude::*,
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
-use serde::{Deserialize, Serialize};
 use vox_core::{
     Chunk, ChunkKey, Why,
     body::Body,
@@ -94,7 +93,7 @@ use vox_core::{
 };
 
 use crate::pose::{self as net, HZ, Remote, Rig, Stream};
-use crate::{proto::{self, Pose}, voice};
+use crate::{proto, voice};
 
 /// How far you can build, in metres from the eyes (the server allows a little more): a world
 /// reads it in its own blocks (`WorldClient::scale`).
@@ -143,14 +142,7 @@ pub use session::bye_is_final;
 use session::{REDIAL_FIRST_S, REDIAL_MOST};
 use session::{Act, Facts, NO_READY_S, Respawn, Session};
 
-/// What a player's pose message carries: where they stand in the world, which way they
-/// face, and the pose itself.
-#[derive(Serialize, Deserialize)]
-struct Placed {
-    at: [f32; 3],
-    yaw: f32,
-    pose: Pose,
-}
+use vox_core::pose::Placed;
 
 /// A prop in your hand, taken from the block wheel's Props: Place puts it down (the server
 /// judges it by the plot rules, as it does the editor's Basic mode).

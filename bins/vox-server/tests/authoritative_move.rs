@@ -11,6 +11,7 @@ use vox_core::auth::{self, Character, Claims, SigningKey, Ticket};
 use vox_core::body::Player;
 use vox_core::movement::{MoveCmd, MoveEnv, MoveState, Tuning, step};
 use vox_core::moves::Falling;
+use vox_core::pose::{Packed, Placed, Pose, Rot};
 use vox_core::shape::Box16;
 use vox_core::travel::Motion;
 use vox_core::wire::{self, PROTOCOL, ToClient, ToServer};
@@ -91,11 +92,16 @@ async fn join(url: &str, name: &str, token: Option<String>) -> (Ws, u32, [f32; 3
     (ws, you, spawn)
 }
 
-/// A pose blob as long as a client's, its place (metres) at its head.
+/// A pose blob as a client sends, at a place (metres), each with a later tick than the last.
 fn blob(at_m: [f32; 3]) -> Vec<u8> {
-    let mut b = vec![7u8; 233];
-    assert!(wire::set_pose_blob_at(&mut b, at_m));
-    b
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static TICK: AtomicU64 = AtomicU64::new(1);
+    placed(at_m, TICK.fetch_add(1, Ordering::Relaxed)).blob()
+}
+
+fn placed(at: [f32; 3], tick: u64) -> Placed {
+    let root = Packed { rot: Rot(3, [0; 3]), pos: [0; 3], scale: [1024; 3] };
+    Placed { at, yaw: 0.0, pose: Pose { tick, who: 1, root, camera: None, face: 0, nodes: Vec::new() } }
 }
 
 fn metres(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -186,11 +192,11 @@ async fn authoritative_move_a_far_pose_moves_nothing_and_others_see_the_servers_
     let (mut a, id, spawn) = join(&url, "Ann", token(7)).await;
     let (mut b, _, _) = join(&url, "Ben", token(8)).await;
     let far = [60.5, 0.0, 60.5];
-    let lie = blob(far.map(|v| v * BLOCK_M));
+    let lie = || blob(far.map(|v| v * BLOCK_M));
     // a blob too short to hold a place is dropped, so the first one Ben gets is the next
     send(&mut a, &ToServer::Pose { at: far, blob: vec![1; 5] }).await;
     for _ in 0..8 {
-        send(&mut a, &ToServer::Pose { at: far, blob: lie.clone() }).await;
+        send(&mut a, &ToServer::Pose { at: far, blob: lie() }).await;
         tokio::time::sleep(Duration::from_millis(60)).await;
         // the blob sent on holds the server's place in metres, not the claim
         let at_m = seen(&mut b, id).await.expect("Ben was sent no pose of Ann");
@@ -330,14 +336,14 @@ async fn authoritative_move_back_to_the_start_needs_a_break_and_the_spawn() {
     let away = moved_to(&mut a, last).await;
     assert!(metres(away.at, spawn) > 2.0);
     // a claim at the spawn while the stream runs on moves nothing
-    let claim = blob(spawn.map(|v| v * BLOCK_M));
-    send(&mut a, &ToServer::Pose { at: spawn, blob: claim.clone() }).await;
+    let claim = || blob(spawn.map(|v| v * BLOCK_M));
+    send(&mut a, &ToServer::Pose { at: spawn, blob: claim() }).await;
     let last = walk(&mut a, last + 1, &[still(); 30]).await;
     let t = moved_to(&mut a, last).await;
     assert!(metres(t.at, spawn) > 2.0, "moved to {:?} with no break", t.at);
     // the client's order when it falls out of the world: it skips a number, then poses at the spawn
     send(&mut a, &ToServer::Input { first: last + 2, cmds: vec![still()] }).await;
-    send(&mut a, &ToServer::Pose { at: spawn, blob: claim }).await;
+    send(&mut a, &ToServer::Pose { at: spawn, blob: claim() }).await;
     send(&mut a, &ToServer::Input { first: last + 3, cmds: vec![still()] }).await;
     let t = moved_to(&mut a, last + 3).await;
     assert!(metres(t.at, spawn) < 0.01, "at {:?}, not the spawn", t.at);
@@ -441,6 +447,45 @@ async fn authoritative_move_nobody_moves_unseen() {
     let (_, second) = unposed(&mut a, next).await;
     assert_eq!(first.at, second.at, "still moving with no pose");
     assert!(metres(first.at, walked.at) < 0.25 * 7.5 + 0.5, "went {} m unseen", metres(first.at, walked.at));
+}
+
+/// Sends a second of commands, each lot followed by the pose blob `pose` gives, and gives where the
+/// body is said to stand at the end.
+async fn walked_with(ws: &mut Ws, pose: impl Fn() -> Vec<u8>) -> [f32; 3] {
+    for k in 0..20 {
+        send(ws, &ToServer::Input { first: 1 + k * 3, cmds: vec![forward(); 3] }).await;
+        send(ws, &ToServer::Pose { at: [30.5, 0.0, 30.5], blob: pose() }).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    moved_to(ws, 60).await.at
+}
+
+/// A blob no client can draw, or one the others would take for an old pose, does not show the player:
+/// the body stands, and nobody is sent it (vox-1eg.17).
+#[tokio::test(flavor = "multi_thread")]
+async fn authoritative_move_junk_and_repeated_tick_poses_move_nobody_unseen() {
+    let (_s, url) = serve(config()).await;
+    let (mut b, _, _) = join(&url, "Ben", token(8)).await;
+    let junk = vec![7u8; 233];
+    let short = placed([1.0; 3], 5).blob();
+    let short = short[..short.len() - 1].to_vec();
+    for (account, name, blob) in [(7, "junk", junk), (9, "cut short", short)] {
+        let (mut a, id, spawn) = join(&url, "Ann", token(account)).await;
+        let at = walked_with(&mut a, || blob.clone()).await;
+        assert!(metres(at, spawn) < 0.1, "{name}: moved unseen to {at:?} from {spawn:?}");
+        assert_eq!(newest_seen(&mut b, id).await, None, "{name}: sent on");
+    }
+    // one old tick over and over: the first pose shows her for a quarter of a second, and no more do
+    let (mut a, id, spawn) = join(&url, "Ann", token(10)).await;
+    let same = placed([1.0; 3], 77).blob();
+    let at = walked_with(&mut a, || same.clone()).await;
+    assert!(metres(at, spawn) < 0.25 * 7.5 + 0.5, "went {} m on one pose", metres(at, spawn));
+    let seen_m = newest_seen(&mut b, id).await.expect("the first pose is sent on");
+    assert!(metres(seen_m.map(|v| v / BLOCK_M), at) < 0.25 * 7.5 + 0.5);
+    // and a client whose ticks rise walks all the way
+    let (mut a, _, spawn) = join(&url, "Ann", token(11)).await;
+    let at = walked_with(&mut a, || blob([1.0; 3])).await;
+    assert!(metres(at, spawn) > 3.0, "at {at:?}");
 }
 
 const BLOCKS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/blocks.json"));

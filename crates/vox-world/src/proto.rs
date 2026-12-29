@@ -65,40 +65,8 @@ pub struct Hello {
 pub const HOST: u8 = 0;
 pub const GUEST: u8 = 1;
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct Pose {
-    /// the host's simulation tick (a guest uses its own)
-    pub tick: u64,
-    pub who: u8,
-    /// the character's root (hops, crouches, where it stands)
-    pub root: Packed,
-    /// the main camera, so viewers see the same shot (host only)
-    pub camera: Option<Packed>,
-    /// bit i set: `FACE_PARTS[i]` shows
-    pub face: u32,
-    /// nodes that differ from rest
-    pub nodes: Vec<Node>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
-pub struct Node {
-    pub i: u8,
-    pub rot: Option<Rot>,
-    pub pos: Option<[i16; 3]>,
-    pub scale: Option<[i16; 3]>,
-}
-
-/// A rotation as its three smallest components (the largest is rebuilt), 1/32767 steps.
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
-pub struct Rot(pub u8, pub [i16; 3]);
-
-/// A whole transform, packed.
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
-pub struct Packed {
-    pub rot: Rot,
-    pub pos: [i16; 3],
-    pub scale: [i16; 3],
-}
+// a pose's own types, which the world server reads too
+pub use vox_core::pose::{Node, Packed, Pose, Rot};
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Event {

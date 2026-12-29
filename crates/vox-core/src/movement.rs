@@ -273,6 +273,26 @@ pub fn push_from_others(me: [f32; 3], my_id: u32, others: &[(u32, [f32; 3])], sc
     sum
 }
 
+/// A push (blocks a second) as the bytes a pose carries it in ([`crate::pose::Felt`]): each part in
+/// 127ths of [`PUSH_MAX_M`]. The client walks with what these bytes say ([`push_of`]), not with
+/// what it worked out, so its walk and the server's take the same push to the last bit.
+pub fn quantise_push(push: [f32; 2], scale: Scale) -> [i8; 2] {
+    MoveCmd::quantise(push.map(|v| v / scale.blocks(PUSH_MAX_M)))
+}
+
+/// The push (blocks a second) of the bytes `q`, never more than [`PUSH_MAX_M`] whatever they are.
+pub fn push_of(q: [i8; 2], scale: Scale) -> [f32; 2] {
+    let v = q.map(|b| f32::from(b) / 127.0);
+    let long = (v[0] * v[0] + v[1] * v[1]).sqrt().max(1.0);
+    v.map(|c| c / long * scale.blocks(PUSH_MAX_M))
+}
+
+/// Whether a body at `o` is near enough to `me` to have pushed it a moment ago ([`PUSH_REACH_M`]).
+pub fn in_push_reach(me: [f32; 3], o: [f32; 3], scale: Scale) -> bool {
+    let (dx, dz) = (o[0] - me[0], o[2] - me[2]);
+    dx * dx + dz * dz <= scale.blocks(PUSH_REACH_M).powi(2)
+}
+
 /// The id an agent takes among the bodies a player is pushed off: `u32::MAX - 1 - agent`. Players
 /// are numbered from 1 up, so this top of the range never meets one; it is never `u32::MAX`, which
 /// stands for a player with no number yet. Saturating, so an agent id of `u32::MAX` gives 0
