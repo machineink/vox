@@ -432,7 +432,9 @@ fn far_ring_faces_are_under_open_sky() {
     let made = mesh_cells(cells, get, |p| mood_and_light(&grid, key, p), &pal, &rects, &mats, true).opaque;
     assert_eq!(made.faces(), 12);
     assert!(made.light.iter().all(|&l| l == 0xF0), "{:?}", made.light);
-    assert!(made.mood.iter().any(|&m| m != 0), "the char is still read");
+    // the char is still read: only the charred stone's top differs from the clean one's
+    let tops: std::collections::BTreeSet<u8> = made.nrm.iter().zip(&made.mood).filter(|(n, _)| n[1] > 0.5).map(|(_, &m)| m).collect();
+    assert_eq!(tops.len(), 2, "{tops:?}");
 }
 
 #[test]
