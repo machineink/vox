@@ -131,7 +131,7 @@ use vox_core::biome::{self, CELL};
 use vox_core::body::Body;
 use vox_core::combat::ability::KNOCK_MAX_M;
 use vox_core::moves::Falling;
-use vox_core::movement::{AIR_FACTOR, MoveCmd, MoveEnv, MoveState, PUSH_MAX_M, STEP_HZ, Tuning, may_push, push_from_others, push_id, push_of, step};
+use vox_core::movement::{AIR_FACTOR, MoveCmd, MoveEnv, MoveState, PUSH_MAX_M, PUSH_REACH_M, STEP_HZ, Tuning, may_push, push_from_others, push_id, push_of, step};
 use vox_core::moves::SPAWN_RADIUS_M;
 use vox_core::plants::{self, Part, Placed};
 use vox_core::shape::Box16;
@@ -826,7 +826,7 @@ impl WorldState {
         let mut trails: Vec<(u32, [f32; 3])> = Vec::new();
         if self.players.values().any(|p| p.walk.as_ref().is_some_and(|w| w.felt.iter().any(|&(_, q)| q != [0, 0]))) {
             let since = clock - FELT_WITHIN_S;
-            for o in self.players.values().filter(|o| !o.witness) {
+            for o in self.players.values().filter(|o| !o.witness && !o.dead) {
                 trails.extend(o.history.since(since).chain(o.at).map(|at| (o.id, at)));
             }
             for a in self.agents.agents.views() {
@@ -851,6 +851,9 @@ impl WorldState {
             // (and what a body lifted out of a floor built through it can reach, `pop_out`)
             let near = self.near_cells(lo, [hi[0], hi[1].saturating_add(b.height.ceil() as i32 + 1), hi[2]]);
             let others: Vec<(u32, [f32; 3])> = bodies.iter().copied().filter(|&(i, _)| i != id).collect();
+            // (only the places the body can come near in these steps: in a crowd the rest are most of them)
+            let by = rh + scale.blocks(PUSH_REACH_M);
+            let trails: Vec<(u32, [f32; 3])> = trails.iter().copied().filter(|&(i, o)| i != id && (o[0] - b.pos[0]).abs() <= by && (o[2] - b.pos[2]).abs() <= by).collect();
             let ground_blocks = Ground { world: &self.world, bounds: self.cfg.bounds, borrowed: &self.borrowed, neighbour_chunks: &self.neighbour_chunks };
             // the biome round the body, read as the client reads it (the block under the feet names
             // the ground); the column is worked out again only when the body changes cell
@@ -1115,7 +1118,7 @@ impl Walk {
             env.push = match felt {
                 _ if cmd.flags & MoveCmd::FLY != 0 => [0.0; 2],
                 Some([0.0, 0.0]) => [0.0; 2],
-                Some(v) if trails.iter().any(|&(i, o)| i != me && may_push(pos, o, v, scale)) => {
+                Some(v) if trails.iter().any(|&(_, o)| may_push(pos, o, v, scale)) => {
                     self.window.pushed = self.window.pushed.saturating_add(1);
                     v
                 }
