@@ -8,7 +8,7 @@ game runs on the desktop and in a browser tab.
 
 ![The yard on the planet Home, seen from above](docs/screenshots/above.png)
 
-The latest version is **0.9.1** ([release notes](docs/releases/0.9.1.md)). Vox is in alpha:
+The latest version is **0.9.2** ([release notes](docs/releases/0.9.2.md)). Vox is in alpha:
 expect rough edges.
 
 ## What you can do
@@ -120,7 +120,6 @@ bun install && (cd apps/site && bun run build)
 
 - One quest and one fighting dungeon so far, and players cannot fight each other.
 - vox.fail lets 24 players into a world at a time.
-- From ground level, distant land can show as a dark band on Home's horizon.
 - Browser speed on phones and weak graphics chips has not been measured.
 
 Found a bug or have an idea? Open an [issue](https://github.com/machineink/vox/issues). Report security

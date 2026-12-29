@@ -7,15 +7,16 @@
 //! the owner gate for `--authoritative-moves`: that number comes from a real client in shadow mode.
 //!
 //! The route keeps the bots apart (a course each while there are enough, flown to over the others'
-//! heads), so the figure leaves out pushes between players. In authoritative mode the bots take
+//! heads), so the figure leaves out pushes between players, unless there are more bots than courses. In authoritative mode the bots take
 //! every `Moved`, so the divergence figure there says nothing.
 
 use std::collections::{HashSet, VecDeque};
 
 use vox_core::biome;
 use vox_core::body::Player;
-use vox_core::movement::{MoveCmd, MoveEnv, MoveState, STEP_HZ, Tuning, push_from_others, step};
+use vox_core::movement::{MoveCmd, MoveEnv, MoveState, STEP_HZ, Tuning, push_from_others, push_of, quantise_push, step};
 use vox_core::moves::Falling;
+use vox_core::pose::Felt;
 use vox_core::shape::Box16;
 use vox_core::wire::MAX_INPUT_CMDS;
 use vox_core::world::CHUNK;
@@ -197,7 +198,7 @@ pub struct Walker {
     /// the number of the next command
     next: u32,
     /// the commands the server has not answered for yet (`--input authoritative` only)
-    unacked: Option<VecDeque<(u32, MoveCmd)>>,
+    unacked: Option<VecDeque<(u32, MoveCmd, [i8; 2])>>,
 }
 
 /// The most commands kept to be replayed, should `Moved` stop coming.
@@ -269,44 +270,47 @@ impl Walker {
         }
     }
 
-    fn apply(&mut self, cmd: MoveCmd, course: &Course) {
+    /// Steps `cmd` with the push `felt` (none in flight), as the client does.
+    fn apply(&mut self, cmd: MoveCmd, felt: [i8; 2], course: &Course) {
+        self.env.push = push_of(felt, self.scale);
         step(&mut self.state, cmd, &self.env, |c| course.boxes(c));
     }
 
     /// Takes up to [`MAX_INPUT_CMDS`] of the `due` steps and returns the first command's number
-    /// and the commands, for one `Input`. `others` are the other players' places (blocks), pushed
-    /// off as the server does: worked out once for the batch.
-    pub fn advance(&mut self, due: u64, me: u32, others: &[(u32, [f32; 3])], course: &Course) -> (u32, Vec<MoveCmd>) {
-        self.env.push = push_from_others(self.state.body.pos, me, others, self.scale);
+    /// and the commands, for one `Input`, and what was felt at them, for the pose after it. `others` are
+    /// the other players' places (blocks), pushed off before each step as the client does.
+    pub fn advance(&mut self, due: u64, me: u32, others: &[(u32, [f32; 3])], course: &Course) -> (u32, Vec<MoveCmd>, Felt) {
         let first = self.next;
         let n = due.min(MAX_INPUT_CMDS as u64) as usize;
-        let mut cmds = Vec::with_capacity(n);
+        let (mut cmds, mut push) = (Vec::with_capacity(n), Vec::with_capacity(n));
         for _ in 0..n {
             let cmd = self.command();
-            self.apply(cmd, course);
+            let felt = if cmd.has(MoveCmd::FLY) { [0, 0] } else { quantise_push(push_from_others(self.state.body.pos, me, others, self.scale), self.scale) };
+            self.apply(cmd, felt, course);
+            push.push(felt);
             if let Some(q) = self.unacked.as_mut() {
                 if q.len() >= UNACKED_MAX {
                     q.pop_front();
                 }
-                q.push_back((self.next, cmd));
+                q.push_back((self.next, cmd, felt));
             }
             cmds.push(cmd);
             self.next = self.next.wrapping_add(1);
         }
-        (first, cmds)
+        (first, cmds, Felt::new(first, push))
     }
 
     /// The server's body after command `seq` (`ToClient::Moved`): take it, then step again what
     /// the server has not stepped yet, as the client reconciles.
     pub fn moved(&mut self, seq: u32, at: [f32; 3], vy: f32, move_v: [f32; 2], grounded: bool, course: &Course) {
         let Some(mut q) = self.unacked.take() else { return };
-        while q.front().is_some_and(|&(n, _)| seq.wrapping_sub(n) as i32 >= 0) {
+        while q.front().is_some_and(|&(n, ..)| seq.wrapping_sub(n) as i32 >= 0) {
             q.pop_front();
         }
         self.state.body.pos = at;
         (self.state.vy, self.state.move_v, self.state.grounded) = (vy, move_v, grounded);
-        for &(_, cmd) in &q {
-            self.apply(cmd, course);
+        for &(_, cmd, felt) in &q {
+            self.apply(cmd, felt, course);
         }
         self.unacked = Some(q);
     }
@@ -340,7 +344,7 @@ mod tests {
         let mut w = walker(&course, false);
         let (mut laps, mut top, mut south, mut air, mut last) = (0, 0.0f32, 0.0f32, 0.0f32, w.phase);
         for _ in 0..40 * STEP_HZ {
-            let (_, cmds) = w.advance(1, 1, &[], &course);
+            let (_, cmds, _) = w.advance(1, 1, &[], &course);
             assert!(wire::sane_input(&cmds), "{cmds:?}");
             let p = w.state.body.pos;
             let rel = [p[0] - a[0], p[2] - a[2]];

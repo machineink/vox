@@ -31,6 +31,7 @@ use vox_art::Rng;
 use vox_core::auth::{self, Character, Claims, SigningKey};
 use vox_core::movement::STEP_HZ;
 use vox_core::moves::Falling;
+use vox_core::pose::{Felt, Node, Packed, Placed, Pose, Rot};
 use vox_core::wire::{self, PROTOCOL, ToClient, ToServer, View};
 use vox_core::BLOCK_M;
 use vox_core::world::{CHUNK, ChunkKey};
@@ -53,9 +54,6 @@ between players. With authoritative the bots take every Moved, so the figure the
 const KEY_SEED: [u8; 32] = [0xB0; 32];
 /// The size of a real client's pose blob (`Placed` plus the packed skeleton), in bytes.
 const POSE_BLOB_LEN: usize = 233;
-/// Where in the blob the send time goes. Bytes 0..12 are the client's `Placed.at`, which a world
-/// may overwrite, so the stamp must not live there.
-const STAMP_AT: usize = 12;
 /// The client's pose rate (`proto::POSE_HZ`) as a tick length.
 const POSE_EVERY: Duration = Duration::from_millis(33);
 /// How fast a bot walks, in metres a second, and how often it picks a new heading, in seconds.
@@ -117,20 +115,20 @@ impl Walk {
     }
 }
 
-/// A pose blob of the real size: the position in metres first (as `Placed.at`), the send time
-/// at [`STAMP_AT`], the rest zero.
-fn pose_blob(at_m: [f32; 3], stamp_us: u64) -> Vec<u8> {
-    let mut b = vec![0u8; POSE_BLOB_LEN];
-    for (i, v) in at_m.iter().enumerate() {
-        b[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes());
-    }
-    b[STAMP_AT..STAMP_AT + 8].copy_from_slice(&stamp_us.to_le_bytes());
-    b
+/// A pose blob of about the real size, as a client writes it: the position in metres, the send time as
+/// its tick (which rises, as a client's does), and nodes to fill it.
+fn pose_blob(at_m: [f32; 3], stamp_us: u64, felt: Option<&Felt>) -> Vec<u8> {
+    let root = Packed { rot: Rot(3, [0; 3]), pos: [0; 3], scale: [1024; 3] };
+    let mut p = Placed { at: at_m, yaw: 0.0, pose: Pose { tick: stamp_us, who: 1, root, camera: None, face: 0, nodes: Vec::new() } };
+    // a node that says nothing is four bytes
+    let fill = POSE_BLOB_LEN.saturating_sub(p.blob().len()) / 4;
+    p.pose.nodes = vec![Node { i: 0, rot: None, pos: None, scale: None }; fill];
+    felt.map_or_else(|| p.blob(), |f| p.blob_with(f))
 }
 
-/// The send time a pose blob carries, if it is long enough.
+/// The send time a pose blob carries, if it is one.
 fn blob_stamp(blob: &[u8]) -> Option<u64> {
-    Some(u64::from_le_bytes(blob.get(STAMP_AT..STAMP_AT + 8)?.try_into().ok()?))
+    vox_core::pose::tick_of(blob)
 }
 
 fn chunk_of(p: [f32; 3]) -> ChunkKey {
@@ -507,17 +505,19 @@ async fn play(i: usize, joined: Joined, cfg: &Cfg, kinds: &Kinds, sh: &Shared) -
                     let _ = tx.close().await;
                     return Ok(());
                 }
+                let mut felt = None;
                 let p = match (walker.as_mut(), &cfg.input) {
                     (Some(w), Some(input)) => {
                         // the commands the time since the last tick holds; after a stall past one
                         // message's worth, the rest of that time is let go
                         let due = (began.elapsed().as_secs_f64() * f64::from(STEP_HZ)) as u64;
                         let near: Vec<(u32, [f32; 3])> = others.iter().map(|(&id, &at)| (id, at)).collect();
-                        let (first, cmds) = w.advance(due - made, you, &near, &input.course);
+                        let (first, cmds, push) = w.advance(due - made, you, &near, &input.course);
                         made = due;
                         // the commands first, then the pose they lead to: the server measures the
                         // pose against its body after the newest command sent before it
                         if !cmds.is_empty() {
+                            felt = Some(push);
                             send(&mut tx, &ToServer::Input { first, cmds }).await?;
                         }
                         w.state.body.pos
@@ -537,7 +537,7 @@ async fn play(i: usize, joined: Joined, cfg: &Cfg, kinds: &Kinds, sh: &Shared) -
                     }
                 }
                 let at_m = p.map(|v| v * block_size);
-                send(&mut tx, &ToServer::Pose { at: p, blob: pose_blob(at_m, now_us()) }).await?;
+                send(&mut tx, &ToServer::Pose { at: p, blob: pose_blob(at_m, now_us(), felt.as_ref()) }).await?;
                 ticks += 1;
                 // a few ticks at a time, so a hundred bots do not fight over one lock
                 if ticks % 8 == 0 {
@@ -1005,8 +1005,8 @@ mod tests {
 
     #[test]
     fn a_pose_blob_has_the_real_size_and_the_stamp_apart_from_the_position() {
-        let b = pose_blob([1.0, 2.0, 3.0], 123_456_789);
-        assert_eq!(b.len(), 233);
+        let b = pose_blob([1.0, 2.0, 3.0], 123_456_789, None);
+        assert!((POSE_BLOB_LEN - 3..=POSE_BLOB_LEN).contains(&b.len()), "{}", b.len());
         assert_eq!(blob_stamp(&b), Some(123_456_789));
         assert_eq!(f32::from_le_bytes(b[0..4].try_into().unwrap()), 1.0);
         assert_eq!(blob_stamp(&b[..10]), None);
@@ -1105,7 +1105,7 @@ mod tests {
 
     #[test]
     fn the_stamp_is_not_read_from_the_position_the_server_overwrites() {
-        let mut b = pose_blob([1.0, 2.0, 3.0], 123_456_789);
+        let mut b = pose_blob([1.0, 2.0, 3.0], 123_456_789, None);
         // what `--authoritative-moves` writes into a pose it relays
         assert!(wire::set_pose_blob_at(&mut b, [-7.5, 8.25, 9.0]));
         assert_eq!(blob_stamp(&b), Some(123_456_789));

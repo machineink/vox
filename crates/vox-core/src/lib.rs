@@ -74,6 +74,7 @@ pub mod planet;
 pub mod pack;
 pub mod signed_pack;
 pub mod plants;
+pub mod pose;
 pub mod portal;
 pub mod predict;
 pub mod probes;

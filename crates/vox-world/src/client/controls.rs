@@ -3,7 +3,7 @@
 use super::*;
 use crate::drops::{ClickTarget, DropHit};
 use vox_core::body::{Body, Occupancy};
-use vox_core::movement::{MoveCmd, MoveEnv, MoveState, Tuning, push_from_others, step};
+use vox_core::movement::{MoveCmd, MoveEnv, MoveState, Tuning, push_from_others, push_of, quantise_push, step};
 use vox_core::shape::Box16;
 use vox_core::walk_shape::FULL_CUBE;
 use vox_core::world::Cell;
@@ -116,24 +116,12 @@ pub(super) struct Walk<'a> {
 impl Walk<'_> {
     /// The surroundings of `body` where it stands: read before every step, as the server reads them
     /// (`world/walk.rs`), so a frame holding several steps changes speed at the same step.
-    fn env(&self, w: &WorldClient, body: &Body) -> MoveEnv {
+    fn env(&self, w: &WorldClient, body: &Body, push: [f32; 2]) -> MoveEnv {
         // the biome you're in: slower on sand, snow and mud; lighter in space (vox_core::biome::rules)
         let rules = w.biome_rules_at(body.pos);
         // a walk is slowed where the body stands in a crown or cover (not while flying, which passes
         // through them)
         let slow = if w.fly { 1.0 } else { body.slow(|c| self.plants.map_or(1.0, |p| p.slow_at(c))) };
-        // players push apart: a velocity from the others' places, so solid cells and step-up still
-        // hold (not while flying or editing, which pass through)
-        let push = if w.fly || self.edit {
-            [0.0; 2]
-        } else {
-            let mut others: Vec<(u32, [f32; 3])> = w.others_at().into_iter().map(|(id, p)| (id, p.to_array())).collect();
-            // agents push a player as players do, drawn where the player sees them
-            if let Some(views) = self.agents {
-                others.extend(views.drawn_blocks(w.block_size).into_iter().map(|(id, p)| (crate::agents::push_id(id), p)));
-            }
-            push_from_others(body.pos, w.you.unwrap_or(u32::MAX), &others, w.scale())
-        };
         // water slows a fall (ADR 0004 decision 9): in water of level 4 or more the fall is held to
         // a sinking pace (`movement::step` does it, told `in_water`)
         let feet = body.pos.map(|v| v.floor() as i32);
@@ -151,10 +139,25 @@ impl Walk<'_> {
         }
     }
 
-    /// One step of the walk, in the surroundings of the body as this step finds it and against
-    /// what stops it there.
-    pub(super) fn step(&self, w: &WorldClient, ms: &mut MoveState, cmd: MoveCmd) {
-        let env = self.env(w, &ms.body);
+    /// The push the others give `body` where it stands: a velocity from their places, so solid cells
+    /// and step-up still hold (none while flying or editing, which pass through). As the bytes the
+    /// server is told, and walked with as such ([`Walk::step`]), so both walks take the same push.
+    pub(super) fn felt(&self, w: &WorldClient, body: &Body) -> [i8; 2] {
+        if w.fly || self.edit {
+            return [0, 0];
+        }
+        let mut others: Vec<(u32, [f32; 3])> = w.others_at().into_iter().map(|(id, p)| (id, p.to_array())).collect();
+        // agents push a player as players do, drawn where the player sees them
+        if let Some(views) = self.agents {
+            others.extend(views.drawn_blocks(w.block_size).into_iter().map(|(id, p)| (crate::agents::push_id(id), p)));
+        }
+        quantise_push(push_from_others(body.pos, w.you.unwrap_or(u32::MAX), &others, w.scale()), w.scale())
+    }
+
+    /// One step of the walk, in the surroundings of the body as this step finds it, pushed by `felt`
+    /// ([`Walk::felt`]) and against what stops it there.
+    pub(super) fn step(&self, w: &WorldClient, ms: &mut MoveState, cmd: MoveCmd, felt: [i8; 2]) {
+        let env = self.env(w, &ms.body, push_of(felt, w.scale()));
         let boxes = walk_boxes(&ms.body, block_boxes(w, self.pal), self.props, self.trunks);
         step(ms, cmd, &env, boxes);
     }
@@ -162,7 +165,7 @@ impl Walk<'_> {
     /// Takes up the server's waiting `Moved`, if there is one, replaying with this walk.
     pub(super) fn reconcile(&self, w: &mut WorldClient) {
         if w.predict.has_moved() {
-            predict_move::apply_moved(w, |wr, ms, cmd| self.step(wr, ms, cmd));
+            predict_move::apply_moved(w, |wr, ms, cmd, felt| self.step(wr, ms, cmd, felt));
         }
     }
 }
@@ -645,8 +648,9 @@ pub fn controls(
         let was_grounded = ms.grounded;
         let cmd = MoveCmd { dir: MoveCmd::quantise([dir.x, dir.z]), flags: if jump { flags | MoveCmd::JUMP } else { flags } };
         let from = ms.body.pos;
-        walk.step(&w, &mut ms, cmd);
-        w.predict.push(cmd);
+        let felt = walk.felt(&w, &ms.body);
+        walk.step(&w, &mut ms, cmd, felt);
+        w.predict.push_felt(cmd, felt);
         if i + 1 == steps {
             w.predict.moved(from, ms.body.pos);
         }

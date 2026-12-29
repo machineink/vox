@@ -816,10 +816,7 @@ pub fn receive(
                         }
                     }
                     ToClient::Pose { player, blob } => {
-                        let Ok(p) = postcard::from_bytes::<Placed>(&blob) else { continue };
-                        if !p.at.iter().all(|v| v.is_finite()) || !p.yaw.is_finite() {
-                            continue;
-                        }
+                        let Some(p) = Placed::read(&blob) else { continue };
                         w.take_pose(player, p, now);
                     }
                     // protocol 18 (docs/design/planet-edges.md): a player on the tile across an edge; their

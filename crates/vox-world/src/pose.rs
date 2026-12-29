@@ -300,6 +300,13 @@ impl Playout {
     }
 }
 
+/// A pose at rest, with a plain face: a player whose own avatar has not loaded yet.
+pub fn resting(tick: u64, who: u8) -> Pose {
+    let shows = ["eyes_open", "brows_normal", "mouth_flat"];
+    let face = FACE_PARTS.iter().enumerate().filter(|(_, p)| shows.contains(p)).fold(0, |m, (i, _)| m | 1 << i);
+    Pose { tick, who, root: proto::pack(&Transform::default()), camera: None, face, nodes: Vec::new() }
+}
+
 /// A pose of `rig` as it stands now.
 pub fn capture(
     tick: u64,

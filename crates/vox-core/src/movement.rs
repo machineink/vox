@@ -273,6 +273,37 @@ pub fn push_from_others(me: [f32; 3], my_id: u32, others: &[(u32, [f32; 3])], sc
     sum
 }
 
+/// A push (blocks a second) as the bytes a pose carries it in ([`crate::pose::Felt`]): each part in
+/// 127ths of [`PUSH_MAX_M`]. The client walks with what these bytes say ([`push_of`]), not with
+/// what it worked out, so its walk and the server's take the same push to the last bit.
+pub fn quantise_push(push: [f32; 2], scale: Scale) -> [i8; 2] {
+    MoveCmd::quantise(push.map(|v| v / scale.blocks(PUSH_MAX_M)))
+}
+
+/// The push (blocks a second) of the bytes `q`, never more than [`PUSH_MAX_M`] whatever they are.
+pub fn push_of(q: [i8; 2], scale: Scale) -> [f32; 2] {
+    let v = q.map(|b| f32::from(b) / 127.0);
+    let long = (v[0] * v[0] + v[1] * v[1]).sqrt().max(1.0);
+    v.map(|c| c / long * scale.blocks(PUSH_MAX_M))
+}
+
+/// Metres past touching at which a body may still be taken to have given a push ([`may_push`]): its
+/// places are known a few times a second, and it moved between them.
+const PUSH_SLACK_M: f32 = 0.5;
+/// Two bodies this near (metres) are on one spot: which side a push came from cannot be told, as the
+/// places kept are a step or so apart.
+const PUSH_SPOT_M: f32 = 0.2;
+
+/// Whether a body at `o` can have pushed `me` along `push`: near enough to touch, on the same level,
+/// and on the side the push comes from.
+pub fn may_push(me: [f32; 3], o: [f32; 3], push: [f32; 2], scale: Scale) -> bool {
+    let p = crate::body::Player::at(scale);
+    let (dx, dz) = (me[0] - o[0], me[2] - o[2]);
+    let near = 2.0 * p.half + scale.blocks(PUSH_SLACK_M);
+    let on_top = dx * dx + dz * dz < scale.blocks(PUSH_SPOT_M).powi(2);
+    (me[1] - o[1]).abs() <= p.height && dx * dx + dz * dz <= near * near && (on_top || dx * push[0] + dz * push[1] > 0.0)
+}
+
 /// The id an agent takes among the bodies a player is pushed off: `u32::MAX - 1 - agent`. Players
 /// are numbered from 1 up, so this top of the range never meets one; it is never `u32::MAX`, which
 /// stands for a player with no number yet. Saturating, so an agent id of `u32::MAX` gives 0
@@ -284,6 +315,25 @@ pub fn push_id(agent: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn movement_a_claimed_push_needs_a_body_that_could_have_given_it() {
+        let (me, s) = ([10.0, 0.0, 10.0], Scale::Quarter);
+        let from_west = [1.0, 0.0];
+        assert!(may_push(me, [8.0, 0.0, 10.0], from_west, s));
+        assert!(!may_push(me, [12.0, 0.0, 10.0], from_west, s), "from the wrong side");
+        assert!(!may_push(me, [11.0, 0.0, 10.0], from_west, s), "from the wrong side, close by");
+        assert!(!may_push(me, [8.0, 12.0, 10.0], from_west, s), "from the floor above");
+        assert!(!may_push(me, [0.0, 0.0, 10.0], from_west, s), "from out of reach");
+        assert!(may_push(me, me, from_west, s), "on the same spot, any way");
+        // what the shared rule gives is always one of these, and the bytes keep it
+        for o in [[8.5, 0.0, 10.4], [10.3, 1.0, 9.0], [11.0, -1.0, 11.0]] {
+            let v = push_from_others(me, 1, &[(2, o)], s);
+            assert!(v != [0.0; 2] && may_push(me, o, v, s), "{o:?}: {v:?}");
+            let back = push_of(quantise_push(v, s), s);
+            assert!((0..2).all(|i| (back[i] - v[i]).abs() < 0.02), "{back:?} for {v:?}");
+        }
+    }
 
     const FULL: &[Box16] = &[Box16::FULL];
     const SLAB: &[Box16] = &[Box16::new([0, 0, 0], [16, 8, 16])];

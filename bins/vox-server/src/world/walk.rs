@@ -25,25 +25,20 @@
 //! dropped as they come, nothing is stepped for them, and they add nothing to the walk stats. So a
 //! world with authority off pays nothing for the measuring. Owned players keep theirs.
 //!
-//! An owned body is stepped only while the player shows themself: a pose with a blob that holds a
-//! place came within [`SHOWN_WITHIN_S`]. Others are sent a player only with their pose (an old one
-//! is never sent again as new: clients order poses by the sender's tick inside the blob), so
-//! without this a client that sends commands and no pose would move unseen. (Only that the blob can
-//! hold a place is checked, so a modified client can still send one the others cannot draw: see the
-//! gates.) Commands wait that
-//! long for a pose and are then let go as a break in the stream, so `Moved` says where the body
-//! still stands. A player who sends no commands does not move; one whose poses stop moves
-//! on for up to that long.
+//! An owned body is stepped only while the player shows themself: a pose the others can draw, whole
+//! and with a later tick than the last ([`Walk::show`]), came within [`SHOWN_WITHIN_S`], or came with
+//! the commands that wait. Others are sent a player only with their pose, so without this a client
+//! that sends commands and no pose would move unseen. Commands wait that long for a pose and are then
+//! let go as a break in the stream, so `Moved` says where the body still stands. A player who sends no
+//! commands does not move; one whose poses stop moves on for up to that long.
 //!
 //! The flag is on by default (vox-1eg.22; `off` goes back to the poses). The gate for it:
 //! `walk_diverge_max_m` in shadow mode (`--authoritative-moves off`, `--shadow-walk on`, a real client
 //! sending `Input`; `tools/dev/walk_gate.sh`) stays below 0.05 m on a walk through trees and stairs
-//! (the bots' figure is a load number, not this gate). On 2026-12-25 it passed 14 runs of
-//! 18 (docs/design/load-test-2026-12-20.md). Still open with it on:
-//! - A pose's blob is not decoded here. Junk, or a blob that repeats one old tick, counts as showing
-//!   the player though no other client can draw it (vox-1eg.17).
-//! - The client sends no pose until its avatar has loaded, so until then a walking player is pulled
-//!   back; at 2 to 3 frames a second some commands outlive the last pose and are let go (vox-1eg.17).
+//! (the bots' figure is a load number, not this gate). The readings are in
+//! docs/design/load-test-2026-12-20.md. Still open with it on:
+//! - Players on the next planet tile push the client and not the body here (vox-6p9).
+//! - A pose is checked to be whole, not to draw anything: an avatar of no size passes (vox-06l).
 //! - A silent player hangs: with no commands, or no pose, the body is not stepped, so there is no
 //!   gravity and one who stops in mid-air stays there (the pose's path allowed the same).
 //!
@@ -99,10 +94,11 @@
 //!   through its plane (doorways are not blocks), so under authority it holds nobody back.
 //! - The commands already on their way when the server moves a player (a `Correct`) are stepped
 //!   from the new place, about a round trip's worth of walking.
-//! - The other bodies are where the client is taken to have seen them: the players
-//!   [`PLAYER_LAG_S`] ago and the agents [`AGENT_LAG_S`] ago, from the position history. The lags
-//!   are fixed, so on a slow link the push can differ a little. A still player who has sent no pose
-//!   for 2 s still pushes here and no longer does on the client.
+//! - The push from the others is what the client says it felt at each step ([`vox_core::pose::Felt`],
+//!   behind its pose), if somebody was where they could have given it in the last [`FELT_WITHIN_S`].
+//!   For a client that does not say (before 0.9.2), the other bodies are where it is taken to have seen
+//!   them: the players [`PLAYER_LAG_S`] ago and the agents [`AGENT_LAG_S`] ago. Those lags are fixed, so
+//!   there the push can differ a little.
 //!
 //! A block's boxes are the client's (`vox_core::walk_shape`): its shape from the palette's table
 //! (`walk_blocks`), a fence, wall, pane, wire or stair also reading its four neighbours.
@@ -131,7 +127,7 @@ use vox_core::biome::{self, CELL};
 use vox_core::body::Body;
 use vox_core::combat::ability::KNOCK_MAX_M;
 use vox_core::moves::Falling;
-use vox_core::movement::{AIR_FACTOR, MoveCmd, MoveEnv, MoveState, PUSH_MAX_M, STEP_HZ, Tuning, push_from_others, push_id, step};
+use vox_core::movement::{AIR_FACTOR, MoveCmd, MoveEnv, MoveState, PUSH_MAX_M, PUSH_REACH_M, STEP_HZ, Tuning, may_push, push_from_others, push_id, push_of, step};
 use vox_core::moves::SPAWN_RADIUS_M;
 use vox_core::plants::{self, Part, Placed};
 use vox_core::shape::Box16;
@@ -168,6 +164,11 @@ pub(crate) const SHOWN_WITHIN_S: f64 = 0.25;
 /// burst of commands, and just after a join or a free move to the spawn the check has nothing saved
 /// up; over a second the budget is well past what the walk's bank allows.
 const SANITY_EVERY_S: f64 = 1.0;
+/// Fast ticks a command waits for the push its client felt at it (see [`Walk::ready`]).
+const FELT_TICKS: u8 = 2;
+/// How far back (seconds) a client may have seen a body it says pushed it: an agent is drawn up to
+/// 0.6 s behind (`agents::MAX_DELAY`), and the wire is on top of that.
+const FELT_WITHIN_S: f64 = 0.8;
 
 /// Whether the server owns a player's position (`--authoritative-moves`): not where moves are
 /// trusted, not a witness, and not a guest in a world with no sign-in, who all keep the old path.
@@ -188,6 +189,8 @@ pub(crate) struct Window {
     pub(crate) corrections: u32,
     /// commands dropped for waiting too long
     pub(crate) dropped: u32,
+    /// steps walked with a push the client said it felt
+    pub(crate) pushed: u32,
 }
 
 impl Window {
@@ -205,6 +208,7 @@ impl Window {
         self.reseeds = self.reseeds.saturating_add(o.reseeds);
         self.corrections = self.corrections.saturating_add(o.corrections);
         self.dropped = self.dropped.saturating_add(o.dropped);
+        self.pushed = self.pushed.saturating_add(o.pushed);
     }
 
     /// The mean divergence in metres; 0 with none counted.
@@ -289,6 +293,16 @@ pub(crate) struct Walk {
     pub(crate) checked: Option<f64>,
     /// when the last pose others can be shown came (`clock_s`), owned only
     pub(crate) shown: Option<f64>,
+    /// that pose's tick: only a later one shows the player again
+    shown_tick: Option<u64>,
+    /// the newest command that had come when it did: that pose shows the player for those
+    shown_to: Option<u32>,
+    /// the push the client felt at each command waiting ([`vox_core::pose::Felt`]), oldest first
+    felt: VecDeque<(u32, [i8; 2])>,
+    /// the client says what it feels: its newest command that it has said it for
+    felt_to: Option<u32>,
+    /// fast ticks the queue's head has waited for what it felt
+    felt_wait: u8,
     /// since when the commands queued have waited for such a pose
     waiting: Option<f64>,
     /// stepped or given a pose since the world last read where the player is (owned only)
@@ -315,6 +329,11 @@ impl Walk {
             broke: false,
             checked: None,
             shown: None,
+            shown_tick: None,
+            shown_to: None,
+            felt: VecDeque::new(),
+            felt_to: None,
+            felt_wait: 0,
             waiting: None,
             due: false,
             told: None,
@@ -358,6 +377,8 @@ impl Walk {
             self.acked = newest;
         }
         self.queue.clear();
+        self.felt.clear();
+        self.shown_to = None;
         self.claims.clear();
         self.resync = None;
         self.broke = false;
@@ -385,6 +406,9 @@ impl Walk {
         if first != expected {
             tracing::debug!("a move stream broke: {first} came where {expected} was due");
             self.queue.clear();
+            self.felt.clear();
+            // (no pose came with the new stream yet: an old one must not show commands numbered before it)
+            self.shown_to = None;
             self.acked = first.wrapping_sub(1);
             self.claims.clear();
             // what the client took between is lost to the body; every pose from here on is after it
@@ -399,6 +423,74 @@ impl Walk {
             }
             self.queue.push_back((first.wrapping_add(i as u32), cmd));
         }
+    }
+
+    /// A pose with tick `tick` came at `now`: true, and the player is shown, when it is later than the
+    /// last. The others order poses by the tick and never draw an old one as new.
+    pub(crate) fn show(&mut self, tick: u64, now: f64) -> bool {
+        if self.shown_tick.is_some_and(|t| tick <= t) {
+            return false;
+        }
+        (self.shown_tick, self.shown) = (Some(tick), Some(now));
+        self.shown_to = self.queue.back().map(|&(n, _)| n);
+        true
+    }
+
+    /// Of `steps`, those the others can be shown at `now`: all while the last pose is fresh, else those
+    /// that came with it. (A client at 2 or 3 frames a second sends a quarter of a second's commands
+    /// at once, and they may still be waiting when their pose is [`SHOWN_WITHIN_S`] old.)
+    fn showable(&self, steps: usize, now: f64) -> usize {
+        if !self.owned || self.shown.is_some_and(|t| now - t <= SHOWN_WITHIN_S) {
+            return steps;
+        }
+        let Some(to) = self.shown_to else { return 0 };
+        self.queue.iter().take(steps).take_while(|&&(n, _)| at_or_before(n, to)).count()
+    }
+
+    /// Whether a pose shows the player for what waits now.
+    fn is_shown(&self, now: f64) -> bool {
+        self.shown.is_some_and(|t| now - t <= SHOWN_WITHIN_S) || self.queue.front().is_some_and(|&(n, _)| self.shown_to.is_some_and(|to| at_or_before(n, to)))
+    }
+
+    /// What the client felt at the commands it sent before this pose. Only of commands that wait here.
+    pub(crate) fn feel(&mut self, felt: &vox_core::pose::Felt) {
+        let Some(&(newest, _)) = self.queue.back() else { return };
+        let from = self.felt.back().map_or(self.acked, |&(n, _)| n);
+        for (n, push) in felt.each() {
+            if !at_or_before(n, from) && at_or_before(n, newest) {
+                self.felt.push_back((n, push));
+                self.felt_to = Some(n);
+            }
+        }
+        while self.felt.len() > QUEUE_MAX {
+            self.felt.pop_front();
+        }
+    }
+
+    /// How many waiting commands may be stepped: from a client that says what it feels, those it has
+    /// said it for. The pose that says it follows its commands at once, so a command waits for it no
+    /// longer than [`FELT_TICKS`]; after that, and for an older client, the push is worked out here.
+    fn ready(&mut self) -> usize {
+        let Some(to) = self.felt_to else { return self.queue.len() };
+        let told = self.queue.iter().take_while(|&&(n, _)| at_or_before(n, to)).count();
+        if told > 0 || self.queue.is_empty() {
+            self.felt_wait = 0;
+            return told;
+        }
+        self.felt_wait += 1;
+        if self.felt_wait <= FELT_TICKS {
+            return 0;
+        }
+        (self.felt_wait, self.felt_to) = (0, None);
+        self.queue.len()
+    }
+
+    /// The push the client felt at command `n`, if it said.
+    fn felt_at(&mut self, n: u32) -> Option<[i8; 2]> {
+        while self.felt.front().is_some_and(|&(m, _)| m != n && at_or_before(m, n)) {
+            self.felt.pop_front();
+        }
+        self.felt.pop_front_if(|&mut (m, _)| m == n).map(|(_, push)| push)
     }
 
     /// Drops the oldest waiting command, unstepped, and notes that the body will lack its step. The poses that stood after it are never measured:
@@ -423,6 +515,8 @@ impl Walk {
         self.window.dropped = self.window.dropped.saturating_add(self.queue.len() as u32);
         self.acked = newest;
         self.queue.clear();
+        self.felt.clear();
+        self.shown_to = None;
         self.claims.clear();
         self.resync = Some(newest);
     }
@@ -455,7 +549,7 @@ impl Walk {
         while self.queue.len() > allowed + BACKLOG_MAX {
             self.drop_oldest();
         }
-        allowed.min(self.queue.len())
+        allowed.min(self.ready())
     }
 
     /// Starts the body again from `at`, standing.
@@ -683,7 +777,7 @@ impl WorldState {
     /// player with commands waiting, or a pose not yet measured, is stepped and measured.
     pub(super) fn walk_step(&mut self, dt: f32) {
         let earn = dt.clamp(0.0, fast::FAST_DT_MAX) * STEP_HZ as f32;
-        let mut work: Vec<u64> = Vec::new();
+        let mut work: Vec<(u64, usize)> = Vec::new();
         let clock = self.clock_s();
         for (&conn, p) in self.players.iter_mut() {
             let Some(w) = p.walk.as_mut() else { continue };
@@ -691,13 +785,14 @@ impl WorldState {
             let steps = w.plan(earn);
             w.measure(self.cfg.block_size);
             // a player others cannot be shown is not moved
-            if w.owned && w.shown.is_none_or(|t| clock - t > SHOWN_WITHIN_S) {
+            if w.owned && !w.is_shown(clock) {
                 w.hold(clock);
                 continue;
             }
+            let steps = w.showable(steps, clock);
             w.waiting = None;
             if steps > 0 {
-                work.push(conn);
+                work.push((conn, steps));
             }
         }
         if work.is_empty() {
@@ -723,11 +818,22 @@ impl WorldState {
             let seen = self.agent_history.get(&a.id.0).and_then(|r| r.at(clock - AGENT_LAG_S));
             (push_id(a.id.0), seen.unwrap_or(a.at))
         }));
-        for conn in work {
+        // where everybody was lately, only when a client says it was pushed
+        let mut trails: Vec<(u32, [f32; 3])> = Vec::new();
+        if self.players.values().any(|p| p.walk.as_ref().is_some_and(|w| w.felt.iter().any(|&(_, q)| q != [0, 0]))) {
+            let since = clock - FELT_WITHIN_S;
+            for o in self.players.values().filter(|o| !o.witness && !o.dead) {
+                trails.extend(o.history.since(since).chain(o.at).map(|at| (o.id, at)));
+            }
+            for a in self.agents.agents.views() {
+                let id = push_id(a.id.0);
+                let kept = self.agent_history.get(&a.id.0).into_iter().flat_map(|r| r.since(since));
+                trails.extend(kept.chain([a.at]).map(|at| (id, at)));
+            }
+        }
+        for (conn, steps) in work {
             let Some(p) = self.players.get_mut(&conn) else { continue };
             let (Some(mut walk), id) = (p.walk.take(), p.id) else { continue };
-            let steps = walk.bank.max(0.0) as usize;
-            let steps = steps.min(walk.queue.len());
             // the box the body can reach in these steps: its speed any way (a knocked body's is past a
             // run's), plus the push and a margin
             let knocked = walk.state.move_v[0].hypot(walk.state.move_v[1]) * size;
@@ -741,6 +847,9 @@ impl WorldState {
             // (and what a body lifted out of a floor built through it can reach, `pop_out`)
             let near = self.near_cells(lo, [hi[0], hi[1].saturating_add(b.height.ceil() as i32 + 1), hi[2]]);
             let others: Vec<(u32, [f32; 3])> = bodies.iter().copied().filter(|&(i, _)| i != id).collect();
+            // (only the places the body can come near in these steps: in a crowd the rest are most of them)
+            let by = rh + scale.blocks(PUSH_REACH_M);
+            let trails: Vec<(u32, [f32; 3])> = trails.iter().copied().filter(|&(i, o)| i != id && (o[0] - b.pos[0]).abs() <= by && (o[2] - b.pos[2]).abs() <= by).collect();
             let ground_blocks = Ground { world: &self.world, bounds: self.cfg.bounds, borrowed: &self.borrowed, neighbour_chunks: &self.neighbour_chunks };
             // the biome round the body, read as the client reads it (the block under the feet names
             // the ground); the column is worked out again only when the body changes cell
@@ -764,7 +873,7 @@ impl WorldState {
             // a jump must not raise it. (A landing rests a hair off its floor, hence the margin.)
             let held = held.flatten().map(|_| (walk.stood + 0.01).floor() as i32);
             let sur = Surroundings { ground: ground_blocks, rules: &self.rules, shapes: &self.walk_blocks, floor, held, size };
-            walk.advance(id, &sur, &near, &others, &mut biome_at, falling, fly_ok, scale);
+            walk.advance(steps, id, &sur, &near, &others, &trails, &mut biome_at, falling, fly_ok, scale);
             // held where a pose is still taken (`pose_inside`): past it every pose would be dropped, and
             // a body nobody shows is never stepped, so it could not walk back. (Not from below: the fall
             // to Limbo.)
@@ -965,13 +1074,10 @@ impl WorldState {
 
 impl Walk {
     /// Steps the queue as far as the bank allows (what `plan` gave), measuring the body against the
-    /// pose as its command is stepped. `others` are the other bodies a player is pushed off.
+    /// pose as its command is stepped. `others` are the other bodies a player is pushed off,
+    /// and `trails` every body's places of late, which a push the client felt is judged by.
     #[allow(clippy::too_many_arguments)]
-    fn advance(&mut self, me: u32, sur: &Surroundings, near: &Near, others: &[(u32, [f32; 3])], biome_at: &mut dyn FnMut([f32; 3]) -> biome::Rules, falling: Falling, fly_ok: bool, scale: Scale) {
-        let steps = (self.bank.max(0.0) as usize).min(self.queue.len());
-        if steps == 0 {
-            return;
-        }
+    fn advance(&mut self, steps: usize, me: u32, sur: &Surroundings, near: &Near, others: &[(u32, [f32; 3])], trails: &[(u32, [f32; 3])], biome_at: &mut dyn FnMut([f32; 3]) -> biome::Rules, falling: Falling, fly_ok: bool, scale: Scale) {
         self.bank -= steps as f32;
         let sinks = |c: [i32; 3]| sur.rules.water_level(sur.ground.get(c)).is_some_and(|l| l >= SINK_LEVEL);
         let mut env = MoveEnv { falling, biome_gravity: 1.0, speed_factor: 1.0, slow: 1.0, in_water: false, push: [0.0; 2], tuning: Tuning::default(), size: sur.size };
@@ -1001,7 +1107,20 @@ impl Walk {
             (env.biome_gravity, env.speed_factor) = (rules.gravity, rules.speed);
             let feet = pos.map(|v| v.floor() as i32);
             env.in_water = sinks([feet[0], feet[1].saturating_add(1), feet[2]]) || sinks(feet);
-            env.push = if cmd.flags & MoveCmd::FLY != 0 { [0.0; 2] } else { push_from_others(pos, me, others, scale) };
+            // the push is what the client says it felt, if somebody was where they could have given it a
+            // moment ago; `push_of` holds it to what the shared rule could give. (A client may say it
+            // felt none: then its body is not nudged aside, which moves nobody.)
+            let felt = self.felt_at(n).map(|q| push_of(q, scale));
+            env.push = match felt {
+                _ if cmd.flags & MoveCmd::FLY != 0 => [0.0; 2],
+                Some([0.0, 0.0]) => [0.0; 2],
+                Some(v) if trails.iter().any(|&(_, o)| may_push(pos, o, v, scale)) => {
+                    self.window.pushed = self.window.pushed.saturating_add(1);
+                    v
+                }
+                Some(_) => [0.0; 2],
+                None => push_from_others(pos, me, others, scale),
+            };
             env.slow = self.state.body.slow(|c| near.slow_at(c));
             step(&mut self.state, cmd, &env, boxes);
             if self.state.grounded {

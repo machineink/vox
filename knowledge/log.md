@@ -1,3 +1,7 @@
+## 2026-12-29
+* **Update** [2026-12-29T16:24:10Z]: Updated concept `status/m1-outcome-2026-12-24.md`. — The walk gate passes every run since 0.9.2.
+* **Update** [2026-12-29T16:24:10Z]: Updated concept `status/current-state.md`. — 0.9.2 prepared: horizon, pose checks, felt pushes.
+
 ## 2026-12-27
 * **Update** [2026-12-27T22:31:36Z]: Updated concept `status/current-state.md`. — 0.9.0 released; 0.9.1 turns solo dungeons on for vox.fail.
 * **Update** [2026-12-27T15:18:58Z]: Updated concept `status/player-capacity-estimate.md`. — Authoritative movement is on by default since 0.9.0.

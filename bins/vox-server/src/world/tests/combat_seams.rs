@@ -1,6 +1,7 @@
 //! Where combat meets movement and time (A18): the bodies asked for at a past time, a blow's
 //! knock-back on a body the server owns, and combat's step on the fast tick.
 
+use super::shown_blob;
 use crate::agents::tick::AgentWorld;
 use crate::world::combat::BodyView;
 use crate::world::fast::FAST_DT_MAX;
@@ -216,7 +217,7 @@ fn stand(s: &mut WorldState, conn: u64, n: u32) {
         let first = w.queue.back().map_or(w.acked, |&(n, _)| n).wrapping_add(1);
         let at = w.state.body.pos;
         s.message(conn, ToServer::Input { first, cmds: vec![MoveCmd::default(); 2] });
-        s.message(conn, ToServer::Pose { at, blob: vec![0; 40] });
+        s.message(conn, ToServer::Pose { at, blob: shown_blob() });
         s.fast_step(0.04);
     }
 }

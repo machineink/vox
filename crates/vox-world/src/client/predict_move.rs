@@ -13,8 +13,9 @@
 //! says where the server's body is after command `seq`, [`on_moved`] only keeps it. The walk (`controls`) takes it up at the start of the
 //! next frame: the [`Reconciler`] takes the commands up to `seq` out of the log, starts from the
 //! server's state and runs the rest through the live walk's own step, so props, trunks, the biome,
-//! water and the others' push stop and slow the replay as they do the walk (read before each step,
-//! as the live steps and the server read them). An error under [`IGNORE_M`] is ignored, one up to
+//! water stop and slow the replay as they do the walk (read before each step, as the live steps and
+//! the server read them), and each command is walked again with the push it was first walked with,
+//! which the server is told (`vox_core::pose::Felt`). An error under [`IGNORE_M`] is ignored, one up to
 //! [`SNAP_M`] is moved into the body and blended out of what is drawn over [`BLEND_S`], and a bigger
 //! one is a snap.
 //!
@@ -26,6 +27,7 @@ use std::collections::VecDeque;
 
 use vox_core::body::Body;
 use vox_core::movement::{MoveCmd, MoveState, STEP_HZ};
+use vox_core::pose::Felt;
 use vox_core::wire::MAX_INPUT_CMDS;
 
 /// One step's time, seconds.
@@ -73,8 +75,9 @@ pub struct Predict {
     pub accum: f32,
     /// the number the next command takes; rises by one a command (and wraps)
     pub seq: u32,
-    /// the last [`RING_CAP`] commands, oldest first, each with its number
-    pub cmds: VecDeque<(u32, MoveCmd)>,
+    /// the last [`RING_CAP`] commands, oldest first, each with its number and the push from the others
+    /// it was walked with (`movement::quantise_push`)
+    pub cmds: VecDeque<(u32, MoveCmd, [i8; 2])>,
     /// where the body was before the last step, blocks
     pub render_from: [f32; 3],
     /// where the body was after the last step, blocks
@@ -148,14 +151,21 @@ impl Predict {
         std::mem::take(&mut self.jump)
     }
 
-    /// Log a step's command and return its number. The oldest is dropped past [`RING_CAP`].
+    /// Log a step's command, walked with no push.
+    #[cfg(test)]
     pub fn push(&mut self, cmd: MoveCmd) -> u32 {
+        self.push_felt(cmd, [0, 0])
+    }
+
+    /// Log a step's command and the push it was walked with, and return its number. The oldest is
+    /// dropped past [`RING_CAP`].
+    pub fn push_felt(&mut self, cmd: MoveCmd, felt: [i8; 2]) -> u32 {
         let seq = self.seq;
         self.seq = self.seq.wrapping_add(1);
         if self.cmds.len() >= RING_CAP {
             self.cmds.pop_front();
         }
-        self.cmds.push_back((seq, cmd));
+        self.cmds.push_back((seq, cmd, felt));
         seq
     }
 
@@ -194,8 +204,16 @@ impl Predict {
             return Vec::new();
         }
         let take = fresh.min(self.cmds.len());
-        let new: Vec<(u32, MoveCmd)> = self.cmds.iter().skip(self.cmds.len() - take).copied().collect();
+        let new: Vec<(u32, MoveCmd, [i8; 2])> = self.cmds.iter().skip(self.cmds.len() - take).copied().collect();
         new.chunks(MAX_INPUT_CMDS).map(|c| (c[0].0, c.iter().map(|x| x.1).collect())).collect()
+    }
+
+    /// What was felt at the commands of `sent` (what [`Predict::take_input`] just gave), for the pose
+    /// that follows them: the server walks each with the same push. `None` when none were sent.
+    pub fn felt(&self, sent: &[(u32, Vec<MoveCmd>)]) -> Option<Felt> {
+        let first = sent.first()?.0;
+        let n = sent.iter().map(|(_, c)| c.len()).sum::<usize>().min(self.cmds.len());
+        Some(Felt::new(first, self.cmds.iter().skip(self.cmds.len() - n).map(|c| c.2).collect()))
     }
 
     /// Whether a `Moved` waits for the walk.
@@ -380,13 +398,15 @@ pub(super) fn on_moved(w: &mut super::WorldClient, seq: u32, at: [f32; 3], vy: f
 /// Takes up the waiting `Moved`: drops the commands the server has run from the log, replays the
 /// others from its state with `run` (the walk's step) and moves the body to the result if it
 /// differs enough (see the module doc).
-pub(super) fn apply_moved(w: &mut super::WorldClient, mut run: impl FnMut(&super::WorldClient, &mut MoveState, MoveCmd)) {
+pub(super) fn apply_moved(w: &mut super::WorldClient, mut run: impl FnMut(&super::WorldClient, &mut MoveState, MoveCmd, [i8; 2])) {
     let Some(m) = w.predict.rec.pending.take() else { return };
     // put elsewhere since it came (a waypoint, a welcome): it answers for a body that is gone
     if m.from != w.body.pos || !w.predict.ack(m.seq) {
         return;
     }
     let unacked: Vec<MoveCmd> = w.predict.cmds.iter().map(|c| c.1).collect();
+    // each with the push it was first walked with, as the server walks it
+    let mut felt: std::vec::IntoIter<[i8; 2]> = w.predict.cmds.iter().map(|c| c.2).collect::<Vec<_>>().into_iter();
     let cur = MoveState { body: w.body, vy: w.vy, move_v: w.move_v, grounded: w.grounded };
     let server = MoveState { body: Body { pos: m.at, ..w.body }, vy: m.vy, move_v: m.move_v, grounded: m.grounded };
     let now = w.now();
@@ -394,7 +414,7 @@ pub(super) fn apply_moved(w: &mut super::WorldClient, mut run: impl FnMut(&super
     let mut rec = std::mem::take(&mut w.predict.rec);
     let r = {
         let wr: &super::WorldClient = w;
-        rec.reconcile(now, wr.block_size, &cur, server, &unacked, |ms, cmd| run(wr, ms, cmd))
+        rec.reconcile(now, wr.block_size, &cur, server, &unacked, |ms, cmd| run(wr, ms, cmd, felt.next().unwrap_or_default()))
     };
     w.predict.rec = rec;
     if r.outcome == Outcome::Ignored {
@@ -888,7 +908,7 @@ mod tests {
             .map(|_| {
                 let cmd = MoveCmd { dir: MoveCmd::quantise([1.0, 0.0]), flags: 0 };
                 let from = ms.body.pos;
-                walk.step(w, &mut ms, cmd);
+                walk.step(w, &mut ms, cmd, [0, 0]);
                 w.predict.push(cmd);
                 w.predict.moved(from, ms.body.pos);
                 ms
@@ -993,7 +1013,7 @@ mod tests {
             let mut w = client();
             let mut ms = standing();
             for i in 0..60 {
-                walk.step(&w, &mut ms, MoveCmd { dir: MoveCmd::quantise([1.0, 0.0]), flags: 0 });
+                walk.step(&w, &mut ms, MoveCmd { dir: MoveCmd::quantise([1.0, 0.0]), flags: 0 }, [0, 0]);
                 if (i + 1) % per_frame == 0 {
                     w.body = ms.body;
                 }
@@ -1035,7 +1055,7 @@ mod tests {
         let root = crate::proto::Packed { rot: crate::proto::Rot(0, [0; 3]), pos: [0; 3], scale: [0; 3] };
         let pose = crate::proto::Pose { tick: 77, who: 1, root, camera: None, face: 3, nodes: vec![] };
         let at = [12.5, -3.25, 400.125];
-        let blob = postcard::to_stdvec(&super::super::Placed { at, yaw: 1.25, pose }).unwrap();
+        let blob = vox_core::pose::Placed { at, yaw: 1.25, pose }.blob();
         assert_eq!(vox_core::wire::pose_blob_at(&blob), Some(at));
     }
 }

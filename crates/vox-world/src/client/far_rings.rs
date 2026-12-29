@@ -226,6 +226,14 @@ pub fn mood_at(grid: &RingGrid, key: RingKey, p: IVec3) -> u8 {
     level
 }
 
+/// What the mesher reads of a ring cell: its mood in the low byte and its light in the high byte. Far
+/// tiles carry no light, so every cell is under open sky, as a chunk with no light yet is
+/// (`chunks.rs`). With the byte left at 0 the shader draws the far ground black (vox-yl1).
+fn mood_and_light(grid: &RingGrid, key: RingKey, p: IVec3) -> u16 {
+    const OPEN_SKY: u16 = 15 << 4;
+    u16::from(mood_at(grid, key, p)) | OPEN_SKY << 8
+}
+
 /// The non-air cells of a ring chunk, at their absolute ring cells (`key.at * 32`, plus the cell's
 /// place in the chunk), with `local` applied to each id.
 pub fn cells_for(key: RingKey, grid: &RingGrid, local: impl Fn(u16) -> u16) -> Vec<(IVec3, u16)> {
@@ -331,7 +339,7 @@ fn ring_job(job: &RingJob) -> RingMade {
     let local = |id: u16| if id == 0 { 0 } else { job.remap.get(id as usize).copied().unwrap_or(job.missing) };
     let cells = cells_for(key, &grid, local);
     let get = |p: IVec3| grid_block(&grid, key, p, local);
-    let made = mesh_cells_with_tables(cells, get, |p| u16::from(mood_at(&grid, key, p)), &job.tables, true);
+    let made = mesh_cells_with_tables(cells, get, |p| mood_and_light(&grid, key, p), &job.tables, true);
     RingMade::Mesh(hash, Box::new(made), grid.chunks)
 }
 

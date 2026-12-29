@@ -417,6 +417,26 @@ fn far_a_mood_change_alone_changes_the_mesh_fingerprint() {
     assert_ne!(cells_hash(&a), cells_hash(&b));
 }
 
+/// Every face of a ring is lit as under open sky, charred or not: at light 0 the shader draws it black.
+#[test]
+fn far_ring_faces_are_under_open_sky() {
+    let (mats, rects) = tables();
+    let pal = palette();
+    let stone = pal.id("stone").expect("stone");
+    let key = RingKey { level: 1, at: [0, 0, 0] };
+    let mut grid = grid_with(&[([3, 3, 3], stone), ([9, 3, 3], stone)]);
+    grid.mood = vec![0; (SIDE * SIDE) as usize];
+    grid.mood[(3 * SIDE + 9) as usize] = 7;
+    let cells = cells_for(key, &grid, |id| id);
+    let get = |p: IVec3| grid_block(&grid, key, p, |id| id);
+    let made = mesh_cells(cells, get, |p| mood_and_light(&grid, key, p), &pal, &rects, &mats, true).opaque;
+    assert_eq!(made.faces(), 12);
+    assert!(made.light.iter().all(|&l| l == 0xF0), "{:?}", made.light);
+    // the char is still read: only the charred stone's top differs from the clean one's
+    let tops: std::collections::BTreeSet<u8> = made.nrm.iter().zip(&made.mood).filter(|(n, _)| n[1] > 0.5).map(|(_, &m)| m).collect();
+    assert_eq!(tops.len(), 2, "{tops:?}");
+}
+
 #[test]
 fn far_two_stones_of_different_mood_draw_two_top_faces() {
     const STONE: u16 = 3;

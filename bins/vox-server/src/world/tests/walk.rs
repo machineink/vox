@@ -1,6 +1,7 @@
 //! The server's shadow walk (`world::walk`): commands stepped against the world's blocks, the bank
 //! that keeps a flood from outrunning the clock, and the divergence from the client's own pose.
 
+use super::{pose_at_tick, shown_blob, shown_pose};
 use crate::world::walk::{BACKLOG_MAX, BANK_SLACK, QUEUE_MAX, Walk};
 use crate::world::*;
 use vox_core::body::Player as BodyPlayer;
@@ -43,13 +44,14 @@ fn floor(s: &mut WorldState) -> [f32; 3] {
 
 /// Players `1..=n`, all standing at `at`, with the walks `join` makes from it.
 fn join(s: &mut WorldState, n: u64, at: [f32; 3]) -> Vec<mpsc::Receiver<Message>> {
-    (1..=n)
-        .map(|conn| {
-            let (tx, rx) = mpsc::channel(16_384);
-            s.join_as(conn, tx, vox_core::wire::PROTOCOL, format!("P{conn}"), vec![], None, Some(at), None, false);
-            rx
-        })
-        .collect()
+    (1..=n).map(|conn| join_one(s, conn, at)).collect()
+}
+
+/// Player `conn`, standing at `at`.
+fn join_one(s: &mut WorldState, conn: u64, at: [f32; 3]) -> mpsc::Receiver<Message> {
+    let (tx, rx) = mpsc::channel(16_384);
+    s.join_as(conn, tx, vox_core::wire::PROTOCOL, format!("P{conn}"), vec![], None, Some(at), None, false);
+    rx
 }
 
 fn walk(s: &WorldState, conn: u64) -> &Walk {
@@ -131,8 +133,8 @@ impl Client {
         step(&mut self.st, cmd, &env, |cell| (cell[1] < floor_y || (trunks.contains(&cell) && !inside.contains(&cell))).then_some(&[Box16::FULL][..]));
     }
 
-    /// Steps `cmds` here, sends them to `conn` as `Input` (in messages of at most 16) and then its pose.
-    fn send(&mut self, s: &mut WorldState, conn: u64, cmds: &[MoveCmd]) {
+    /// Steps `cmds` here and sends them to `conn` as `Input` (in messages of at most 16).
+    fn cmds(&mut self, s: &mut WorldState, conn: u64, cmds: &[MoveCmd]) {
         for chunk in cmds.chunks(16) {
             for &c in chunk {
                 self.step(c);
@@ -140,6 +142,11 @@ impl Client {
             send(s, conn, self.seq, chunk.to_vec());
             self.seq = self.seq.wrapping_add(chunk.len() as u32);
         }
+    }
+
+    /// [`Client::cmds`], and then its pose.
+    fn send(&mut self, s: &mut WorldState, conn: u64, cmds: &[MoveCmd]) {
+        self.cmds(s, conn, cmds);
         s.message(conn, ToServer::Pose { at: self.st.body.pos, blob: vec![] });
     }
 }
@@ -873,7 +880,7 @@ fn walk_shadow_off_leaves_an_owned_player_walking() {
 
 /// A pose from `conn` claiming `at`, with a blob others can be shown.
 fn show(s: &mut WorldState, conn: u64, at: [f32; 3]) {
-    s.message(conn, ToServer::Pose { at, blob: vec![0; 40] });
+    s.message(conn, ToServer::Pose { at, blob: shown_blob() });
 }
 
 fn jump() -> MoveCmd {
@@ -1055,4 +1062,157 @@ fn authoritative_move_a_body_is_held_where_a_pose_is_taken() {
     assert_eq!(pos(&s, 1)[0], limit);
     drive(&mut s, 1, fly(-127), 30);
     assert!(pos(&s, 1)[0] < limit - 4.0, "it walks back: {}", pos(&s, 1)[0]);
+}
+
+#[test]
+fn authoritative_move_an_old_or_junk_pose_shows_nobody() {
+    let mut s = open_owned("junk");
+    let at = floor(&mut s);
+    let mut rx = join_owned(&mut s, at);
+    s.message(1, ToServer::Pose { at, blob: pose_at_tick(50).blob() });
+    let shown = s.players[&1].pose_n;
+    // time enough for that pose to be old, then commands with poses the others would not draw
+    s.started -= Duration::from_millis(300);
+    let whole = pose_at_tick(51).blob();
+    for blob in [vec![7; 233], vec![0; 40], whole[..whole.len() - 1].to_vec(), pose_at_tick(50).blob(), pose_at_tick(49).blob()] {
+        let first = next_seq(&s, 1);
+        send(&mut s, 1, first, vec![forward(); 4]);
+        s.message(1, ToServer::Pose { at, blob });
+        s.fast_step(TICK);
+        s.started -= Duration::from_millis(300);
+        s.fast_step(TICK);
+        assert_eq!((pos(&s, 1), s.players[&1].pose_n), (at, shown), "moved, or was sent on, unseen");
+    }
+    // the next whole one does
+    let first = next_seq(&s, 1);
+    send(&mut s, 1, first, vec![forward(); 4]);
+    s.message(1, ToServer::Pose { at, blob: whole });
+    s.fast_step(TICK);
+    assert!(pos(&s, 1)[2] > at[2]);
+    assert_eq!(s.players[&1].pose_n, shown + 1);
+    assert!(corrects(&mut rx).is_empty());
+}
+
+/// A client at 2 or 3 frames a second sends each frame's quarter second of steps at once, then its
+/// pose. All of them are walked, though the last of them wait until that pose is no longer fresh.
+#[test]
+fn authoritative_move_two_or_three_frames_a_second_lose_no_command() {
+    for frame_ticks in [8, 13] {
+        let mut s = open_owned(&format!("slow-{frame_ticks}"));
+        let at = floor(&mut s);
+        let mut rx = join_owned(&mut s, at);
+        let mut c = Client::new(at);
+        for _ in 0..6 {
+            c.cmds(&mut s, 1, &[forward(); 15]);
+            show(&mut s, 1, at);
+            for _ in 0..frame_ticks {
+                s.started -= Duration::from_secs_f32(TICK);
+                s.fast_step(TICK);
+            }
+        }
+        assert_eq!(s.walk_window().dropped, 0, "{frame_ticks} ticks a frame");
+        assert!(metres(pos(&s, 1), c.st.body.pos) < 0.01, "server {:?}, client {:?}", pos(&s, 1), c.st.body.pos);
+        assert!(corrects(&mut rx).is_empty());
+    }
+}
+
+/// Commands that wait past the pose's life are still walked when they came with it, and not when they
+/// came after it.
+#[test]
+fn authoritative_move_a_pose_shows_the_commands_that_came_with_it_however_long_they_wait() {
+    let mut s = open_owned("wait");
+    let at = floor(&mut s);
+    let _rx = join_owned(&mut s, at);
+    send(&mut s, 1, 1, vec![forward(); 6]);
+    show(&mut s, 1, at);
+    send(&mut s, 1, 7, vec![forward(); 2]);
+    s.started -= Duration::from_millis(300);
+    s.fast_step(TICK);
+    assert_eq!((walk(&s, 1).acked, walk(&s, 1).queue.len()), (6, 2));
+}
+
+/// The push a client says it felt is the push its body is given, so a body the server would have
+/// pushed otherwise still ends where the client's does (vox-1eg.18).
+#[test]
+fn walk_shadow_a_felt_push_is_walked_as_the_client_walked_it() {
+    use vox_core::movement::{push_of, quantise_push};
+    let mut s = open("felt");
+    let at = floor(&mut s);
+    let near = [at[0] + 1.0, at[1], at[2]];
+    let _rx = (join_one(&mut s, 1, at), join_one(&mut s, 2, near));
+    let q = quantise_push([-1.7, 0.6], s.cfg.scale());
+    let mut want = at;
+    for _ in 0..3 {
+        let v = push_of(q, s.cfg.scale());
+        want = [want[0] + v[0] / 60.0, want[1], want[2] + v[1] / 60.0];
+    }
+    send(&mut s, 1, 1, vec![MoveCmd::default(); 3]);
+    s.message(1, ToServer::Pose { at: want, blob: shown_pose().blob_with(&vox_core::pose::Felt::new(1, vec![q; 3])) });
+    s.fast_step(TICK);
+    assert!(metres(pos(&s, 1), want) < 1e-4, "{:?} for {want:?}", pos(&s, 1));
+    let w = s.walk_window();
+    assert_eq!((w.pushed, w.corrections, w.reseeds), (3, 0, 0), "walked there, not put there");
+    // what is sent on to the others is the pose alone
+    assert!(vox_core::pose::Sent::read(&s.players[&1].blob).is_some_and(|p| p.felt.is_none()));
+    // the next commands wait for what was felt at them, and no longer than a moment
+    let here = pos(&s, 1);
+    send(&mut s, 1, 4, vec![MoveCmd::default()]);
+    s.fast_step(TICK);
+    assert_eq!((pos(&s, 1), walk(&s, 1).queue.len()), (here, 1));
+    for _ in 0..3 {
+        s.fast_step(TICK);
+    }
+    assert!(walk(&s, 1).queue.is_empty(), "walked with the server's own push");
+}
+
+#[test]
+fn walk_shadow_a_felt_push_needs_somebody_near_and_is_never_more_than_a_push() {
+    let mut s = open("felt-alone");
+    let at = floor(&mut s);
+    let _rx = join(&mut s, 1, at);
+    let felt = vox_core::pose::Felt::new(1, vec![[-128, -128]; 3]);
+    send(&mut s, 1, 1, vec![MoveCmd::default(); 3]);
+    s.message(1, ToServer::Pose { at, blob: shown_pose().blob_with(&felt) });
+    s.fast_step(TICK);
+    assert_eq!(pos(&s, 1), at, "nobody is near enough to push");
+    let v = vox_core::movement::push_of([-128, -128], s.cfg.scale());
+    assert!(v[0].hypot(v[1]) <= s.cfg.scale().blocks(vox_core::movement::PUSH_MAX_M) + 1e-4, "{v:?}");
+}
+
+/// A stream numbered back behind an old pose is a new one: the pose does not show it, so nobody walks on
+/// unseen by counting again.
+#[test]
+fn authoritative_move_an_old_pose_does_not_show_a_stream_that_starts_again() {
+    let mut s = open_owned("back");
+    let at = floor(&mut s);
+    let _rx = join_owned(&mut s, at);
+    send(&mut s, 1, 1000, vec![forward(); 4]);
+    show(&mut s, 1, at);
+    s.fast_step(TICK);
+    let here = pos(&s, 1);
+    assert!(here[2] > at[2]);
+    s.started -= Duration::from_millis(300);
+    for k in 0..10 {
+        send(&mut s, 1, 500 + k * 4, vec![forward(); 4]);
+        s.started -= Duration::from_millis(100);
+        s.fast_step(TICK);
+    }
+    assert_eq!(pos(&s, 1), here, "walked on with no pose");
+}
+
+/// A push the client says it felt is walked only if somebody was where they could have given it.
+#[test]
+fn walk_shadow_a_felt_push_from_the_wrong_side_or_level_is_not_walked() {
+    use vox_core::movement::quantise_push;
+    for (name, off, ok) in [("west", [-1.5, 0.0], true), ("east", [1.5, 0.0], false), ("above", [-1.5, 9.0], false), ("far", [-9.0, 0.0], false)] {
+        let mut s = open(&format!("felt-{name}"));
+        let at = floor(&mut s);
+        let other = [at[0] + off[0], at[1] + off[1], at[2]];
+        let _rx = (join_one(&mut s, 1, at), join_one(&mut s, 2, other));
+        let q = quantise_push([2.0, 0.0], s.cfg.scale());
+        send(&mut s, 1, 1, vec![MoveCmd::default(); 3]);
+        s.message(1, ToServer::Pose { at, blob: shown_pose().blob_with(&vox_core::pose::Felt::new(1, vec![q; 3])) });
+        s.fast_step(TICK);
+        assert_eq!(pos(&s, 1)[0] > at[0], ok, "{name}: {:?} from {at:?}", pos(&s, 1));
+    }
 }
