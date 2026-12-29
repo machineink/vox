@@ -25,25 +25,20 @@
 //! dropped as they come, nothing is stepped for them, and they add nothing to the walk stats. So a
 //! world with authority off pays nothing for the measuring. Owned players keep theirs.
 //!
-//! An owned body is stepped only while the player shows themself: a pose with a blob that holds a
-//! place came within [`SHOWN_WITHIN_S`]. Others are sent a player only with their pose (an old one
-//! is never sent again as new: clients order poses by the sender's tick inside the blob), so
-//! without this a client that sends commands and no pose would move unseen. (Only that the blob can
-//! hold a place is checked, so a modified client can still send one the others cannot draw: see the
-//! gates.) Commands wait that
-//! long for a pose and are then let go as a break in the stream, so `Moved` says where the body
-//! still stands. A player who sends no commands does not move; one whose poses stop moves
-//! on for up to that long.
+//! An owned body is stepped only while the player shows themself: a pose the others can draw, whole
+//! and with a later tick than the last ([`Walk::show`]), came within [`SHOWN_WITHIN_S`], or came with
+//! the commands that wait. Others are sent a player only with their pose, so without this a client
+//! that sends commands and no pose would move unseen. Commands wait that long for a pose and are then
+//! let go as a break in the stream, so `Moved` says where the body still stands. A player who sends no
+//! commands does not move; one whose poses stop moves on for up to that long.
 //!
 //! The flag is on by default (vox-1eg.22; `off` goes back to the poses). The gate for it:
 //! `walk_diverge_max_m` in shadow mode (`--authoritative-moves off`, `--shadow-walk on`, a real client
 //! sending `Input`; `tools/dev/walk_gate.sh`) stays below 0.05 m on a walk through trees and stairs
-//! (the bots' figure is a load number, not this gate). On 2026-12-25 it passed 14 runs of
-//! 18 (docs/design/load-test-2026-12-20.md). Still open with it on:
-//! - A pose's blob is not decoded here. Junk, or a blob that repeats one old tick, counts as showing
-//!   the player though no other client can draw it (vox-1eg.17).
-//! - The client sends no pose until its avatar has loaded, so until then a walking player is pulled
-//!   back; at 2 to 3 frames a second some commands outlive the last pose and are let go (vox-1eg.17).
+//! (the bots' figure is a load number, not this gate). The readings are in
+//! docs/design/load-test-2026-12-20.md. Still open with it on:
+//! - Players on the next planet tile push the client and not the body here (vox-6p9).
+//! - A pose is checked to be whole, not to draw anything: an avatar of no size passes (vox-06l).
 //! - A silent player hangs: with no commands, or no pose, the body is not stepped, so there is no
 //!   gravity and one who stops in mid-air stays there (the pose's path allowed the same).
 //!
@@ -99,10 +94,11 @@
 //!   through its plane (doorways are not blocks), so under authority it holds nobody back.
 //! - The commands already on their way when the server moves a player (a `Correct`) are stepped
 //!   from the new place, about a round trip's worth of walking.
-//! - The other bodies are where the client is taken to have seen them: the players
-//!   [`PLAYER_LAG_S`] ago and the agents [`AGENT_LAG_S`] ago, from the position history. The lags
-//!   are fixed, so on a slow link the push can differ a little. A still player who has sent no pose
-//!   for 2 s still pushes here and no longer does on the client.
+//! - The push from the others is what the client says it felt at each step ([`vox_core::pose::Felt`],
+//!   behind its pose), if somebody was where they could have given it in the last [`FELT_WITHIN_S`].
+//!   For a client that does not say (before 0.9.2), the other bodies are where it is taken to have seen
+//!   them: the players [`PLAYER_LAG_S`] ago and the agents [`AGENT_LAG_S`] ago. Those lags are fixed, so
+//!   there the push can differ a little.
 //!
 //! A block's boxes are the client's (`vox_core::walk_shape`): its shape from the palette's table
 //! (`walk_blocks`), a fence, wall, pane, wire or stair also reading its four neighbours.

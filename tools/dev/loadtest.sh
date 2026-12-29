@@ -19,7 +19,7 @@
 # walk_reseeds and walk_dropped are filled (a run under about 20 s walks on until the world has
 # published them). With --shadow-walk off the walk columns read 0: nothing is measured. That walk_diverge_max_m is a load figure, since the bots model the server with its
 # own step: it is NOT the gate for --authoritative-moves, which needs a real client in shadow mode.
-# The route keeps bots apart, so it leaves out pushes between players, and in authoritative mode the
+# The route keeps bots apart, so it leaves out pushes between players (--spread-m 1 makes them share courses), and in authoritative mode the
 # bots take every Moved, so it says nothing there.
 # Logs and CSV files go in $TMPDIR (default ~/.cache/voxtmp): never /tmp.
 set -euo pipefail

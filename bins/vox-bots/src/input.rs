@@ -7,7 +7,7 @@
 //! the owner gate for `--authoritative-moves`: that number comes from a real client in shadow mode.
 //!
 //! The route keeps the bots apart (a course each while there are enough, flown to over the others'
-//! heads), so the figure leaves out pushes between players. In authoritative mode the bots take
+//! heads), so the figure leaves out pushes between players, unless there are more bots than courses. In authoritative mode the bots take
 //! every `Moved`, so the divergence figure there says nothing.
 
 use std::collections::{HashSet, VecDeque};

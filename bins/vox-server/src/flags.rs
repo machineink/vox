@@ -40,10 +40,8 @@
 //! A body is moved only while its player's poses come (within 0.25 s), so a client that sends none
 //! cannot walk on out of the others' sight.
 //! Still open with it on (world/walk.rs); `off` goes back to the poses:
-//! - the server does not check more of a pose than that it can hold a place (a modified client that
-//!   sends junk, or one old tick, still moves while the others do not see it): vox-1eg.17;
-//! - a player can walk before their avatar has loaded (the client sends no pose until then, so they
-//!   are pulled back), and at 2 to 3 frames a second: vox-1eg.17;
+//! - players on the next planet tile push the client and not the server's body: vox-6p9;
+//! - a pose is checked to be whole, not to draw anything (an avatar of no size passes): vox-06l;
 //! - it is accepted that a silent player hangs: with no `Input`, or no pose, their body is not
 //!   stepped, so one who stops in mid-air stays there, as the pose's path allows too.
 //!
