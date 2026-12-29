@@ -290,6 +290,9 @@ pub fn push_of(q: [i8; 2], scale: Scale) -> [f32; 2] {
 /// Metres past touching at which a body may still be taken to have given a push ([`may_push`]): its
 /// places are known a few times a second, and it moved between them.
 const PUSH_SLACK_M: f32 = 0.5;
+/// Two bodies this near (metres) are on one spot: which side a push came from cannot be told, as the
+/// places kept are a step or so apart.
+const PUSH_SPOT_M: f32 = 0.2;
 
 /// Whether a body at `o` can have pushed `me` along `push`: near enough to touch, on the same level,
 /// and on the side the push comes from.
@@ -297,7 +300,7 @@ pub fn may_push(me: [f32; 3], o: [f32; 3], push: [f32; 2], scale: Scale) -> bool
     let p = crate::body::Player::at(scale);
     let (dx, dz) = (me[0] - o[0], me[2] - o[2]);
     let near = 2.0 * p.half + scale.blocks(PUSH_SLACK_M);
-    let on_top = dx * dx + dz * dz < scale.blocks(PUSH_SLACK_M).powi(2);
+    let on_top = dx * dx + dz * dz < scale.blocks(PUSH_SPOT_M).powi(2);
     (me[1] - o[1]).abs() <= p.height && dx * dx + dz * dz <= near * near && (on_top || dx * push[0] + dz * push[1] > 0.0)
 }
 
@@ -319,6 +322,7 @@ mod tests {
         let from_west = [1.0, 0.0];
         assert!(may_push(me, [8.0, 0.0, 10.0], from_west, s));
         assert!(!may_push(me, [12.0, 0.0, 10.0], from_west, s), "from the wrong side");
+        assert!(!may_push(me, [11.0, 0.0, 10.0], from_west, s), "from the wrong side, close by");
         assert!(!may_push(me, [8.0, 12.0, 10.0], from_west, s), "from the floor above");
         assert!(!may_push(me, [0.0, 0.0, 10.0], from_west, s), "from out of reach");
         assert!(may_push(me, me, from_west, s), "on the same spot, any way");
