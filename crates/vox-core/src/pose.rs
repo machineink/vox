@@ -101,6 +101,10 @@ impl Placed {
     }
 }
 
+/// The most bytes of a pose blob that are read. A pose of all the 256 nodes a [`Node`] can number is
+/// a little over 8 KiB (a real one is about 230 bytes), so more is nobody's avatar and not worth the time.
+pub const MAX_READ: usize = 12 * 1024;
+
 /// A pose blob as the server reads it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sent {
@@ -113,6 +117,9 @@ pub struct Sent {
 impl Sent {
     /// `None` for a blob the others would not draw.
     pub fn read(blob: &[u8]) -> Option<Sent> {
+        if blob.len() > MAX_READ {
+            return None;
+        }
         let (placed, rest) = postcard::take_from_bytes::<Placed>(blob).ok()?;
         if !placed.at.iter().all(|v| v.is_finite()) || !placed.yaw.is_finite() {
             return None;
@@ -166,5 +173,12 @@ mod tests {
         let whole = placed(9).blob();
         assert_eq!(Sent::read(&whole[..whole.len() - 1]), None, "cut short");
         assert_eq!(Placed::read(&Placed { yaw: f32::NAN, ..placed(9) }.blob()), None);
+        // every node there can be is read, and more than that is not
+        let full = Node { i: 255, rot: Some(Rot(1, [i16::MIN; 3])), pos: Some([i16::MIN; 3]), scale: Some([i16::MIN; 3]) };
+        let mut p = placed(9);
+        p.pose.nodes = vec![full; 256];
+        assert!(Placed::read(&p.blob()).is_some(), "{} bytes", p.blob().len());
+        p.pose.nodes = vec![full; 1024];
+        assert_eq!(Placed::read(&p.blob()), None);
     }
 }

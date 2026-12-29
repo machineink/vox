@@ -44,13 +44,14 @@ fn floor(s: &mut WorldState) -> [f32; 3] {
 
 /// Players `1..=n`, all standing at `at`, with the walks `join` makes from it.
 fn join(s: &mut WorldState, n: u64, at: [f32; 3]) -> Vec<mpsc::Receiver<Message>> {
-    (1..=n)
-        .map(|conn| {
-            let (tx, rx) = mpsc::channel(16_384);
-            s.join_as(conn, tx, vox_core::wire::PROTOCOL, format!("P{conn}"), vec![], None, Some(at), None, false);
-            rx
-        })
-        .collect()
+    (1..=n).map(|conn| join_one(s, conn, at)).collect()
+}
+
+/// Player `conn`, standing at `at`.
+fn join_one(s: &mut WorldState, conn: u64, at: [f32; 3]) -> mpsc::Receiver<Message> {
+    let (tx, rx) = mpsc::channel(16_384);
+    s.join_as(conn, tx, vox_core::wire::PROTOCOL, format!("P{conn}"), vec![], None, Some(at), None, false);
+    rx
 }
 
 fn walk(s: &WorldState, conn: u64) -> &Walk {
@@ -1138,7 +1139,7 @@ fn walk_shadow_a_felt_push_is_walked_as_the_client_walked_it() {
     let mut s = open("felt");
     let at = floor(&mut s);
     let near = [at[0] + 1.0, at[1], at[2]];
-    let _rx = join(&mut s, 1, at).into_iter().chain(join(&mut s, 2, near)).collect::<Vec<_>>();
+    let _rx = (join_one(&mut s, 1, at), join_one(&mut s, 2, near));
     let q = quantise_push([-1.7, 0.6], s.cfg.scale());
     let mut want = at;
     for _ in 0..3 {
@@ -1149,6 +1150,8 @@ fn walk_shadow_a_felt_push_is_walked_as_the_client_walked_it() {
     s.message(1, ToServer::Pose { at: want, blob: shown_pose().blob_with(&vox_core::pose::Felt::new(1, vec![q; 3])) });
     s.fast_step(TICK);
     assert!(metres(pos(&s, 1), want) < 1e-4, "{:?} for {want:?}", pos(&s, 1));
+    let w = s.walk_window();
+    assert_eq!((w.pushed, w.corrections, w.reseeds), (3, 0, 0), "walked there, not put there");
     // what is sent on to the others is the pose alone
     assert!(vox_core::pose::Sent::read(&s.players[&1].blob).is_some_and(|p| p.felt.is_none()));
     // the next commands wait for what was felt at them, and no longer than a moment
@@ -1174,4 +1177,42 @@ fn walk_shadow_a_felt_push_needs_somebody_near_and_is_never_more_than_a_push() {
     assert_eq!(pos(&s, 1), at, "nobody is near enough to push");
     let v = vox_core::movement::push_of([-128, -128], s.cfg.scale());
     assert!(v[0].hypot(v[1]) <= s.cfg.scale().blocks(vox_core::movement::PUSH_MAX_M) + 1e-4, "{v:?}");
+}
+
+/// A stream numbered back behind an old pose is a new one: the pose does not show it, so nobody walks on
+/// unseen by counting again.
+#[test]
+fn authoritative_move_an_old_pose_does_not_show_a_stream_that_starts_again() {
+    let mut s = open_owned("back");
+    let at = floor(&mut s);
+    let _rx = join_owned(&mut s, at);
+    send(&mut s, 1, 1000, vec![forward(); 4]);
+    show(&mut s, 1, at);
+    s.fast_step(TICK);
+    let here = pos(&s, 1);
+    assert!(here[2] > at[2]);
+    s.started -= Duration::from_millis(300);
+    for k in 0..10 {
+        send(&mut s, 1, 500 + k * 4, vec![forward(); 4]);
+        s.started -= Duration::from_millis(100);
+        s.fast_step(TICK);
+    }
+    assert_eq!(pos(&s, 1), here, "walked on with no pose");
+}
+
+/// A push the client says it felt is walked only if somebody was where they could have given it.
+#[test]
+fn walk_shadow_a_felt_push_from_the_wrong_side_or_level_is_not_walked() {
+    use vox_core::movement::quantise_push;
+    for (name, off, ok) in [("west", [-1.5, 0.0], true), ("east", [1.5, 0.0], false), ("above", [-1.5, 9.0], false), ("far", [-9.0, 0.0], false)] {
+        let mut s = open(&format!("felt-{name}"));
+        let at = floor(&mut s);
+        let other = [at[0] + off[0], at[1] + off[1], at[2]];
+        let _rx = (join_one(&mut s, 1, at), join_one(&mut s, 2, other));
+        let q = quantise_push([2.0, 0.0], s.cfg.scale());
+        send(&mut s, 1, 1, vec![MoveCmd::default(); 3]);
+        s.message(1, ToServer::Pose { at, blob: shown_pose().blob_with(&vox_core::pose::Felt::new(1, vec![q; 3])) });
+        s.fast_step(TICK);
+        assert_eq!(pos(&s, 1)[0] > at[0], ok, "{name}: {:?} from {at:?}", pos(&s, 1));
+    }
 }

@@ -131,7 +131,7 @@ use vox_core::biome::{self, CELL};
 use vox_core::body::Body;
 use vox_core::combat::ability::KNOCK_MAX_M;
 use vox_core::moves::Falling;
-use vox_core::movement::{AIR_FACTOR, MoveCmd, MoveEnv, MoveState, PUSH_MAX_M, STEP_HZ, Tuning, in_push_reach, push_from_others, push_id, push_of, step};
+use vox_core::movement::{AIR_FACTOR, MoveCmd, MoveEnv, MoveState, PUSH_MAX_M, STEP_HZ, Tuning, may_push, push_from_others, push_id, push_of, step};
 use vox_core::moves::SPAWN_RADIUS_M;
 use vox_core::plants::{self, Part, Placed};
 use vox_core::shape::Box16;
@@ -170,6 +170,9 @@ pub(crate) const SHOWN_WITHIN_S: f64 = 0.25;
 const SANITY_EVERY_S: f64 = 1.0;
 /// Fast ticks a command waits for the push its client felt at it (see [`Walk::ready`]).
 const FELT_TICKS: u8 = 2;
+/// How far back (seconds) a client may have seen a body it says pushed it: an agent is drawn up to
+/// 0.6 s behind (`agents::MAX_DELAY`), and the wire is on top of that.
+const FELT_WITHIN_S: f64 = 0.8;
 
 /// Whether the server owns a player's position (`--authoritative-moves`): not where moves are
 /// trusted, not a witness, and not a guest in a world with no sign-in, who all keep the old path.
@@ -379,6 +382,7 @@ impl Walk {
         }
         self.queue.clear();
         self.felt.clear();
+        self.shown_to = None;
         self.claims.clear();
         self.resync = None;
         self.broke = false;
@@ -407,6 +411,8 @@ impl Walk {
             tracing::debug!("a move stream broke: {first} came where {expected} was due");
             self.queue.clear();
             self.felt.clear();
+            // (no pose came with the new stream yet: an old one must not show commands numbered before it)
+            self.shown_to = None;
             self.acked = first.wrapping_sub(1);
             self.claims.clear();
             // what the client took between is lost to the body; every pose from here on is after it
@@ -513,6 +519,8 @@ impl Walk {
         self.window.dropped = self.window.dropped.saturating_add(self.queue.len() as u32);
         self.acked = newest;
         self.queue.clear();
+        self.felt.clear();
+        self.shown_to = None;
         self.claims.clear();
         self.resync = Some(newest);
     }
@@ -814,6 +822,19 @@ impl WorldState {
             let seen = self.agent_history.get(&a.id.0).and_then(|r| r.at(clock - AGENT_LAG_S));
             (push_id(a.id.0), seen.unwrap_or(a.at))
         }));
+        // where everybody was lately, only when a client says it was pushed
+        let mut trails: Vec<(u32, [f32; 3])> = Vec::new();
+        if self.players.values().any(|p| p.walk.as_ref().is_some_and(|w| w.felt.iter().any(|&(_, q)| q != [0, 0]))) {
+            let since = clock - FELT_WITHIN_S;
+            for o in self.players.values().filter(|o| !o.witness) {
+                trails.extend(o.history.since(since).chain(o.at).map(|at| (o.id, at)));
+            }
+            for a in self.agents.agents.views() {
+                let id = push_id(a.id.0);
+                let kept = self.agent_history.get(&a.id.0).into_iter().flat_map(|r| r.since(since));
+                trails.extend(kept.chain([a.at]).map(|at| (id, at)));
+            }
+        }
         for (conn, steps) in work {
             let Some(p) = self.players.get_mut(&conn) else { continue };
             let (Some(mut walk), id) = (p.walk.take(), p.id) else { continue };
@@ -853,7 +874,7 @@ impl WorldState {
             // a jump must not raise it. (A landing rests a hair off its floor, hence the margin.)
             let held = held.flatten().map(|_| (walk.stood + 0.01).floor() as i32);
             let sur = Surroundings { ground: ground_blocks, rules: &self.rules, shapes: &self.walk_blocks, floor, held, size };
-            walk.advance(steps, id, &sur, &near, &others, &mut biome_at, falling, fly_ok, scale);
+            walk.advance(steps, id, &sur, &near, &others, &trails, &mut biome_at, falling, fly_ok, scale);
             // held where a pose is still taken (`pose_inside`): past it every pose would be dropped, and
             // a body nobody shows is never stepped, so it could not walk back. (Not from below: the fall
             // to Limbo.)
@@ -1054,9 +1075,10 @@ impl WorldState {
 
 impl Walk {
     /// Steps the queue as far as the bank allows (what `plan` gave), measuring the body against the
-    /// pose as its command is stepped. `others` are the other bodies a player is pushed off.
+    /// pose as its command is stepped. `others` are the other bodies a player is pushed off,
+    /// and `trails` every body's places of late, which a push the client felt is judged by.
     #[allow(clippy::too_many_arguments)]
-    fn advance(&mut self, steps: usize, me: u32, sur: &Surroundings, near: &Near, others: &[(u32, [f32; 3])], biome_at: &mut dyn FnMut([f32; 3]) -> biome::Rules, falling: Falling, fly_ok: bool, scale: Scale) {
+    fn advance(&mut self, steps: usize, me: u32, sur: &Surroundings, near: &Near, others: &[(u32, [f32; 3])], trails: &[(u32, [f32; 3])], biome_at: &mut dyn FnMut([f32; 3]) -> biome::Rules, falling: Falling, fly_ok: bool, scale: Scale) {
         self.bank -= steps as f32;
         let sinks = |c: [i32; 3]| sur.rules.water_level(sur.ground.get(c)).is_some_and(|l| l >= SINK_LEVEL);
         let mut env = MoveEnv { falling, biome_gravity: 1.0, speed_factor: 1.0, slow: 1.0, in_water: false, push: [0.0; 2], tuning: Tuning::default(), size: sur.size };
@@ -1086,15 +1108,16 @@ impl Walk {
             (env.biome_gravity, env.speed_factor) = (rules.gravity, rules.speed);
             let feet = pos.map(|v| v.floor() as i32);
             env.in_water = sinks([feet[0], feet[1].saturating_add(1), feet[2]]) || sinks(feet);
-            // the push is what the client says it felt, while somebody is near enough to have given it;
-            // `push_of` holds it to what the shared rule could give
-            let felt = self.felt_at(n);
+            // the push is what the client says it felt, if somebody was where they could have given it a
+            // moment ago; `push_of` holds it to what the shared rule could give. (A client may say it
+            // felt none: then its body is not nudged aside, which moves nobody.)
+            let felt = self.felt_at(n).map(|q| push_of(q, scale));
             env.push = match felt {
                 _ if cmd.flags & MoveCmd::FLY != 0 => [0.0; 2],
-                Some([0, 0]) => [0.0; 2],
-                Some(q) if others.iter().any(|&(_, o)| in_push_reach(pos, o, scale)) => {
+                Some([0.0, 0.0]) => [0.0; 2],
+                Some(v) if trails.iter().any(|&(i, o)| i != me && may_push(pos, o, v, scale)) => {
                     self.window.pushed = self.window.pushed.saturating_add(1);
-                    push_of(q, scale)
+                    v
                 }
                 Some(_) => [0.0; 2],
                 None => push_from_others(pos, me, others, scale),

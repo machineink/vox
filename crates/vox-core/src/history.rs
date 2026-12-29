@@ -104,6 +104,11 @@ impl PosRing {
         Some(std::array::from_fn(|k| a.at[k] + (b.at[k] - a.at[k]) * f))
     }
 
+    /// Every place kept from `since_s` on, oldest first.
+    pub fn since(&self, since_s: f64) -> impl Iterator<Item = [f32; 3]> + '_ {
+        self.samples.iter().filter(move |s| s.t >= since_s).map(|s| s.at)
+    }
+
     /// Forgets every sample (the body was moved by the server, so the past is no use).
     pub fn clear(&mut self) {
         self.samples.clear();

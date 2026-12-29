@@ -287,10 +287,18 @@ pub fn push_of(q: [i8; 2], scale: Scale) -> [f32; 2] {
     v.map(|c| c / long * scale.blocks(PUSH_MAX_M))
 }
 
-/// Whether a body at `o` is near enough to `me` to have pushed it a moment ago ([`PUSH_REACH_M`]).
-pub fn in_push_reach(me: [f32; 3], o: [f32; 3], scale: Scale) -> bool {
-    let (dx, dz) = (o[0] - me[0], o[2] - me[2]);
-    dx * dx + dz * dz <= scale.blocks(PUSH_REACH_M).powi(2)
+/// Metres past touching at which a body may still be taken to have given a push ([`may_push`]): its
+/// places are known a few times a second, and it moved between them.
+const PUSH_SLACK_M: f32 = 0.5;
+
+/// Whether a body at `o` can have pushed `me` along `push`: near enough to touch, on the same level,
+/// and on the side the push comes from.
+pub fn may_push(me: [f32; 3], o: [f32; 3], push: [f32; 2], scale: Scale) -> bool {
+    let p = crate::body::Player::at(scale);
+    let (dx, dz) = (me[0] - o[0], me[2] - o[2]);
+    let near = 2.0 * p.half + scale.blocks(PUSH_SLACK_M);
+    let on_top = dx * dx + dz * dz < scale.blocks(PUSH_SLACK_M).powi(2);
+    (me[1] - o[1]).abs() <= p.height && dx * dx + dz * dz <= near * near && (on_top || dx * push[0] + dz * push[1] > 0.0)
 }
 
 /// The id an agent takes among the bodies a player is pushed off: `u32::MAX - 1 - agent`. Players
@@ -304,6 +312,24 @@ pub fn push_id(agent: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn movement_a_claimed_push_needs_a_body_that_could_have_given_it() {
+        let (me, s) = ([10.0, 0.0, 10.0], Scale::Quarter);
+        let from_west = [1.0, 0.0];
+        assert!(may_push(me, [8.0, 0.0, 10.0], from_west, s));
+        assert!(!may_push(me, [12.0, 0.0, 10.0], from_west, s), "from the wrong side");
+        assert!(!may_push(me, [8.0, 12.0, 10.0], from_west, s), "from the floor above");
+        assert!(!may_push(me, [0.0, 0.0, 10.0], from_west, s), "from out of reach");
+        assert!(may_push(me, me, from_west, s), "on the same spot, any way");
+        // what the shared rule gives is always one of these, and the bytes keep it
+        for o in [[8.5, 0.0, 10.4], [10.3, 1.0, 9.0], [11.0, -1.0, 11.0]] {
+            let v = push_from_others(me, 1, &[(2, o)], s);
+            assert!(v != [0.0; 2] && may_push(me, o, v, s), "{o:?}: {v:?}");
+            let back = push_of(quantise_push(v, s), s);
+            assert!((0..2).all(|i| (back[i] - v[i]).abs() < 0.02), "{back:?} for {v:?}");
+        }
+    }
 
     const FULL: &[Box16] = &[Box16::FULL];
     const SLAB: &[Box16] = &[Box16::new([0, 0, 0], [16, 8, 16])];
