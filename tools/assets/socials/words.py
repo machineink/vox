@@ -22,7 +22,7 @@ _ASKS = {
     "Nod": "nod agree ahh nog",
     "Shake head": "shake pig manners",
     "Shrug": "shrug eh what huh when",
-    "Thumbs up": "thumbsup excellent goodluck wicked smashey",
+    "Thumbs up": "thumbsup excellent goodluck wicked",
     "Raise hand": "raise uplift",
     "Point": "point accuse liar dork idiot ridicule",
     "Tut": "tsk shame nag",
@@ -43,7 +43,7 @@ _ASKS = {
     "Smile": "smile beam dazzle dimple grin happy amused sparkle butter",
     "Sly grin": "evilgrin egrin sngrin smirk girn",
     "Cheer": "cheer woohoo party",
-    "Jump for joy": "whee yah yabba wow bday",
+    "Jump for joy": "whee yah wow bday",
     "Skip about": "frolick lalala tralala",
     "Bounce": "bounce hop perk ready",
     "Proud": "proud please",
@@ -59,7 +59,7 @@ _ASKS = {
     "Mope": "sad suffer weak wretch",
     # Angry
     "Stomp foot": "stomp stamp",
-    "Tantrum": "spaz thrash",
+    "Tantrum": "thrash",
     "Fume": "fume steam bristle stress jealous pulse",
     "Growl": "growl snarl fierce grunt groan",
     "Glare": "glare glower frown scowl daggers mean cruel sneer loom",
@@ -119,7 +119,7 @@ _ASKS = {
     "Be sick": "barf puke gag sappy",
     "Rub tummy": "tummy belly yummy mmm",
     "Lick lips": "drool slobber dribble vblood",
-    "Eat": "alfalfa bagel banana brownie cheesecake chocolate cookie muffin pizza sandwich snack spam tamale",
+    "Eat": "alfalfa bagel banana brownie cheesecake chocolate cookie muffin pizza sandwich snack tamale",
     "Drink": "beer coffee milk slurp",
     # Dances
     "Boogie": "dance boogie",
@@ -138,7 +138,7 @@ _ASKS = {
     "Flap": "cheep goose quack owl",
     "Waddle": "waddle",
     "Bunny hop": "bunny bound",
-    "Beat chest": "kkong caveman monkey",
+    "Beat chest": "caveman monkey",
     "Howl": "moon bark arf woof bowwow",
     "Purr": "purr meow",
     "Pounce": "pounce",
@@ -157,7 +157,7 @@ _ASKS = {
     "Hug": "hug embrace pembrace gratz",
     "Bear hug": "bearhug gbhug ghug squeeze",
     "Cuddle": "cuddle snuggle nuzzle",
-    "Kiss": "kiss tkiss skiss pucker eskimo smooch",
+    "Kiss": "kiss tkiss skiss pucker smooch",
     "Shake hands": "hshake hhand",
     "High five": "hfive",
     "Pat": "pat pet",
@@ -168,7 +168,6 @@ _ASKS = {
     "Tickle": "tickle kitchie koochie",
     "Slap": "slap",
     "Bonk": "bonk thwap",
-    "Throttle": "throttle",
     "Shoo": "shoo",
     "Flick": "flick nose ears",
     "Throw something": "tomato snowball pillow",
@@ -207,11 +206,11 @@ _NONE = {
     "sexual, or touching someone in a way they may not want":
         "babe bond caress cpr flirt fondle footrub french frisky grab grope hfoot honey leer lust moan nibble ogle pants pinch spank stud tbite vamp vbite wedgie hand mistletoe",
     "cruelty rather than play":
-        "behead maim slaughter slime soap stone torture stuff towel snuke crush blast bungee",
+        "behead maim slaughter slime soap stone torture stuff towel snuke crush blast bungee throttle",
     "says something, but nothing a body could do":
         "addict afkcheck again fakerep fiddledeedee heal repop social spum type shopping",
-    "about a real person, a franchise or a group of people":
-        "cute haus hoser jade xena men women witch village cigar",
+    "about a real person, a franchise or a group of people, or an unkind word for one":
+        "cute haus hoser jade xena men women witch village cigar kkong yabba smashey spam spaz eskimo",
     "a noise or a look with no move of its own":
         "aww bleat dumpling finger gulp hiss marshmallow moocow oink pace pooky silly snark snort spit splat squeak stink sweetheart sweetie",
     "needs a thing we have no model for":

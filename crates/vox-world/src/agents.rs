@@ -551,11 +551,11 @@ fn clip_node(
     };
     // the model's own clip first; then, for a character on the shared rig, a social emote by its name or
     // by a word for it (`bow`, `rofl`)
-    let found = add(model, &key).or_else(|| {
-        model.filter(|g| g.named_nodes.contains_key("Hips"))?;
-        let asked = clip_key(crate::socials::catalogue().asked(&key)?);
-        add(model, &asked).or_else(|| add(socials, &asked))
-    });
+    let asked = crate::socials::catalogue().asked(&key).map(clip_key).filter(|_| model.is_some_and(|g| g.named_nodes.contains_key("Hips")));
+    let found = add(model, &key).or_else(|| add(model, asked.as_ref()?)).or_else(|| add(socials, asked.as_ref()?));
+    if found.is_none() && asked.is_some() && socials.is_none() {
+        return None; // their file is still loading: look again next time
+    }
     m.clips.insert(key, found);
     found
 }

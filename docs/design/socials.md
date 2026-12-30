@@ -1,6 +1,6 @@
 # Social emotes
 
-180 emotes every character can do: bow, hug, facepalm, roll about laughing, tango, sit. They are named
+179 emotes every character can do: bow, hug, facepalm, roll about laughing, tango, sit. They are named
 after the socials of the SMAUG MUD family, the one-word actions (`bow`, `rofl`, `hug`) its players typed.
 
 ## Where they come from, and what we took
@@ -12,10 +12,10 @@ the lists' text (`You bow deeply.`) is in the repository. Do not add it.
 
 `tools/assets/socials/words.py` accounts for all 517 names:
 
-- 433 ask for an emote. Several words share one where the act is the same (`rofl`, `roll`), and nine ask for
+- 426 ask for an emote. Several words share one where the act is the same (`kiss`, `smooch`), and nine ask for
   a clip the characters already had (`punch` is `Jab`).
-- 84 are left out, each with its reason in `LEFT_OUT`: sexual or unwanted touching, cruelty, real people and
-  franchises, things that are only said, and acts that need a prop we do not have.
+- 91 are left out, each with its reason in `LEFT_OUT`: sexual or unwanted touching, cruelty, real people,
+  franchises and slurs, things that are only said, and acts that need a prop we do not have.
 
 ## How they work
 
@@ -24,7 +24,7 @@ the lists' text (`You bow deeply.`) is in the repository. Do not add it.
   pack's emotes. A new emote changes no model, and the 41 models do not each carry a copy.
 - `assets/emotes/socials.json`, built into the program, gives each emote's name, its group, whether it goes on
   until you move, and its words.
-- A model's own clip wins over a social emote of the same name.
+- A model's own clip wins over a social emote of the same name, and so does an installed pack's.
 - Nothing new goes over the wire. Others see an emote because your pose is streamed, so older clients see
   them too.
 - An agent on the shared rig can do them: a brain's or a dialogue's `emote` takes a name or a word (`bow`).

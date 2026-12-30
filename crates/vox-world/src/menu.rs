@@ -288,6 +288,8 @@ struct Seen {
     companions: Vec<vox_core::wire::Companion>,
     /// the bag the Bag screen drew, to redraw when the server says a new one
     bag: Option<crate::items::InventoryView>,
+    /// how many clips the Emotes screen listed: none until your character has loaded
+    clips: usize,
 }
 
 fn text(s: impl Into<String>, style: &HintStyle, size: f32, colour: Color) -> impl Bundle {
@@ -460,7 +462,11 @@ fn build(
     if bag_changed {
         seen.bag = w.items.inventory.clone();
     }
+    let clips = avatar.as_ref().map_or(0, |a| a.clips.len());
+    let clips_changed = menus.top() == Some(Screen::Emotes) && clips != seen.clips;
+    seen.clips = clips;
     let redraw = menus.dirty
+        || clips_changed
         || bag_changed
         || roster_changed
         || companions_changed

@@ -889,13 +889,11 @@ fn load_me(
         me.clips.insert(c.name.clone(), c.node);
     }
     let mut names: Vec<String> = clips.iter().map(|c| c.name.clone()).collect();
-    let own: std::collections::HashSet<String> = names.iter().cloned().collect();
-    for (name, node) in socials.add(&mut graph, &gltfs, &own) {
-        me.clips.insert(name.clone(), node);
-        names.push(name);
-    }
-    let taken: std::collections::HashSet<String> = names.iter().cloned().collect();
-    for (name, node) in vox_world::looks::add_pack_emotes(&mut graph, &pack_emotes, &gltfs, &taken) {
+    // a pack's emote comes before a social one of the same name: you chose to install it
+    let mut taken: std::collections::HashSet<String> = names.iter().cloned().collect();
+    let packs = vox_world::looks::add_pack_emotes(&mut graph, &pack_emotes, &gltfs, &taken);
+    taken.extend(packs.iter().map(|(name, _)| name.clone()));
+    for (name, node) in packs.into_iter().chain(socials.add(&mut graph, &gltfs, &taken)) {
         me.clips.insert(name.clone(), node);
         names.push(name);
     }
@@ -996,8 +994,10 @@ fn walk(
         }
         return;
     }
-    // an emote that has played out goes back to standing (or the gait's clip)
-    let ended = me.emoting.is_some_and(|c| p.animation(c).is_none_or(|a| a.is_finished()));
+    // an emote that has played out goes back to standing (or the gait's clip); one that goes on for ever
+    // also ends if you were already moving when it began
+    let moving = local.gait != vox_world::Gait::Idle;
+    let ended = me.emoting.is_some_and(|c| p.animation(c).is_none_or(|a| a.is_finished() || (moving && a.repeat_mode() == bevy::animation::RepeatAnimation::Forever)));
     if local.gait != me.gait || ended {
         me.emoting = None;
         me.gait = local.gait;

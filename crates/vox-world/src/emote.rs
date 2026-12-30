@@ -247,7 +247,7 @@ fn follow(locked: &Target, from: Vec3, candidates: &[Target]) -> Option<Target> 
     candidates.iter().find(|t| same(t, locked) && t.at.distance(from) <= reach).cloned()
 }
 
-/// Passes on an emote a command asked for (`world:emote:bow`).
+/// Passes on an emote a command asked for (`world:emote:bow`), once your character is there to do it.
 fn asked(mut w: ResMut<WorldClient>, mut av: ResMut<crate::LocalAvatar>) {
     if w.asked_emote.is_some() && av.ready {
         av.emote = w.asked_emote.take();

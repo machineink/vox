@@ -176,5 +176,5 @@ Choose the eight on the **Emotes** screen of the menu (Esc, then Emotes). Choose
 wheel on the left, then a group and an emote on the right. **Do it now** closes the menu and plays
 the emote in the chosen place. The wheel is kept on this device.
 
-There are about 180 emotes in twelve groups, from Greetings to Dances. The last group, **Moves**,
+There are about 180 emotes in twelve groups, from Greetings to Respect. The last group, **Moves**,
 has your character's own animations.
