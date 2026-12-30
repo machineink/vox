@@ -142,6 +142,9 @@ impl WorldState {
         if let Some(account) = self.players.get(&conn).and_then(|p| p.account) {
             self.resumes.revoke(account);
         }
+        if let Some(id) = self.players.get(&conn).map(|p| p.id) {
+            self.agents.combat.drop_windups(vox_core::combat::Who::Player(id));
+        }
         // the 0 goes out first, so the client shows it before the trip or the respawn (d.1)
         self.health_flush();
         if self.cfg.limbo.is_some() {

@@ -1216,3 +1216,37 @@ fn walk_shadow_a_felt_push_from_the_wrong_side_or_level_is_not_walked() {
         assert_eq!(pos(&s, 1)[0] > at[0], ok, "{name}: {:?} from {at:?}", pos(&s, 1));
     }
 }
+
+/// Arriving in a world stops the client for a moment, and the steps of that time come at once: time has
+/// passed for them, so all are walked (vox-hhr). A flood still gets no further than the clock.
+#[test]
+fn authoritative_move_the_steps_of_a_hitch_are_walked_and_a_flood_is_not() {
+    let mut s = open_owned("hitch");
+    let at = floor(&mut s);
+    let _rx = join_owned(&mut s, at);
+    let mut c = Client::new(at);
+    c.cmds(&mut s, 1, &[forward(); 4]);
+    show(&mut s, 1, at);
+    s.fast_step(TICK);
+    for _ in 0..10 {
+        s.fast_step(TICK);
+    }
+    c.cmds(&mut s, 1, &[forward(); 24]);
+    show(&mut s, 1, at);
+    for _ in 0..3 {
+        s.fast_step(TICK);
+    }
+    assert_eq!(s.walk_window().dropped, 0);
+    assert!(metres(pos(&s, 1), c.st.body.pos) < 0.01, "server {:?}, client {:?}", pos(&s, 1), c.st.body.pos);
+    // later on, standing still saves up no more than the usual slack: no dodging by holding steps back
+    for _ in 0..250 {
+        s.fast_step(TICK);
+    }
+    let (here, next) = (walk(&s, 1).acked, next_seq(&s, 1));
+    send(&mut s, 1, next, vec![forward(); 120]);
+    show(&mut s, 1, at);
+    s.fast_step(TICK);
+    assert!(walk(&s, 1).acked - here <= 120);
+    let walked = metres(pos(&s, 1), c.st.body.pos);
+    assert!(walked < 4.5 * (BANK_SLACK + 3.0) / 60.0 + 0.1, "went {walked} m");
+}

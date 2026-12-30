@@ -419,3 +419,29 @@ fn combat_seams_a_second_shot_spares_the_respawned() {
     assert_eq!(hits_on_players(&ev), 1, "{ev:?}");
     assert_eq!(player_hp(&s, 1), vox_core::health::MAX_HP);
 }
+
+/// Blow after blow throws a body farther than it could have walked. It is the server's doing, so the move
+/// check does not send the player back for it (vox-1eg.21).
+#[test]
+fn combat_seams_repeated_knocks_are_not_corrected_by_the_move_check() {
+    let (mut s, id) = arena("impulse-many", "dummy", true);
+    let mut rx = join(&mut s, 1, NEAR);
+    stand(&mut s, 1, 5);
+    let from = walk(&s, 1).state.body.pos;
+    for _ in 0..12 {
+        blow(&mut s, 1, id, 0, [0.0, 0.0, 16.0]);
+        stand(&mut s, 1, 5);
+        s.started -= std::time::Duration::from_millis(200);
+    }
+    let gone = (walk(&s, 1).state.body.pos[2] - from[2]) * s.cfg.block_size;
+    assert!(gone > 20.0, "thrown only {gone} m");
+    let mut sent_back = 0;
+    while let Ok(m) = rx.try_recv() {
+        if let Message::Binary(b) = m
+            && let Ok(ToClient::Correct { .. }) = wire::decode::<ToClient>(&b)
+        {
+            sent_back += 1;
+        }
+    }
+    assert_eq!(sent_back, 0);
+}
