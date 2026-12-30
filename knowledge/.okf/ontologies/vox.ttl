@@ -1,0 +1,120 @@
+@prefix vox: <https://vox.fail/ns#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix schema: <https://schema.org/> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix dcat: <http://www.w3.org/ns/dcat#> .
+@prefix aixfrel: <https://w3id.org/ai-xf/rel#> .
+@prefix okfx: <https://w3id.org/okf/ext#> .
+
+# The Vox domain ontology: the kinds of thing the knowledge bundle describes and how they relate.
+# This file is the source. tools/dev/knowledge.sh imports it into .okf/ontologies/ and builds the
+# vocabularies (vocab/*.json) from the comments here, so change it here and run that script.
+# A relation is written on a link in a concept's frontmatter: `rel` is the AI-XF relation every tool
+# knows, and `x-vox-rel` names the property below that says it more exactly (its label with dashes):
+#   - {rel: depends-on, x-vox-rel: runs, to: vox-host}
+# Each property says which AI-XF relation it refines with rdfs:subPropertyOf.
+
+<https://vox.fail/ns> a owl:Ontology ;
+    dcterms:title "Vox domain ontology" ;
+    dcterms:description "Classes and relations for Vox: its code, services, protocols, worlds, game systems, decisions, constraints, risks and measurements." ;
+    owl:versionInfo "1.0.0" .
+
+# --- software ---------------------------------------------------------------
+vox:Crate a owl:Class ; rdfs:label "Crate" ; rdfs:subClassOf schema:SoftwareSourceCode ;
+    rdfs:comment "A Rust library in crates/, used by programs and by other crates." .
+vox:Program a owl:Class ; rdfs:label "Program" ; rdfs:subClassOf schema:SoftwareApplication ;
+    rdfs:comment "A Rust binary in bins/." .
+vox:WebApp a owl:Class ; rdfs:label "Web App" ; rdfs:subClassOf schema:SoftwareApplication ;
+    rdfs:comment "A TypeScript application in apps/: the site, the launcher's page or the edge Worker." .
+vox:Service a owl:Class ; rdfs:label "Service" ; rdfs:subClassOf schema:Service ;
+    rdfs:comment "Something that runs in production, as configured there." .
+vox:System a owl:Class ; rdfs:label "System" ; rdfs:subClassOf schema:CreativeWork ;
+    rdfs:comment "A part of the engine, the servers or an app that does one job across several files or crates." .
+vox:Technology a owl:Class ; rdfs:label "Technology" ; rdfs:subClassOf schema:SoftwareApplication ;
+    rdfs:comment "A third-party language, library, platform or tool that Vox depends on." .
+
+# --- interfaces -------------------------------------------------------------
+vox:Protocol a owl:Class ; rdfs:label "Protocol" ; rdfs:subClassOf dcterms:Standard ;
+    rdfs:comment "Messages two parts of Vox exchange, with a version and rules for compatibility." .
+vox:DataFormat a owl:Class ; rdfs:label "Data Format" ; rdfs:subClassOf dcterms:Standard ;
+    rdfs:comment "How something is stored in a file: a level, a world, a pack, an avatar." .
+vox:Pack a owl:Class ; rdfs:label "Pack" ; rdfs:subClassOf dcat:Dataset ;
+    rdfs:comment "A published, signed set of assets or content." .
+
+# --- the game ---------------------------------------------------------------
+vox:GameSystem a owl:Class ; rdfs:label "Game System" ; rdfs:subClassOf schema:CreativeWork ;
+    rdfs:comment "A set of rules a player meets, such as combat, quests or weather." .
+vox:World a owl:Class ; rdfs:label "World" ; rdfs:subClassOf schema:CreativeWork ;
+    rdfs:comment "One shared space of blocks and players, owned by one world server." .
+vox:Planet a owl:Class ; rdfs:label "Planet" ; rdfs:subClassOf vox:World ;
+    rdfs:comment "A world generated from a seed as tiles that wrap east to west." .
+vox:Dungeon a owl:Class ; rdfs:label "Dungeon" ; rdfs:subClassOf vox:World ;
+    rdfs:comment "A world with an objective, opened as a copy for each raid party." .
+vox:Quest a owl:Class ; rdfs:label "Quest" ; rdfs:subClassOf schema:CreativeWork ;
+    rdfs:comment "A series of steps a character gives a player, with rewards." .
+vox:Character a owl:Class ; rdfs:label "Character" ; rdfs:subClassOf schema:Thing ;
+    rdfs:comment "A named agent in the game: a quest giver, a boss." .
+vox:Catalogue a owl:Class ; rdfs:label "Catalogue" ; rdfs:subClassOf dcat:Dataset ;
+    rdfs:comment "A data file or folder that lists content of one kind: blocks, items, props, characters." .
+vox:Term a owl:Class ; rdfs:label "Term" ; rdfs:subClassOf skos:Concept ;
+    rdfs:comment "A word the project uses with a fixed meaning." .
+
+# --- decisions and rules ----------------------------------------------------
+vox:Decision a owl:Class ; rdfs:label "Decision" ; rdfs:subClassOf prov:Entity ;
+    rdfs:comment "A choice that is hard to reverse or surprising without its reasons. x-vox-state says whether it was only proposed, accepted, built or replaced." .
+vox:Constraint a owl:Class ; rdfs:label "Constraint" ; rdfs:subClassOf prov:Entity ;
+    rdfs:comment "A rule that every change must follow. Breaking one is a defect." .
+vox:Playbook a owl:Class ; rdfs:label "Playbook" ; rdfs:subClassOf schema:HowTo ;
+    rdfs:comment "Steps to do a repeated job, such as releasing or adding an avatar." .
+
+# --- state of the project ---------------------------------------------------
+vox:Project a owl:Class ; rdfs:label "Project" ; rdfs:subClassOf schema:CreativeWork ;
+    rdfs:comment "The project as a whole." .
+vox:Milestone a owl:Class ; rdfs:label "Milestone" ; rdfs:subClassOf prov:Activity ;
+    rdfs:comment "A planned stage of the work, with a test for when it is done." .
+vox:StatusReport a owl:Class ; rdfs:label "Status Report" ; rdfs:subClassOf prov:Entity ;
+    rdfs:comment "A dated account of where something stands. It goes stale, so it has a review date." .
+vox:Risk a owl:Class ; rdfs:label "Risk" ; rdfs:subClassOf prov:Entity ;
+    rdfs:comment "Something that could go wrong and has not been closed. x-vox-severity says how bad it would be." .
+vox:Measurement a owl:Class ; rdfs:label "Measurement" ; rdfs:subClassOf dcat:Dataset ;
+    rdfs:comment "Numbers taken from a named machine, on a date, by a named method." .
+vox:Audit a owl:Class ; rdfs:label "Audit" ; rdfs:subClassOf prov:Entity ;
+    rdfs:comment "A review of the code or the product at one commit, with findings." .
+vox:Event a owl:Class ; rdfs:label "Event" ; rdfs:subClassOf schema:Thing ;
+    rdfs:comment "Something that happened, or a dated series of such things." .
+
+# --- relations --------------------------------------------------------------
+vox:runs a owl:ObjectProperty ; rdfs:label "runs" ; rdfs:subPropertyOf aixfrel:depends-on ;
+    rdfs:domain vox:Service ; rdfs:comment "The source service executes the target program or web app." .
+vox:speaks a owl:ObjectProperty ; rdfs:label "speaks" ; rdfs:subPropertyOf aixfrel:depends-on ;
+    rdfs:range vox:Protocol ; rdfs:comment "The source sends or receives messages of the target protocol." .
+vox:uses a owl:ObjectProperty ; rdfs:label "uses" ; rdfs:subPropertyOf aixfrel:depends-on ;
+    rdfs:comment "The source relies on the target technology, or reads or writes the target data format, pack or catalogue." .
+vox:governs a owl:ObjectProperty ; rdfs:label "governs" ; rdfs:subPropertyOf aixfrel:relates-to ;
+    rdfs:domain vox:Constraint ; rdfs:comment "The source constraint applies to work on the target." .
+vox:amends a owl:ObjectProperty ; rdfs:label "amends" ; rdfs:subPropertyOf aixfrel:relates-to ;
+    rdfs:domain vox:Decision ; rdfs:comment "The source decision changes part of the target decision or rule, or is an agreed exception to it; the rest still stands." .
+vox:locatedIn a owl:ObjectProperty ; rdfs:label "located in" ; rdfs:subPropertyOf aixfrel:part-of ;
+    rdfs:range vox:World ; rdfs:comment "The source is found inside the target world." .
+vox:leadsTo a owl:ObjectProperty ; rdfs:label "leads to" ; rdfs:subPropertyOf aixfrel:relates-to ;
+    rdfs:domain vox:World ; rdfs:range vox:World ; rdfs:comment "A doorway, an edge or a fall takes a player from the source world to the target world." .
+vox:gives a owl:ObjectProperty ; rdfs:label "gives" ; rdfs:subPropertyOf aixfrel:relates-to ;
+    rdfs:domain vox:Character ; rdfs:range vox:Quest ; rdfs:comment "The source character offers the target quest." .
+vox:measures a owl:ObjectProperty ; rdfs:label "measures" ; rdfs:subPropertyOf aixfrel:describes ;
+    rdfs:domain vox:Measurement ; rdfs:comment "The source holds numbers about the target." .
+vox:threatens a owl:ObjectProperty ; rdfs:label "threatens" ; rdfs:subPropertyOf aixfrel:relates-to ;
+    rdfs:domain vox:Risk ; rdfs:comment "If the source risk comes true, the target suffers." .
+
+vox:implements a owl:ObjectProperty ; rdfs:label "implements" ; rdfs:subPropertyOf aixfrel:derived-from ;
+    rdfs:range vox:Decision ; rdfs:comment "The source carries out the target decision." .
+
+# --- attributes -------------------------------------------------------------
+vox:state a owl:DatatypeProperty ; rdfs:label "state" ; owl:equivalentProperty okfx:x-vox-state ;
+    rdfs:range xsd:string ; rdfs:comment "How far a decision, system or milestone has got: proposed, accepted, partly-built, built, superseded or archived." .
+vox:severity a owl:DatatypeProperty ; rdfs:label "severity" ; owl:equivalentProperty okfx:x-vox-severity ;
+    rdfs:range xsd:string ; rdfs:comment "How bad a risk would be: high, medium or low." .

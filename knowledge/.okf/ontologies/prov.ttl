@@ -1,0 +1,152 @@
+# Curated core of PROV-O (W3C Recommendation, 2013-04-30) for akb-ontology.
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<http://www.w3.org/ns/prov-o#> a owl:Ontology ;
+    dcterms:title "W3C PROVenance Interchange Ontology (PROV-O)"@en ;
+    dcterms:description "The PROV Ontology expresses the PROV Data Model using OWL2: entities, activities and agents involved in producing a piece of data or thing."@en ;
+    owl:versionInfo "Recommendation version 2013-04-30" .
+
+prov:Entity a owl:Class ; rdfs:label "Entity" ;
+    rdfs:comment "An entity is a physical, digital, conceptual, or other kind of thing with some fixed aspects; entities may be real or imaginary." .
+prov:Activity a owl:Class ; rdfs:label "Activity" ;
+    rdfs:comment "An activity is something that occurs over a period of time and acts upon or with entities; it may include consuming, processing, transforming, modifying, relocating, using, or generating entities." .
+prov:Agent a owl:Class ; rdfs:label "Agent" ;
+    rdfs:comment "An agent is something that bears some form of responsibility for an activity taking place, for the existence of an entity, or for another agent's activity." .
+prov:Person a owl:Class ; rdfs:label "Person" ; rdfs:subClassOf prov:Agent ;
+    rdfs:comment "Person agents are people." .
+prov:Organization a owl:Class ; rdfs:label "Organization" ; rdfs:subClassOf prov:Agent ;
+    rdfs:comment "An organization is a social or legal institution such as a company, society, etc." .
+prov:SoftwareAgent a owl:Class ; rdfs:label "SoftwareAgent" ; rdfs:subClassOf prov:Agent ;
+    rdfs:comment "A software agent is running software." .
+prov:Plan a owl:Class ; rdfs:label "Plan" ; rdfs:subClassOf prov:Entity ;
+    rdfs:comment "A plan is an entity that represents a set of actions or steps intended by one or more agents to achieve some goals." .
+prov:Collection a owl:Class ; rdfs:label "Collection" ; rdfs:subClassOf prov:Entity ;
+    rdfs:comment "A collection is an entity that provides a structure to some constituents, which are themselves entities." .
+prov:EmptyCollection a owl:Class ; rdfs:label "EmptyCollection" ; rdfs:subClassOf prov:Collection ;
+    rdfs:comment "An empty collection is a collection without members." .
+prov:Bundle a owl:Class ; rdfs:label "Bundle" ; rdfs:subClassOf prov:Entity ;
+    rdfs:comment "A bundle is a named set of provenance descriptions, and is itself an entity, so allowing provenance of provenance to be expressed." .
+prov:Location a owl:Class ; rdfs:label "Location" ;
+    rdfs:comment "A location can be an identifiable geographic place (ISO 19112), but it can also be a non-geographic place such as a directory, row, or column." .
+prov:Role a owl:Class ; rdfs:label "Role" ;
+    rdfs:comment "A role is the function of an entity or agent with respect to an activity, in the context of a usage, generation, invalidation, association, start, and end." .
+prov:Influence a owl:Class ; rdfs:label "Influence" ;
+    rdfs:comment "An instance of prov:Influence provides additional descriptions about the binary prov:wasInfluencedBy relation from some influenced Activity, Entity, or Agent to the influencing Activity, Entity, or Agent." .
+prov:EntityInfluence a owl:Class ; rdfs:label "EntityInfluence" ; rdfs:subClassOf prov:Influence ;
+    rdfs:comment "Provides additional descriptions of the influence of an Entity." .
+prov:ActivityInfluence a owl:Class ; rdfs:label "ActivityInfluence" ; rdfs:subClassOf prov:Influence ;
+    rdfs:comment "Provides additional descriptions of the influence of an Activity." .
+prov:AgentInfluence a owl:Class ; rdfs:label "AgentInfluence" ; rdfs:subClassOf prov:Influence ;
+    rdfs:comment "Provides additional descriptions of the influence of an Agent." .
+prov:InstantaneousEvent a owl:Class ; rdfs:label "InstantaneousEvent" ;
+    rdfs:comment "An instantaneous event, or event for short, happens in the world and marks a change in the world, in its activities and in its entities." .
+prov:Usage a owl:Class ; rdfs:label "Usage" ; rdfs:subClassOf prov:EntityInfluence , prov:InstantaneousEvent ;
+    rdfs:comment "Usage is the beginning of utilizing an entity by an activity." .
+prov:Generation a owl:Class ; rdfs:label "Generation" ; rdfs:subClassOf prov:ActivityInfluence , prov:InstantaneousEvent ;
+    rdfs:comment "Generation is the completion of production of a new entity by an activity." .
+prov:Invalidation a owl:Class ; rdfs:label "Invalidation" ; rdfs:subClassOf prov:ActivityInfluence , prov:InstantaneousEvent ;
+    rdfs:comment "Invalidation is the start of the destruction, cessation, or expiry of an existing entity by an activity." .
+prov:Start a owl:Class ; rdfs:label "Start" ; rdfs:subClassOf prov:EntityInfluence , prov:InstantaneousEvent ;
+    rdfs:comment "Start is when an activity is deemed to have been started by an entity, known as trigger." .
+prov:End a owl:Class ; rdfs:label "End" ; rdfs:subClassOf prov:EntityInfluence , prov:InstantaneousEvent ;
+    rdfs:comment "End is when an activity is deemed to have been ended by an entity, known as trigger." .
+prov:Communication a owl:Class ; rdfs:label "Communication" ; rdfs:subClassOf prov:ActivityInfluence ;
+    rdfs:comment "Communication is the exchange of an entity by two activities, one activity using the entity generated by the other." .
+prov:Association a owl:Class ; rdfs:label "Association" ; rdfs:subClassOf prov:AgentInfluence ;
+    rdfs:comment "An activity association is an assignment of responsibility to an agent for an activity, indicating that the agent had a role in the activity." .
+prov:Attribution a owl:Class ; rdfs:label "Attribution" ; rdfs:subClassOf prov:AgentInfluence ;
+    rdfs:comment "Attribution is the ascribing of an entity to an agent." .
+prov:Delegation a owl:Class ; rdfs:label "Delegation" ; rdfs:subClassOf prov:AgentInfluence ;
+    rdfs:comment "Delegation is the assignment of authority and responsibility to an agent (by itself or by another agent) to carry out a specific activity as a delegate or representative." .
+prov:Derivation a owl:Class ; rdfs:label "Derivation" ; rdfs:subClassOf prov:EntityInfluence ;
+    rdfs:comment "A derivation is a transformation of an entity into another, an update of an entity resulting in a new one, or the construction of a new entity based on a pre-existing entity." .
+prov:Revision a owl:Class ; rdfs:label "Revision" ; rdfs:subClassOf prov:Derivation ;
+    rdfs:comment "A revision is a derivation for which the resulting entity is a revised version of some original." .
+prov:Quotation a owl:Class ; rdfs:label "Quotation" ; rdfs:subClassOf prov:Derivation ;
+    rdfs:comment "A quotation is the repeat of (some or all of) an entity, such as text or image, by someone who may or may not be its original author." .
+prov:PrimarySource a owl:Class ; rdfs:label "PrimarySource" ; rdfs:subClassOf prov:Derivation ;
+    rdfs:comment "A primary source for a topic refers to something produced by some agent with direct experience and knowledge about the topic, at the time of the topic's study, without benefit from hindsight." .
+
+prov:wasGeneratedBy a owl:ObjectProperty ; rdfs:label "wasGeneratedBy" ; rdfs:subPropertyOf prov:wasInfluencedBy ;
+    rdfs:domain prov:Entity ; rdfs:range prov:Activity ;
+    rdfs:comment "Generation is the completion of production of a new entity by an activity." .
+prov:wasDerivedFrom a owl:ObjectProperty ; rdfs:label "wasDerivedFrom" ; rdfs:subPropertyOf prov:wasInfluencedBy ;
+    rdfs:domain prov:Entity ; rdfs:range prov:Entity ;
+    rdfs:comment "A derivation is a transformation of an entity into another, an update of an entity resulting in a new one, or the construction of a new entity based on a pre-existing entity." .
+prov:wasAttributedTo a owl:ObjectProperty ; rdfs:label "wasAttributedTo" ; rdfs:subPropertyOf prov:wasInfluencedBy ;
+    rdfs:domain prov:Entity ; rdfs:range prov:Agent ;
+    rdfs:comment "Attribution is the ascribing of an entity to an agent." .
+prov:used a owl:ObjectProperty ; rdfs:label "used" ; rdfs:subPropertyOf prov:wasInfluencedBy ;
+    rdfs:domain prov:Activity ; rdfs:range prov:Entity ;
+    rdfs:comment "A prov:Entity that was used by this prov:Activity." .
+prov:wasAssociatedWith a owl:ObjectProperty ; rdfs:label "wasAssociatedWith" ; rdfs:subPropertyOf prov:wasInfluencedBy ;
+    rdfs:domain prov:Activity ; rdfs:range prov:Agent ;
+    rdfs:comment "An prov:Agent that had some (unspecified) responsibility for the occurrence of this prov:Activity." .
+prov:actedOnBehalfOf a owl:ObjectProperty ; rdfs:label "actedOnBehalfOf" ; rdfs:subPropertyOf prov:wasInfluencedBy ;
+    rdfs:domain prov:Agent ; rdfs:range prov:Agent ;
+    rdfs:comment "An object property to express the accountability of an agent towards another agent." .
+prov:wasInformedBy a owl:ObjectProperty ; rdfs:label "wasInformedBy" ; rdfs:subPropertyOf prov:wasInfluencedBy ;
+    rdfs:domain prov:Activity ; rdfs:range prov:Activity ;
+    rdfs:comment "An activity a2 is dependent on or informed by another activity a1, by way of some unspecified entity that is generated by a1 and used by a2." .
+prov:wasInfluencedBy a owl:ObjectProperty ; rdfs:label "wasInfluencedBy" ;
+    rdfs:comment "Because prov:wasInfluencedBy is a broad relation, its more specific subproperties should be used when applicable." .
+prov:wasRevisionOf a owl:ObjectProperty ; rdfs:label "wasRevisionOf" ; rdfs:subPropertyOf prov:wasDerivedFrom ;
+    rdfs:domain prov:Entity ; rdfs:range prov:Entity ;
+    rdfs:comment "A revision is a derivation that revises an entity into a revised version." .
+prov:wasQuotedFrom a owl:ObjectProperty ; rdfs:label "wasQuotedFrom" ; rdfs:subPropertyOf prov:wasDerivedFrom ;
+    rdfs:domain prov:Entity ; rdfs:range prov:Entity ;
+    rdfs:comment "An entity is derived from an original entity by copying, or 'quoting', some or all of it." .
+prov:hadPrimarySource a owl:ObjectProperty ; rdfs:label "hadPrimarySource" ; rdfs:subPropertyOf prov:wasDerivedFrom ;
+    rdfs:domain prov:Entity ; rdfs:range prov:Entity ;
+    rdfs:comment "The entity was derived from a primary source." .
+prov:wasStartedBy a owl:ObjectProperty ; rdfs:label "wasStartedBy" ; rdfs:subPropertyOf prov:wasInfluencedBy ;
+    rdfs:domain prov:Activity ; rdfs:range prov:Entity ;
+    rdfs:comment "Start is when an activity is deemed to have started. A start may refer to an entity, known as trigger, that initiated the activity." .
+prov:wasEndedBy a owl:ObjectProperty ; rdfs:label "wasEndedBy" ; rdfs:subPropertyOf prov:wasInfluencedBy ;
+    rdfs:domain prov:Activity ; rdfs:range prov:Entity ;
+    rdfs:comment "End is when an activity is deemed to have ended. An end may refer to an entity, known as trigger, that terminated the activity." .
+prov:wasInvalidatedBy a owl:ObjectProperty ; rdfs:label "wasInvalidatedBy" ; rdfs:subPropertyOf prov:wasInfluencedBy ;
+    rdfs:domain prov:Entity ; rdfs:range prov:Activity ;
+    rdfs:comment "Invalidation is the start of the destruction, cessation, or expiry of an existing entity by an activity." .
+prov:hadMember a owl:ObjectProperty ; rdfs:label "hadMember" ; rdfs:domain prov:Collection ; rdfs:range prov:Entity ;
+    rdfs:comment "Relates a collection to one of its members." .
+prov:atLocation a owl:ObjectProperty ; rdfs:label "atLocation" ; rdfs:range prov:Location ;
+    rdfs:comment "The Location of any resource." .
+prov:alternateOf a owl:ObjectProperty ; rdfs:label "alternateOf" ; rdfs:domain prov:Entity ; rdfs:range prov:Entity ;
+    rdfs:comment "Two alternate entities present aspects of the same thing." .
+prov:specializationOf a owl:ObjectProperty ; rdfs:label "specializationOf" ; rdfs:subPropertyOf prov:alternateOf ;
+    rdfs:domain prov:Entity ; rdfs:range prov:Entity ;
+    rdfs:comment "An entity that is a specialization of another shares all aspects of the latter, and additionally presents more specific aspects." .
+prov:qualifiedGeneration a owl:ObjectProperty ; rdfs:label "qualifiedGeneration" ; rdfs:domain prov:Entity ; rdfs:range prov:Generation ;
+    rdfs:comment "If this Entity prov:wasGeneratedBy Activity :a, then it can qualify how it was generated using prov:qualifiedGeneration [ a prov:Generation; prov:activity :a ]." .
+prov:qualifiedUsage a owl:ObjectProperty ; rdfs:label "qualifiedUsage" ; rdfs:domain prov:Activity ; rdfs:range prov:Usage ;
+    rdfs:comment "If this Activity prov:used Entity :e, then it can qualify how it used it using prov:qualifiedUsage [ a prov:Usage; prov:entity :e ]." .
+prov:qualifiedAssociation a owl:ObjectProperty ; rdfs:label "qualifiedAssociation" ; rdfs:domain prov:Activity ; rdfs:range prov:Association ;
+    rdfs:comment "If this Activity prov:wasAssociatedWith Agent :ag, then it can qualify the Association using prov:qualifiedAssociation [ a prov:Association; prov:agent :ag ]." .
+prov:qualifiedDerivation a owl:ObjectProperty ; rdfs:label "qualifiedDerivation" ; rdfs:domain prov:Entity ; rdfs:range prov:Derivation ;
+    rdfs:comment "If this Entity prov:wasDerivedFrom Entity :e, then it can qualify how it was derived using prov:qualifiedDerivation [ a prov:Derivation; prov:entity :e ]." .
+prov:hadPlan a owl:ObjectProperty ; rdfs:label "hadPlan" ; rdfs:domain prov:Association ; rdfs:range prov:Plan ;
+    rdfs:comment "The optional Plan adopted by an Agent in Association with some Activity." .
+prov:hadRole a owl:ObjectProperty ; rdfs:label "hadRole" ; rdfs:range prov:Role ;
+    rdfs:comment "The optional Role that an Entity assumed in the context of an Activity." .
+prov:agent a owl:ObjectProperty ; rdfs:label "agent" ; rdfs:domain prov:AgentInfluence ; rdfs:range prov:Agent ;
+    rdfs:comment "References the prov:Agent that influenced a resource." .
+prov:entity a owl:ObjectProperty ; rdfs:label "entity" ; rdfs:domain prov:EntityInfluence ; rdfs:range prov:Entity ;
+    rdfs:comment "References the prov:Entity that influenced a resource." .
+prov:activity a owl:ObjectProperty ; rdfs:label "activity" ; rdfs:domain prov:ActivityInfluence ; rdfs:range prov:Activity ;
+    rdfs:comment "References the prov:Activity that influenced a resource." .
+prov:generatedAtTime a owl:DatatypeProperty ; rdfs:label "generatedAtTime" ; rdfs:domain prov:Entity ; rdfs:range xsd:dateTime ;
+    rdfs:comment "The time at which an entity was completely created and is available for use." .
+prov:invalidatedAtTime a owl:DatatypeProperty ; rdfs:label "invalidatedAtTime" ; rdfs:domain prov:Entity ; rdfs:range xsd:dateTime ;
+    rdfs:comment "The time at which an entity was invalidated (i.e., no longer usable)." .
+prov:startedAtTime a owl:DatatypeProperty ; rdfs:label "startedAtTime" ; rdfs:domain prov:Activity ; rdfs:range xsd:dateTime ;
+    rdfs:comment "The time at which an activity started." .
+prov:endedAtTime a owl:DatatypeProperty ; rdfs:label "endedAtTime" ; rdfs:domain prov:Activity ; rdfs:range xsd:dateTime ;
+    rdfs:comment "The time at which an activity ended." .
+prov:value a owl:DatatypeProperty ; rdfs:label "value" ; rdfs:domain prov:Entity ;
+    rdfs:comment "Provides a value that is a direct representation of an entity." .

@@ -1,36 +1,119 @@
 ---
 type: Decision
-title: "Decision: Photo-Textured Block Catalogue and Signed Resource Packs"
-description: "Blocks matching the reference block game by function under our own names, CC0 photo textures (1 m over 4x4 blocks) pre-compressed per GPU format and size, shapes, working blocks, circuits, a Charged state and reaction table (protocol 17); every asset set is a signed, data-only pack hostable anywhere."
-tags: [decision, blocks, textures, resource-packs, signing, ed25519, blake3, circuits, protocol]
-generated: { by: agent/mcp, at: "2026-12-05T22:56:37Z" }
+id: block-catalogue-and-resource-packs
+title: Photo-textured blocks and signed resource packs
+description: Blocks match the reference block game by function under our own names, with CC0 photo textures. Asset sets ship as Ed25519-signed, data-only packs that any host can serve. Built in 0.4.0.
+tags:
+  - blocks
+  - textures
+  - signed-packs
+  - circuits
+generated:
+  by: pi-agent/claude-sonnet-5-6
+  at: 2026-12-30T16:00:00Z
 status: stable
+sources:
+  - id: s1
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/block-catalogue.md#L1-L77"
+    title: "Block catalogue design: status and owner decisions"
+  - id: s2
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L1-L61"
+    title: "Signed packs design: rules and owner decisions"
+  - id: s3
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/signed_pack.rs#L75-L93"
+    title: The closed list of signed pack file kinds
+  - id: s4
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/signed_pack.rs#L405-L421"
+    title: The official publisher key and prefix
+  - id: s5
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/materials.rs#L205-L269"
+    title: Texture formats and sizes
+  - id: s6
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/detail.rs#L973-L979"
+    title: Texture size per device profile
+  - id: s7
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/lib.rs#L1747-L1790"
+    title: Test that the committed official pack matches the repository
+  - id: s8
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L325-L338"
+    title: "Signed packs in R2: uploading is the owner's step"
+  - id: s9
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/block-catalogue-and-resource-packs.md
+    title: "Old note: owner decisions"
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_materials.py#L991-L1023"
+    title: The pack build makes every size in every format
+  - id: s11
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/packs/vox-textures.signed
+    title: The signed official textures pack
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L28-L28"
+    title: The official pack on R2
+links:
+  - rel: relates-to
+    to: signed-pack
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: block-catalogue
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: official-pack
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: content-packs
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: block-state-fire-and-snow
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+x-vox-state: built
 ---
 
-# Decision (owner, 2026-12-01; built on branch feat-hires-block-textures for release 0.4.0)
+# Decision
 
-Designs: `docs/design/block-catalogue.md` and `docs/design/signed-packs.md` (both marked built, with what is cut). Measurements: `docs/design/block-catalogue-measurements.md`. Release notes: `docs/releases/0.4.0.md`.
+The block set grew to match the best-known block game by function: full cubes, slabs, stairs, fences, doors and other shapes, working blocks and circuits. Names and textures are our own. Textures are CC0 photographs, and one texture covers 1 m, which is 4 x 4 blocks. Blocks also gained a `Charged` state and a data-driven reaction table.[^s1]
 
-## Owner decisions
-- **Parity scope:** everything the reference block game has by function: full cubes, shapes (slabs, stairs, fences, walls, panes, doors, trapdoors), working blocks and a circuit system, simulated deterministically on the server like fire. Our own names only; never the reference game's names, coined terms or textures.
-- **Textures:** CC0 only (ambientCG, Poly Haven, cgbookcase, ShareTextures), provenance per texture; originals never in git. One texture covers 1 m (4x4 quarter-metre blocks). The 25 existing blocks are retextured, same ids and names.
-- **Sizes:** import at the source's top resolution and downsample to 1024/512/256/128. Pre-compressed KTX2 per format (BC7/BC5/BC4, ASTC 4x4) plus an uncompressed fallback; no Basis Universal (bevy issue #17657: does not build for wasm32-unknown-unknown). Desktop 512 (1024 ultra), browsers with compression 256, Firefox and mobile 128.
-- **Reactions:** new state kind `Charged` (6), owned by the circuit solver only; a data-driven reaction table on the sim tick reads states and never writes Charged. One protocol bump, 15 on the branch, 17 after merging main (main had used 15 for content packs and 16 for respawning).
-- **Signed packs:** every asset set is a signed, data-only pack (never shaders or scripts). Ed25519 over a domain-separated canonical postcard manifest (`vox-pack-v1`), files addressed by full 32-byte BLAKE3 so any host (R2 first) is untrusted. Only directory-listed publisher keys; the official key is built in (public half `7e035f8b...`), its private half kept on the owner's machine; CI only verifies. High-water version marks refuse rollback.
-- **Hosting:** the agent writes scripts and dry runs; the owner creates buckets and uploads (`vox-pack upload --dry-run` prints the commands).
-- **Mud (owner, 2026-12-02):** bare dirt (not grass) whose top is saturated (Wet 10, its soak 0.6 x 16 rounded) turns into `sodden_dirt` (mud's look, off the build wheel) and dries back to dirt at Wet 0; placed `mud` never changes.
-- **Fonts and icons in the pack (owner, 2026-12-02):** UI fonts and Material Symbols icons ship in the official pack; the client swaps to the pack's faces when it has them. Not from Google's CDN: Bevy reads only ttf/otf (Google serves woff2 to browsers), the file URLs are versioned, and fetching from Google would hand it every player's address.
+Every asset set is a signed pack. A pack holds data only, never a shader or a script. A manifest signed with Ed25519 names each file by hash, so a host is not trusted. Only keys the directory approves may publish.[^s2] The file kinds are a closed list in code.[^s3]
 
-## Decided while building
-- **160 bases, 148 materials in 79 array layers.** Colour variants share their base's layer and carry a tint; the table texture's third texel holds the layer. Three arrays (colour sRGB, normal RG, data: height, roughness, glow mask) fit WebGPU's 16-texture limit. Glass-like blocks stay on the atlas path.
-- **Scale:** blocks are 0.25 m; fences and walls are full-height posts; a door is a grid of 3/16-thick panels that toggle together (at most 64); stairs climb away from the player.
-- **Rights:** doors, gates, trapdoors and buttons are usable by anyone in reach; levers need build rights; plates are pressed only by players standing on them (poses sampled each 500 ms tick).
-- **Circuits:** charge 0 to 15, relay delays 1/2/4/8 ticks, sensor range 8; `--circuits`, `--circuit-cap`.
-- **Reactions:** rows in file order, first match wins, decided from the start of the tick; salts 100 to 255 (below are fire, snow and wet); an awake set (`MAX_AWAKE` 65,536) rebuilt at open and restore from cells whose whole row holds; reactions change no block in a claimed plot (state changes allowed); fire's wet thresholds read from the table but fire runs them. `--reactions`, `--reaction-cap`.
-- **Packs:** the official `vox` and `vox-textures` packs (version 2) are committed as `data/packs/*.signed`; a test fails when the repository's data or fonts differ from the signed pack, so edits must be re-packed and re-signed. A 1024 px array is about 90 MB, so the local pack list uses the pack format's file limit (256 MiB native, 128 MiB in wasm).
+# Why
 
-# Related Concepts
-- [Decision: Block State, Plant Collision, Fire, Snow and Icicles](block-state-fire-snow-collision.md): the state kinds and sim tick this extends
-- [Decision: Signed Tokens Instead of Server Call-backs](ed25519-signed-launch-tokens.md): the same Ed25519 keys, a different signature domain
-- [Decision: The Hotbar Returns; Controls Follow the Reference Game](hotbar-returns-reference-controls.md): the HUD changes made on the same branch
-- [Decision: The First Agent Release Is Animals](animals-first-agent-release.md): Animals follow the same rule as the blocks: match the reference block game by function, under our own names and looks.
+A world could not name art that differed from what the build shipped, and a new texture set needed a release.[^s2] The CC0 rule keeps the licence of every asset provable.[^s1]
+
+# Alternatives
+
+The old note records that Basis Universal was rejected because it did not build for wasm32 in the browser. Textures are compressed ahead of time per GPU format.[^s9]
+
+# Today
+
+- The official public key is built in. The private key stays with the owner, outside the repository and CI.[^s2][^s4]
+- Names `vox` and `vox-*` are reserved for official packs.[^s4]
+- Pack formats are BC, ASTC and raw (uncompressed). The build script makes all three at 128, 256, 512 and 1024 px by default.[^s10] The signed official textures pack in the repository holds BC and ASTC only.[^s11] The client draws raw at 256 px at most, and at 128 in a browser.[^s5] Default size is 512 on desktop, 256 in a browser and 128 on mobile. A browser without compressed texture support draws 128.[^s5][^s6]
+- The official pack is committed to the repository. A test fails when data, fonts or block art differ from the signed file.[^s7]
+- Uploading packs to R2 is the owner's step.[^s8] A status note from late December 2026 records `vox` 13 on R2 with the head pointer naming it; no record was found for `vox-textures`. The bucket itself was not checked.[^s12]
+
+The owner later allowed Luau scripts as a new signed pack kind for world servers. The design says it is not built, and the list of kinds in code has no script kind.[^s2][^s3] See [Content packs](content-packs.md) for the other pack system.[^s2]
+
+[^s1]: [Block catalogue design: status and owner decisions](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/block-catalogue.md#L1-L77)
+[^s2]: [Signed packs design: rules and owner decisions](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L1-L61)
+[^s3]: [The closed list of signed pack file kinds](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/signed_pack.rs#L75-L93)
+[^s4]: [The official publisher key and prefix](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/signed_pack.rs#L405-L421)
+[^s5]: [Texture formats and sizes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/materials.rs#L205-L269)
+[^s6]: [Texture size per device profile](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/detail.rs#L973-L979)
+[^s7]: [Test that the committed official pack matches the repository](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/lib.rs#L1747-L1790)
+[^s8]: [Signed packs in R2: uploading is the owner's step](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L325-L338)
+[^s9]: [Old note: owner decisions](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/block-catalogue-and-resource-packs.md)
+[^s10]: [The pack build makes every size in every format](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_materials.py#L991-L1023)
+[^s11]: [The signed official textures pack](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/packs/vox-textures.signed)
+[^s12]: [The official pack on R2](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L28-L28)
+
+## Related
+
+- relates-to: [Signed pack](../formats/signed-pack.md)
+- relates-to: [Blocks](../content/block-catalogue.md)
+- relates-to: [The official pack (vox)](../content/official-pack.md)
+- relates-to: [Content packs use id ranges that are never reused](content-packs.md)
+- relates-to: [Block state, fire and snow](block-state-fire-and-snow.md)

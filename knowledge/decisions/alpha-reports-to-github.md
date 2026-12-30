@@ -1,42 +1,106 @@
 ---
 type: Decision
-title: Closed alpha banner and reports filed as GitHub issues
-description: "For the closed alpha every site page shows a dismissable test-environment banner, and a Report / Suggest form lets anyone file bugs, ideas, avatar and prop requests as GitHub issues through the directory, no GitHub account needed."
-tags: [decision, alpha, github, directory, site, reports]
-generated: { by: agent/mcp, at: "2026-11-29T04:57:12Z" }
+id: alpha-reports-to-github
+title: Closed alpha banner and reports as GitHub issues
+description: Every site page shows a closed-alpha banner and a Report / Suggest form; the directory files each report as an issue on the project's GitHub repository.
+tags:
+  - alpha
+  - site
+  - reports
+  - github
+generated:
+  by: pi-agent/claude-sonnet-5-6
+  at: 2026-12-30T16:00:00Z
 status: stable
+sources:
+  - id: s1
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/alpha-reports-to-github.md
+    title: "Old note: decision and reasons"
+  - id: s2
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/report/alpha.ts#L1-L45"
+    title: Banner wording, switch and dismissal
+  - id: s3
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/components/Shell.tsx#L30-L51"
+    title: Banner and button on every page
+  - id: s4
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/reports.rs#L1-L85"
+    title: What is accepted and where it goes
+  - id: s5
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/reports.rs#L287-L332"
+    title: Rate limits
+  - id: s6
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/reports.rs#L334-L424"
+    title: Filing the issue
+  - id: s7
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/report/context.ts#L89-L233"
+    title: Context sent, secrets removed
+  - id: s8
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/components/ReportDialog.tsx#L75-L162"
+    title: The form's defaults and attachments
+  - id: s9
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/main.rs#L209-L211"
+    title: The token and repository variables
+links:
+  - rel: part-of
+    to: site
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: vox-directory
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: support-bundles-stay-private
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: support-and-crash-reports
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+x-vox-state: built
 ---
 
-## Decision
+# Decision
 
-- **Banner:** `apps/site/src/components/AlphaBanner.tsx`, rendered by `Shell` on every page. Wording and the on/off switch are the `ALPHA` constant in `apps/site/src/report/alpha.ts`. Dismissal lasts for the browser session (sessionStorage). On `/play` it floats at the top centre (`mount(..., { game: true })`).
-- **Form:** `apps/site/src/components/ReportDialog.tsx`, opened from a fixed bottom-right button on every page and from the banner. Kinds: bug, enhancement, avatar, prop, each with its own prompts. The reporter sees the context before sending. Context (`apps/site/src/report/context.ts`): the page path with secret-looking query values removed, the user agent, the screen, the time, the build id (`__VOX_BUILD__` from `build.ts`), the world on /play and /edit (`setPageContext`), the player's position in blocks, and the last 20 console errors with secrets scrubbed. The dialog uses plain fetches, so an outage doesn't redirect away and lose the text.
-- **Position:** the browser client exports `position()` (`bins/vox-client/src/lib.rs`, kept each frame by `web::remember_position`). It returns `{"x","y","z"}` JSON in blocks, or an empty string before the player is in a world. The page reads it with `playerPosition()` (`apps/site/src/game/wasm.ts`), which returns nothing for an older client. The directory writes it to the issue only when all three numbers are finite and within 10,000,000 blocks of the origin; otherwise it drops it without refusing the report.
-- **Filing happens in vox-directory**, not the edge Worker: `POST /api/report` (`bins/vox-directory/src/reports.rs`). The token is `VOX_GITHUB_TOKEN`, a fine-grained token with Issues: read and write on machineink/vox. `VOX_GITHUB_REPO` overrides the repository. Without the token the endpoint answers 503 and the form points at GitHub.
-- **Hardening:**
-  - Requests are JSON only.
-  - The kind and fields come from fixed lists.
-  - Text is capped: title 120, description 4000, each field 2000, 8000 in all.
-  - Control, bidi and zero-width characters are stripped.
-  - User text goes into longer-than-needed code fences, and `@` in the title is defused.
-  - The name comes from the session, only on opt-in, and inside a code span. No account id or IP is written.
-  - A honeypot field catches simple bots (202, nothing filed).
-  - Rate limits: guest IP 3 an hour / 10 a day; account 5 an hour / 20 a day; signed-in IP 10 an hour / 30 a day; global 60 an hour / 200 a day.
-  - If the labels are rejected (422), the issue is retried without them.
-- **Labels:** `alpha` plus one of `bug`, `enhancement`, `avatar` or `prop`. The owner creates them.
+For the closed alpha, every page of the site shows a banner saying this is a test environment and data may be wiped. A button on every page opens a form for a bug, an idea, a new avatar or a new prop. The directory files it as a GitHub issue, so no GitHub account is needed.[^s1][^s2][^s3][^s4]
 
-## Why
+# Why
 
-- Friends and family testers mostly have no GitHub account.
-- The directory already holds sessions, the visitor address and the reqwest client, so the per-account limits and the opt-in name are straightforward there.
+Friends and family who test mostly have no GitHub account. The directory already holds sessions and visitor addresses, so per-account limits are easy there.[^s1]
 
-## Not done (follow-ups)
+# Today
 
-- Screenshot attachments: the GitHub API can't attach images without a separate host.
-- The desktop client.
-- A CAPTCHA.
-- Storing reports in the database.
+- One constant, `ALPHA`, holds the wording and the switch. A dismissed banner returns in the next browser session.[^s2]
+- `POST /api/report` needs `VOX_GITHUB_TOKEN`. Without it the answer is 503. `VOX_GITHUB_REPO` changes the repository from `machineink/vox`.[^s6][^s9]
+- Kinds and fields come from fixed lists. The title is at most 120 characters, the description 4,000, each field 2,000 and the whole 8,000. Control and reordering characters are removed, and the reporter's text goes inside code fences.[^s4]
+- Issues get the labels `alpha` and the kind. If GitHub refuses the labels, the issue is filed without them.[^s6]
+- A hidden field catches simple bots: nothing is filed.[^s6]
+- The page adds its address (secret-looking values removed), browser, screen, time, build, world, position and recent errors.[^s7]
+- No account id or address is written. The name is added only if the reporter agrees. The older note calls this opt-in, but the form has it ticked by default.[^s4][^s8]
+- Browser diagnostics are attached only when ticked. A report can name a [private support bundle](support-bundles-stay-private.md) by its id.[^s8]
 
-# Related Concepts
-- [Work Tracking: GitHub Issues, beads and okf](../convention/work-tracking.md): reports from users become GitHub issues
-- [Decision: Haiku Writes, Sonnet Reviews](haiku-writes-sonnet-reviews.md): how this work was reviewed
+The limits are kept in memory by the directory.[^s5]
+
+| Sender | Per hour | Per day |
+| --- | --- | --- |
+| Guest, per address | 3 | 10 |
+| Account | 5 | 20 |
+| Signed-in address | 10 | 30 |
+| Everyone | 60 | 200[^s5] |
+
+[^s1]: [Old note: decision and reasons](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/alpha-reports-to-github.md)
+[^s2]: [Banner wording, switch and dismissal](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/report/alpha.ts#L1-L45)
+[^s3]: [Banner and button on every page](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/components/Shell.tsx#L30-L51)
+[^s4]: [What is accepted and where it goes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/reports.rs#L1-L85)
+[^s5]: [Rate limits](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/reports.rs#L287-L332)
+[^s6]: [Filing the issue](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/reports.rs#L334-L424)
+[^s7]: [Context sent, secrets removed](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/report/context.ts#L89-L233)
+[^s8]: [The form's defaults and attachments](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/components/ReportDialog.tsx#L75-L162)
+[^s9]: [The token and repository variables](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/main.rs#L209-L211)
+
+## Related
+
+- part-of: [vox.fail site (apps/site)](../apps/site.md)
+- relates-to: [vox-directory](../programs/vox-directory.md)
+- relates-to: [Support bundles stay private](support-bundles-stay-private.md)
+- relates-to: [Crash reports and support](../systems/support-and-crash-reports.md)

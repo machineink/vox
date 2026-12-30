@@ -1,57 +1,91 @@
 ---
 type: Decision
-title: "Studio intro drawn live in the engine, prototyped as examples"
-description: "The Machine Ink desktop intro (Ink drop) is rendered live by Bevy over the loading world, not from a video file; candidates were prototyped as vox-client examples on a shared harness."
-tags: [intro, branding, vox-client, shaders, decision]
-generated: { by: agent/cli, at: "2026-11-30T23:13:31Z" }
+id: studio-intro-drawn-live
+title: The studio intro is drawn live
+description: The Machine Ink intro is rendered live by the game over the loading world, not played from a video. The owner chose the Ink drop candidate; the browser never plays it.
+tags:
+  - intro
+  - branding
+  - vox-client
+  - shaders
+generated:
+  by: pi-agent/claude-sonnet-5-6
+  at: 2026-12-30T16:00:00Z
 status: stable
+sources:
+  - id: s1
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/studio-intro.md#L1-L14"
+    title: Why it is drawn live
+  - id: s2
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/studio-intro.md#L153-L178"
+    title: As built in the game
+  - id: s3
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/studio-intro-drawn-live.md
+    title: "Old note: the settled rules"
+  - id: s4
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/intro/mod.rs#L1-L30"
+    title: The intro harness
+  - id: s5
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/main.rs#L307-L320"
+    title: When it plays
+  - id: s6
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/lib.rs#L544-L549"
+    title: Where the game starts it
+  - id: s7
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/main.rs#L183"
+    title: Witness and script-login runs
+links:
+  - rel: relates-to
+    to: vox-client
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: machine-ink
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: real-sound-recordings
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: world-loading
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+x-vox-state: built
 ---
 
-## Decision
+# Decision
 
-The studio intro ("Machine Ink", desktop only) is drawn live by the engine rather than played
-from a video file, and candidates are built as `vox-client` examples
-(`bins/vox-client/examples/intro_*.rs`) on a shared harness (`bins/vox-client/src/intro/mod.rs`).
-Spec: `docs/design/studio-intro.md`.
+The studio intro, about four seconds showing **Machine Ink**, is drawn by the engine and runs on desktop only. Six candidates were built as `vox-client` examples on one shared harness.[^s1]
 
-## Why
+# Why
 
-- Bevy 0.20 has no video player; a video would add ffmpeg or GStreamer as a dependency.
-- A live intro is made of the game's own blocks, is sharp at any window size, costs nothing on
-  disk, and can vary per launch (a seed). A video for trailers is still recorded by the lab.
-- One example per candidate means a broken candidate never stops the others from building.
+Bevy has no video player, so a video would add ffmpeg or GStreamer. A live intro is made of the game's own blocks, is sharp at any window size, adds no video file and can differ each launch. A trailer video can still be recorded from it.[^s1]
 
-## What was settled
+# Alternatives
 
-- Recording is deterministic: an `IntroClock` stepping 1/30 s while recording, randomness only
-  from a seeded `Rng`, and shaders read a time uniform set from the clock, never `globals.time`.
-- The logo is the 5 × 7 block-font wordmark MACHINE INK plus a 2 × 2 VERMILION dot after the K
-  (`intro::logo_dot`, `intro::logo_size`), the dot always arriving last.
-- Palette: INK, PAPER, STEEL, VERMILION. Sounds: real recordings already in `assets/sounds` only.
-- Shaders (bins/vox-client/src/intro/fx/, assets/shaders/intro_*.wesl), every candidate
-  using at least one: paper, wet-to-dry ink and brushed metal with a deboss (bump/normal
-  mapping), ray-marched metaball liquid ink (32 balls a material; several materials for a long
-  stream), a ray-marched nebula, and a toon shader with halftone dots.
-- On non-HDR cameras a custom shader must tone map itself (`@if(TONEMAP_IN_SHADER)`), or it
-  will not match StandardMaterial surfaces; guard every `tone_mapping` call with it.
-- Per-block materials (Inked has about a thousand) must be touched only while they change:
-  rewriting every asset each frame re-sends them all to the GPU.
-- The owner dropped the live-world candidate (2026-11-29). Six remain: ink drop, plotter, squid,
-  inked, letterpress, big bang (the owner's own idea).
+A video file.[^s1] Among the live candidates the owner picked Ink drop on 2026-11-30.[^s2][^s3]
 
-## Chosen and built
+# Today
 
-The owner chose Ink drop (2026-11-30). The desktop client plays it at every start
-(`bins/vox-client/src/intro/ink_drop.rs` through `intro::play_in_game`), drawn over the world
-while it connects: the intro's camera renders on its own layer (`intro::LAYER`) after the world's
-and the world's camera is the UI's (`IsDefaultUiCamera`), so the HUD stays beneath. Its entities
-are `intro::scoped()` and its systems in `intro::IntroSystems`, removed and stopped at its end or
-the first key, click or button. `--no-intro` / `VOX_NO_INTRO=1`, watch mode, `VOX_SCREENSHOT` and
-`VOX_FRAME_LOG` leave it out; the browser never plays it.
-While it plays it takes the input (a press skips it and reaches nothing else), and it frames the
-logo by its camera's real aspect, since the game's window can be any shape.
+- It draws over the world while the world connects. The first key, click or gamepad button skips it, and that press reaches nothing else.[^s2]
+- Off with `--no-intro`, `VOX_NO_INTRO`, or the `intro` setting. Witness and script-login runs also leave it out.[^s5][^s7]
+- Also off in watch mode and in screenshot or frame-time runs; the browser never plays it.[^s2][^s6]
+- A recording steps a fixed 1/30 s a frame with a seeded random number generator, so it repeats exactly. Sounds are real recordings only.[^s4]
 
-## Open
+Not done: a shorter cut after the first launch, following the game's sound setting, and recordings made for the intro (it uses `splat.wav` and `pop.wav`).[^s2]
 
-A shorter cut after the first launch, following the game's sound setting, and real recordings of
-its own sounds (it uses `splat.wav` and `pop.wav` now).
+[^s1]: [Why it is drawn live](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/studio-intro.md#L1-L14)
+[^s2]: [As built in the game](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/studio-intro.md#L153-L178)
+[^s3]: [Old note: the settled rules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/studio-intro-drawn-live.md)
+[^s4]: [The intro harness](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/intro/mod.rs#L1-L30)
+[^s5]: [When it plays](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/main.rs#L307-L320)
+[^s6]: [Where the game starts it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/lib.rs#L544-L549)
+[^s7]: [Witness and script-login runs](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/main.rs#L183)
+
+## Related
+
+- relates-to: [vox-client](../programs/vox-client.md)
+- relates-to: [Machine Ink](../project/machine-ink.md)
+- relates-to: [Sound effects are real CC0 recordings](../constraints/real-sound-recordings.md)
+- relates-to: [World loading and reconnecting](../systems/world-loading.md)

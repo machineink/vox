@@ -1,29 +1,106 @@
 ---
 type: Decision
-title: "Decision: Modularization Rules and the G2 Split (0.5.4)"
-description: "G2 (0.5.4): files hold one concern under a 1,200-line CI ratchet, tests sit beside modules, moves are verbatim, servers log through tracing and deny unwrap and bare prints, workspace lints, a pinned toolchain; world.rs split from 17,731 to 446 lines and the client's connection rules in a pure client/session.rs."
-tags: [decision, engineering, modularization, lints, tracing, vox-server, vox-world, g2]
-generated: { by: agent/mcp, at: "2026-12-07T21:26:50Z" }
+id: modularization-rules
+title: Modularization rules
+description: "Code layout rules from release 0.5.4: one concern to a file, a 1,200-line CI ceiling that only ratchets down, tests beside modules, verbatim moves, tracing in servers and a pinned toolchain."
+tags:
+  - engineering
+  - modularization
+  - lints
+  - ci
+generated:
+  by: pi-agent/claude-sonnet-5-6
+  at: 2026-12-30T16:00:00Z
 status: stable
+sources:
+  - id: s1
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/modularization.md#L1-L36"
+    title: The status and seven rules
+  - id: s2
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/ci/file_budget.sh#L1-L58"
+    title: The file-size check
+  - id: s3
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/ci.yml#L78-L88"
+    title: CI runs the check and clippy
+  - id: s4
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/lib.rs#L23-L23"
+    title: The servers' lint denials
+  - id: s5
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/rust-toolchain.toml
+    title: The pinned toolchain
+  - id: s6
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/ci/file_budget.txt
+    title: The files over the ceiling
+  - id: s7
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world.rs
+    title: The world thread's root file
+  - id: s8
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/modularization.md#L82-L101"
+    title: The client split and what is left
+  - id: s9
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/modularization-rules.md
+    title: Old note
+links:
+  - rel: relates-to
+    to: rust
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: test-and-check-changes
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: github-actions
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: vox-server
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: crates-bins-apps-layout
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+x-vox-state: built
 ---
 
-# Modularization rules and the G2 split
+# Decision
 
-The full rules and the file map are in `docs/design/modularization.md`. G2 of the 2026-12-06 playtest plan, release 0.5.4, epic `vox-wn9`.
+1. A file holds one concern, about 800 lines at most; a function about 150. CI fails a non-test Rust file over 1,200 lines. Files already over are listed with their size and may only shrink.[^s1][^s2]
+2. Tests sit beside the module once they pass about 150 lines.[^s1]
+3. A move changes only where code lives and the visibility it needs. Behaviour changes go in other commits.[^s1]
+4. New code goes in the module of its concern. `world.rs` and `client/mod.rs` get no net growth.[^s1]
+5. Servers log through `tracing`; `vox-server`, `vox-host` and `vox-directory` deny `unwrap`, `println!` and `eprintln!` outside tests.[^s1]
+6. Workspace lints apply to every member, and new clippy warnings on a pull request's lines fail CI.[^s1]
+7. The toolchain is pinned to the Dockerfile's Rust version.[^s1]
 
-## Rules
-1. One concern per file; about 800 lines, CI ceiling 1,200 (`tools/ci/file_budget.sh`, the 36 files over it listed in `file_budget.txt` and only allowed to shrink).
-2. Tests beside the module (`world/tests/`, `client/tests.rs`, `client/receive/`).
-3. Moves are verbatim; only visibility changes (private to `pub(super)`, `pub(super)` to `pub(crate)`).
-4. New code in the module of its concern; `world.rs` and `client/mod.rs` do not grow.
-5. Servers log through `tracing` (owner, 2026-12-06); vox-server, vox-host and vox-directory deny `unwrap_used`, `print_stdout`, `print_stderr` outside tests.
-6. `[workspace.lints]` for every member; new clippy warnings on a pull request's lines fail CI.
-7. `rust-toolchain.toml` pins Rust 1.100 with the Dockerfile's `RUST_VERSION`.
+# Why
 
-## What the oracle decided at the C1 gate
-The client's session state machine (`client/session.rs`) owns the timers, the Bye/close/no-Ready rules and the per-connection `greeted` flag; the HUD status string stays on `WorldClient`, and typed link events are deferred to G6 (`vox-f44.2`).
+The audit of 2026-12-05 found a world server file of about 13,000 lines and bare prints throughout the three servers.[^s1]
+
+# Today
+
+- The check and clippy run in CI. The check skips test files and `bins/vox-launcher`.[^s2][^s3]
+- The deny attribute is at the server crates' roots.[^s4]
+- Rust is pinned to 1.100.[^s5]
+- The list of oversized files has shrunk from 36 but is not empty. `client/mod.rs` is still on it.[^s1][^s6]
+- `world.rs` was cut from 17,731 lines to 446. At 0.9.3 it is about 600, so rule 4 has not held exactly.[^s1][^s7]
+- The client's connection rules moved into a clock-free state machine, `client/session.rs`.[^s8][^s9]
+
+[^s1]: [The status and seven rules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/modularization.md#L1-L36)
+[^s2]: [The file-size check](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/ci/file_budget.sh#L1-L58)
+[^s3]: [CI runs the check and clippy](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/ci.yml#L78-L88)
+[^s4]: [The servers' lint denials](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/lib.rs#L23-L23)
+[^s5]: [The pinned toolchain](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/rust-toolchain.toml)
+[^s6]: [The files over the ceiling](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/ci/file_budget.txt)
+[^s7]: [The world thread's root file](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world.rs)
+[^s8]: [The client split and what is left](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/modularization.md#L82-L101)
+[^s9]: [Old note](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/modularization-rules.md)
 
 ## Related
-- [The playtest's plan](playtest-2026-12-06-plan.md)
-- [The client's reconnect and Hello rules](reconnect-and-hello-rules.md): the rules session.rs now holds.
-- [Project audit 2026-12-05](../status/project-audit-2026-12-05.md): the findings this answers.
+
+- relates-to: [Rust and the Cargo workspace](../technologies/rust.md)
+- relates-to: [Test and check a change](../playbooks/test-and-check-changes.md)
+- relates-to: [GitHub Actions](../technologies/github-actions.md)
+- relates-to: [vox-server](../programs/vox-server.md)
+- relates-to: [Libraries in crates, programs in bins, web apps in apps](crates-bins-apps-layout.md)

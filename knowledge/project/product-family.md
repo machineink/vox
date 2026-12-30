@@ -1,42 +1,101 @@
 ---
-type: Fact
-title: "The Product Family: vox.pet First, Then vox.haus, vox.fail and vox.directory"
-description: "The owner's 2026-12-05 framing: the first launch is vox.pet, one creature you keep and care for, browser and phone first (confirmed), which feeds people on to vox.haus and beyond; vox.fail is the worlds and vox.directory the accounts. vox.haus is still undefined."
-tags: [project, products, vox-pet, vox-haus, vox-fail, vox-directory, launch, open-questions]
-generated: { by: agent/mcp, at: "2026-12-20T03:04:04Z" }
-status: draft
-stale_after: 2027-01-05
+type: Term
+id: product-family
+title: The product family
+description: "The names vox.fail, vox.directory, vox.pet, vox.haus and Vox Stream: which exist in this repository, which live elsewhere, and which are only an idea."
+tags:
+  - term
+  - products
+  - vox-fail
+  - vox-directory
+  - vox-pet
+  - vox-haus
+generated:
+  by: pi-agent/claude-sonnet-5-6
+  at: 2026-12-30T16:00:00Z
+status: stable
+sources:
+  - id: s1
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L27-L38"
+    title: Vox Stream and Vox
+  - id: s2
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/audit-2026-12-05.md#L16-L20"
+    title: What vox.pet and vox.haus are
+  - id: s3
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0009-vox-directory.md#L10-L27"
+    title: vox.directory
+  - id: s4
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0019-first-party-sites-sign-in-through-vox-directory.md#L10-L22"
+    title: The issuer and vox.pet
+  - id: s5
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/wrangler.jsonc#L24-L29"
+    title: Both hosts are routed to one Worker
+  - id: s6
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/directory.args#L11-L18"
+    title: The public address is still vox.fail
+  - id: s7
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/project/product-family.md
+    title: The owner's words of 2026-12-05 and 2026-12-19
+links:
+  - rel: relates-to
+    to: vox
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: adr-0009-vox-directory
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: adr-0019-first-party-sign-in
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: vox-fail
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: vox-stream
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: machine-ink
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
 ---
 
-# The Product Family
+# The names
 
-## What the owner said (2026-12-05)
-"Consider first launch of game/application here is vox.pet, but these will feed as a mechanism for people to eventually play in vox.haus, etc."
-
-Asked the same day whether vox.pet is "one creature you keep and care for, browser and phone first", the owner answered: "Yes, that's it".
-
-## What the owner said (2026-12-19)
-Asking for an engine audit: "This is going to be an action (top-down, or orbit camera) morpg except more like a MUD with ability to create your own areas/shops/quests/etc." How this relates to vox.pet, vox.haus and vox.fail was not said; do not infer it. The audit judged against it is `status/engine-rendering-audit-2026-12-19`.
-
-## What is known
-| Name | What it is | Source |
+| Name | What it is | Does it exist? |
 | --- | --- | --- |
-| vox.pet | The first launch: one creature you keep and care for, in the browser and on phones first | the owner, 2026-12-05 |
-| vox.haus | Where vox.pet's people go next | the owner's words only |
-| vox.fail | The shared voxel worlds (Limbo, the planet `home`, islands, sea, orbit); live | the repository |
-| vox.directory | Accounts and content platform for every product; proposed | ADRs 0009-0017, `decisions/vox-directory-platform` |
-| Vox Avatar | The desktop streaming app | `project/vox-avatar-features` |
+| vox.fail | The shared block worlds and the site | Yes, built and live[^s1] |
+| Vox Stream | The desktop voice-driven avatar app | Code is in this repository; older notes call it Vox Avatar[^s1][^s7] |
+| vox.directory | Accounts and content for every product: `bins/vox-directory`, extended | The code serves vox.fail today; the move to its own domain is not finished[^s3][^s4][^s6] |
+| vox.pet | One creature you keep and care for, browser and phone first | Not in this repository. Named as a first-party app outside it[^s2][^s4] |
+| vox.haus | Perhaps a home you build around the creature | Idea only; the meaning is an assumption[^s2] |
 
-## Not known (ask the owner; do not invent)
-- What vox.haus is: the 2026-12-05 audit **assumed** a home you build round the creature. Not confirmed.
-- Whether each product is a separate client or a mode of `vox-client`, and what carries over between them.
-- How vox.pet relates to the decision that the first agent release is animals (recorded 2026-12-05 in the main checkout's knowledge base, with `docs/design/animals.md`; not on the branch this was written on).
+## vox.directory today
 
-## What follows for vox.pet
-The audit lists what it lacks, in blocking order (a creature entity, a four-legged body, a touch loop, lasting state, phone reach, its own clip set), and suggests one renderer at three bounds (a room, a house, a world) with the creature as a URN resource that travels between products; see `status/project-audit-2026-12-05`.
+The edge Worker is routed for both `vox.fail/*` and `vox.directory/*`, to the same container.[^s5] The directory's public address, and so its token issuer, is still `https://vox.fail`.[^s6] ADR 0019, written before the second route existed, says the domain was not routed yet.[^s4] I did not check what the live domain answers.
 
-# Related Concepts
-- [Engine and Rendering Audit (2026-12-19)](../status/engine-rendering-audit-2026-12-19.md): The audit against the top-down MORPG direction; epic vox-p2k.
-- [Decision (proposed): vox.directory as the Platform (ADRs 0009-0017)](../decisions/vox-directory-platform.md): The shared account and content platform.
-- [Project Audit (2026-12-05): A Week On, the Look, and What vox.pet Needs](../status/project-audit-2026-12-05.md): The audit that lists what vox.pet lacks; its follow-ups are epic vox-21n, for after release 0.5.0.
-- [Decision (proposed): The Engine Is the Product, Realms Own Play, Planets of Earth Size](../decisions/engine-realms-and-planet-scale.md): 2026-12-19: the project is an engine; vox.fail is one realm.
+## vox.pet and vox.haus
+
+The owner named vox.pet as the first launch on 2026-12-05 and said it would feed people into vox.haus and beyond.[^s7] An audit the same day records that neither name appeared anywhere in the repository then, that the owner confirmed what vox.pet is, and that the description of vox.haus was the audit's own guess.[^s2] Do not invent what vox.haus is, or what carries over between products. Ask the owner.
+
+On 2026-12-19 the owner described an action MORPG "more like a MUD" without saying how it relates to vox.pet or vox.haus.[^s7]
+
+[^s1]: [Vox Stream and Vox](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L27-L38)
+[^s2]: [What vox.pet and vox.haus are](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/audit-2026-12-05.md#L16-L20)
+[^s3]: [vox.directory](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0009-vox-directory.md#L10-L27)
+[^s4]: [The issuer and vox.pet](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0019-first-party-sites-sign-in-through-vox-directory.md#L10-L22)
+[^s5]: [Both hosts are routed to one Worker](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/wrangler.jsonc#L24-L29)
+[^s6]: [The public address is still vox.fail](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/directory.args#L11-L18)
+[^s7]: [The owner's words of 2026-12-05 and 2026-12-19](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/project/product-family.md)
+
+## Related
+
+- relates-to: [Vox](vox.md)
+- relates-to: [ADR 0009: vox.directory, built on vox-directory](../decisions/adr-0009-vox-directory.md)
+- relates-to: [ADR 0019: First-party sites sign in through vox.directory](../decisions/adr-0019-first-party-sign-in.md)
+- relates-to: [vox.fail production](../services/vox-fail.md)
+- relates-to: [Vox Stream (vox-stream)](../programs/vox-stream.md)
+- relates-to: [Machine Ink](machine-ink.md)

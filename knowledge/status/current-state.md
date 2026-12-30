@@ -1,48 +1,145 @@
 ---
-type: Status
-title: Current State of main (as of 2026-12-28)
-description: "A dated snapshot of main (2026-12-29, 0.9.2 released, 0.9.3 prepared, launcher 0.3.7 released): maturity, metrics, what ships, what is unverified and what waits on the owner."
-tags: [status, snapshot, main]
-generated: { by: agent/cli, at: "2026-12-30T02:13:26Z" }
+type: Status Report
+id: current-state
+title: Current state
+description: "As of 2026-12-30: release 0.9.3, wire protocol 22, what ships on vox.fail and the desktop, what has not been checked live, and what waits."
+tags:
+  - status
+  - release
+  - snapshot
+generated:
+  by: pi-agent/claude-sonnet-5-6
+  at: 2026-12-30T16:00:00Z
 status: stable
-stale_after: 2027-01-10
+stale_after: 2027-01-30
+sources:
+  - id: s1
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml#L9-L11"
+    title: Workspace version
+  - id: s2
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L81"
+    title: Protocol 22
+  - id: s3
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/neighbour.rs#L29"
+    title: Neighbour link protocol 3
+  - id: s4
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/Cargo.toml#L3-L5"
+    title: Launcher 0.3.7
+  - id: s5
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args
+    title: Worlds and flags on vox.fail
+  - id: s6
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.0.md
+    title: M1, pack 13, authoritative movement
+  - id: s7
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.3.md
+    title: The latest fixes and known issues
+  - id: s8
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.8.5.md#L1-L25"
+    title: The MCP server in production
+  - id: s9
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/steam/stream-release.txt
+    title: No stream release yet
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L36-L46"
+    title: Unverified items
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/wrangler.jsonc#L62"
+    title: One shard
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/witness.md#L803-L810"
+    title: Scripted runs on vox.fail
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet-scale.md#L1-L6"
+    title: Globe not built
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/realms-and-identity.md#L1-L5"
+    title: Realm split not built
+links:
+  - rel: part-of
+    to: vox
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: history
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: roadmap
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: verification-gaps
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: risk-register
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: owner-decisions-waiting
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: vox-fail
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
 ---
 
-# Current State of `main` (2026-12-28, 0.9.2 released, 0.9.3 prepared)
+# Versions (2026-12-30)
 
-**Scope**: `main` at the 0.9.3 release pull request. The repository is `machineink/vox`. Game tags run to `v0.9.2`; `launcher-v0.3.7` is released.
-
-## What 0.9.0 adds
-M1, the first playable slice ([M1 as built](m1-outcome-2026-12-24.md)): the Warden's quest, a generated crypt, real-time combat from above, loot, one bag per account in `bags.db`. Also foliage with leaf cards, FSR 1, an FSR 2-style upscaler, DLSS and vsync frame generation, merged fires, wind-driven sea, rubble. `--authoritative-moves` is on by default. Since 0.9.1 vox.fail runs `--solo-dungeons` (directory and hosts), so a signed-in player can enter a dungeon alone. Notes: `docs/releases/0.9.0.md`.
-
-## What 0.9.2 fixes
-Far terrain lit as open sky, not black (`vox-yl1`); a pose must be whole and newer to show a player, and one is sent before the avatar loads (`vox-1eg.17`); the client says what push it felt and the server walks with it, so the walk gate passes every run (`vox-1eg.18`).
-
-## What 0.9.3 fixes
-Portal echoes lit as open sky (`vox-c2u`); the step bank saves half a second for a player's first 5 s in a world (`vox-hhr`); a wind-up ends with its caster and a server knock-back is not held against the player (`vox-1eg.21`); a quest book is read again after a join and at a talk (`vox-1eg.24`).
-
-## Metrics
-| Measure | Value |
+| Thing | Value |
 | --- | --- |
-| Protocol | 22; neighbour link 3 |
-| Official pack | `vox` version 13, id `38174668…`; on R2, and the head pointer names it |
-| Launcher | 0.3.7 |
-| R2 buckets | `vox-packs`, `vox-dl`, `vox-originals`, `vox-support` (30-day rule), `vox-symbols`, `vox-data` |
+| Release | 0.9.3 (tag `v0.9.3`; its date is not in these sources)[^s1][^s7] |
+| World protocol / neighbour link | 22 / 3[^s2][^s3] |
+| Launcher | 0.3.7[^s4] |
+| Official pack `vox` | version 13[^s6] |
 
-## Earlier releases
-Summaries of 0.4.x to 0.8.6 are in their release notes (`docs/releases/`). The README no longer lists them.
+# What ships
 
-## Unverified
-- 0.9.0 on vox.fail: authoritative movement and the crypt over a real network, and DLSS on an RTX card.
-- The bag routes on vox.fail (tested locally against a real directory and host only).
-- 0.8.0's crossing and wake timings on vox.fail (measured locally only).
-- Shards on Cloudflare (tested locally through `tools/dev/shards.sh`).
-- No backup of the planet tile's database was found in R2 `vox-data`: planet edits (and bags) may not survive a restart.
+- vox.fail runs Limbo, Home, Ember, Lumen, the Moon, a generated town, the Dark Sea and Orbit, with 24 players and 20 watchers to a world, dungeon instances and solo entry.[^s5]
+- M1: one quest, a generated crypt, real-time combat, loot and a bag; the view from above is the default; the server decides movement.[^s6]
+- The vox MCP server at `https://vox.fail/mcp`, for reading your own support reports and more.[^s8]
+- [Vox Stream](../programs/vox-stream.md) builds in CI but has no release yet: the Steam upload names `stream-v0.1.0`, which is not published.[^s9]
 
-## Next
-- Authoritative movement's small leftovers: `vox-6p9`, `vox-06l`.
-- M2, the cube-sphere globe: measure first (`vox-1eg.1`), then the spike (`vox-1eg.14`).
-- The belt and the held tool in the game (bead `vox-ybi.23`).
+# Not verified
 
-# Related Concepts
-- [Wearable outfits](../decisions/wearable-outfits.md): what 0.8.6 and launcher 0.3.6 ship
+- The quest, solo crypt entry and server-decided movement have not been tested signed in on the live site. DLSS has not run on an RTX card.[^s6][^s10]
+- Witness scripts passed on vox.fail on 0.5.2. They say nothing about later features.[^s12]
+- Shards work locally; vox.fail runs one.[^s10][^s11]
+- An older note found no backup of the planet tile's database in R2, and said planet edits and bags may not survive a restart. The code is written to replicate and restore it. See [the risk](../risks/risk-planet-edits-not-backed-up.md).[^s10]
+
+# Known issues in 0.9.3
+
+A step or two can still be lost on arriving; players on the next planet tile can nudge you out of step with the server; a changed client can walk around with a character of no size.[^s7]
+
+# Waiting
+
+- Not built: the [cube-sphere globe](m2-globe.md) and the realm split.[^s13][^s14]
+- Small follow-ups: the leftovers of server-decided movement, and the belt and held tool in the game.[^s10]
+- Owner: see [Decisions waiting](owner-decisions-waiting.md).
+
+[^s1]: [Workspace version](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml#L9-L11)
+[^s2]: [Protocol 22](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L81)
+[^s3]: [Neighbour link protocol 3](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/neighbour.rs#L29)
+[^s4]: [Launcher 0.3.7](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/Cargo.toml#L3-L5)
+[^s5]: [Worlds and flags on vox.fail](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args)
+[^s6]: [M1, pack 13, authoritative movement](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.0.md)
+[^s7]: [The latest fixes and known issues](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.3.md)
+[^s8]: [The MCP server in production](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.8.5.md#L1-L25)
+[^s9]: [No stream release yet](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/steam/stream-release.txt)
+[^s10]: [Unverified items](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L36-L46)
+[^s11]: [One shard](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/wrangler.jsonc#L62)
+[^s12]: [Scripted runs on vox.fail](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/witness.md#L803-L810)
+[^s13]: [Globe not built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet-scale.md#L1-L6)
+[^s14]: [Realm split not built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/realms-and-identity.md#L1-L5)
+
+## Related
+
+- part-of: [Vox](../project/vox.md)
+- relates-to: [Project timeline](../project/history.md)
+- relates-to: [Roadmap](roadmap.md)
+- relates-to: [What has never been run](verification-gaps.md)
+- relates-to: [Risk register](risk-register.md)
+- relates-to: [Decisions waiting for the owner](owner-decisions-waiting.md)
+- relates-to: [vox.fail production](../services/vox-fail.md)

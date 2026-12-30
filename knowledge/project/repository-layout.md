@@ -1,60 +1,111 @@
 ---
-type: Fact
-title: Repository Layout
-description: "Every top-level directory of the restructured repository (crates/, bins/, apps/), what it holds, sizes, and the old-to-new path map."
-tags: [project, layout, repository]
-generated: { by: agent/mcp, at: "2026-12-01T04:41:01Z" }
+type: Term
+id: repository-layout
+title: Repository layout
+description: "The repository's top-level directories and what each holds: Rust libraries in crates/, programs in bins/, web apps in apps/, plus data, assets, deploy, tools and docs."
+tags:
+  - term
+  - repository
+  - layout
+  - workspace
+generated:
+  by: pi-agent/claude-sonnet-5-6
+  at: 2026-12-30T16:00:00Z
 status: stable
+sources:
+  - id: s1
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L40-L96"
+    title: The layout table and dependency rules
+  - id: s2
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml#L1-L7"
+    title: Workspace members and the excluded launcher
+  - id: s3
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/package.json
+    title: The Bun workspace
+  - id: s4
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.gitignore
+    title: What is not kept in git
+  - id: s5
+    resource: https://github.com/machineink/vox/tree/790d02c0d2bc08ca76983663abfefeadf74a093d/.internal
+    title: An internal plan folder
+  - id: s6
+    resource: https://github.com/machineink/vox/tree/790d02c0d2bc08ca76983663abfefeadf74a093d/crates
+    title: The library crates
+  - id: s7
+    resource: https://github.com/machineink/vox/tree/790d02c0d2bc08ca76983663abfefeadf74a093d/bins
+    title: The programs
+  - id: s8
+    resource: "https://github.com/machineink/vox/blob/fcf3f9196273eee80a6a877aec229470ddebaf90/.agents/skills/knowledge-base/SKILL.md#L8-L14"
+    title: What the knowledge base is and its tools
+links:
+  - rel: part-of
+    to: vox
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: crates-bins-apps-layout
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: rust
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: bun-and-web-stack
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: engine-free-core
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: test-and-check-changes
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
 ---
 
-# Repository Layout
+# Top-level directories
 
-Describes `main` at `7c4e517` (2026-11-26), after the restructure into a **virtual workspace**. 984 files are tracked, 193 of them `.glb` models. Rule: libraries in `crates/`, programs in `bins/`, Bun web apps in `apps/`. See `decisions/restructure-into-crates-bins-apps`.
-
-## Rust workspace (root `Cargo.toml`: `members = ["bins/*","crates/*"]`, resolver 3, shared `[workspace.dependencies]`)
-
-| Path | Package | Rust lines | Tests |
-| --- | --- | --- | --- |
-| `crates/vox-core/` | `vox-core` (no Bevy) | 2,543 in 10 files | 51 |
-| `crates/vox-world/` | `vox-world` (Bevy) | 8,732 in 23 files | 48 |
-| `crates/vox-format/` | `vox-format` (region blobs, snapshots) | 737 in 3 files | 7 |
-| `crates/vox-link/` | `vox-link` (reconnecting WebSocket thread) | 241 in 1 file | 2 |
-| `crates/avatar-voice/` | `avatar-voice` (lip sync, pitch, formants, laugh/sing, WAV) | 2,167 in 6 files | 21 (+1 ignored) |
-| `bins/vox-avatar/` | `vox_avatar`, the streaming app | 23,881 in 70 files | 85 |
-| `bins/vox-client/` | player client, native and wasm | 662 in 2 files | 1 |
-| `bins/vox-server/` | one world server | 1,842 in 6 files | 16 |
-| `bins/vox-directory/` | accounts, economy, pages API | 3,114 in 11 files | 12 |
-| `bins/vox-relay/` | show relay | 1,119 in 3 files | 13 |
-
-Total about 45k lines of Rust. The vox-avatar source is organised in folders: `app/` (configure, plugins, sim, startup, applog), `audience/` (ask, chat, guest, questions, streamchat, poll, events, cohost), `character/` (bevel, face, facecap, jiggle, puppet, wardrobe), `controls/` (control page, commands, hotkeys), `network/`, `output/` (webcam, clips, cards, snapshot), `scene/` (stage, lighting, camera, show, sets, fx, particles, bubbles, crowd), `sound/` (audio, netvoice, voicefx), plus `cli.rs`, `settings.rs`, `model.rs`, `frame.rs`, `world_glue.rs`.
-
-## Other directories
-| Path | Contents |
+| Path | Holds |
 | --- | --- |
-| `apps/site/` | The vox.fail pages: React 19, Mantine 9, TypeScript 7, built with Bun into `dist/` (about 2.6k lines, pages `index`, `create`, `play`, `inventory`, `friends`). `public/pkg/` holds the generated wasm client (ignored). |
-| `package.json`, `bun.lock` | Bun workspace (`workspaces: ["apps/*"]`) |
-| `assets/` | 110 MB: models (44 GLB), props (143), sets (6), sounds, portraits (38), block tiles (63), shaders, fonts, UI |
-| `data/` | JSON: `characters.json`, `blocks.json`, `wardrobe.json`, `head_fit.json`, `bare_heads.json`, `surfaces.json`, clip manifests, `levels/` (`void`, `yard`, `islands`) |
-| `source/vox/` | MagicaVoxel sources |
-| `tools/assets/` | 13 Python asset builders |
-| `tools/dev/` | `build_web.sh` (wasm client into `apps/site/public/pkg`), `play-local.sh` (Void, yard, islands, then the client joins as guest) |
-| `tools/test/` | `visual_test.py`, `web_e2e.py`, `eval_voice.py` |
-| `deploy/` | Cloudflare Tunnel config, two systemd units, env templates, `purge-cache.sh` |
-| `bins/vox-avatar/installer/` | NSIS script for the Windows installer |
-| `docs/avatar/` | The avatar manual (`manual.md`), `PROJECT.md` (design and review document, partly stale), `STREAMDECK.md`, line-up images |
-| `docs/vox/` | Running worlds, the directory, authority and raids |
-| `docs/design/` | Five design documents (`architecture/world-scaling-design`, `world-format-design`, `world-graph-and-art-design`, `controls-and-hud-design`; repo structure is `decisions/restructure-into-crates-bins-apps`) |
-| `testdata/`, `demo/` | Real voice recordings and sample questions |
-| `.github/workflows/` | `ci.yml`, `visual.yml`, `release.yml`, `steam.yml`, `servers.yml`, `avatar.yml` (vox-avatar) |
-| `knowledge/`, `.agents/`, `AGENTS.md`, `.mcp.json` | okf agent memory and agent rules |
+| `crates/` | Rust libraries: core rules, world drawing, formats, links, art, graph, voice, downloads, settings, support, OAuth checks[^s1][^s6] |
+| `bins/` | Rust programs: client, server, host, directory, launcher, stream app and tools[^s1][^s7] |
+| `apps/` | Bun web apps: `site` (vox.fail), `launcher` (the launcher's page), `edge` (the Cloudflare Worker)[^s1][^s3] |
+| `data/` | Game data: blocks, items, quests, levels, world folders, packs[^s1] |
+| `assets/` | Models, props, sets, sounds, fonts, shaders, block materials[^s1] |
+| `source/` | MagicaVoxel sources, prop recipes, an example content pack[^s1] |
+| `deploy/` | Cloudflare setup and container, systemd units, Helm chart, Steam depots[^s1] |
+| `tools/` | Asset builders (`assets`), local runs and benches (`dev`), CI checks, release, tests, avatar review[^s1] |
+| `docs/` | Player help, design documents, decision records, release notes, playtest list[^s1] |
+| `testdata/` | Real recordings and visual-test references[^s1] |
+| `knowledge/` | The knowledge base, used through the `akb` tools[^s1][^s8] |
+| `.github/workflows/` | CI and release workflows[^s1] |
+| `.pi/`, `.agents/`, `.beads/` | Agent roles and skills, and the `bd` task database (never edit by hand)[^s1] |
+| `.internal/` | A dated plan kept outside `docs/`[^s5] |
 
-## Old flat layout (before 2026-11-26) to current
-`src/` -> `bins/vox-avatar/src/` (voice code to `crates/avatar-voice/`); `core/` -> `crates/vox-core/`; `world/` -> `crates/vox-world/`; `client/` -> `bins/vox-client/`; `server/` -> `bins/vox-server/`; `directory/` -> `bins/vox-directory/`; `relay/` -> `bins/vox-relay/`; `web/` -> `apps/site/`; `tools/*.py` -> `tools/assets|dev|test/`; the 1,100-line README -> `docs/avatar/manual.md`; `installer/` -> `bins/vox-avatar/installer/`.
+`AGENTS.md` also lists a `demo/` folder; there is none at this commit.[^s1]
 
-## Not source (ignored or local)
-`target/`, `*.db`, `*.log`, `node_modules/`, `apps/*/dist/`, `apps/site/public/pkg/`, `directory.key*`, `gags.txt`. Runtime files that appear when the app runs from source (`avatar_settings.txt`, `hotkeys.txt`, `clips/`, `questions/`) are **not** ignored; see `status/repository-hygiene`.
+# Rules
 
-# Related Concepts
-- [Restructure and Follow-on Work (the former branch, now on main)](../status/restructure-and-follow-on-work.md): the restructure that produced this layout
-- [Repository and Disk Hygiene Findings](../status/repository-hygiene.md): untracked and oversized directories
-- [Decision (done): Restructure into crates/, bins/ and apps/](../decisions/restructure-into-crates-bins-apps.md): why the layout is crates/bins/apps
+- The root is a virtual workspace over `bins/*` and `crates/*`. `bins/vox-launcher` is excluded and is its own Cargo workspace.[^s2]
+- Rules go in [vox-core](../crates/vox-core.md), rendering in [vox-world](../crates/vox-world.md). Of the shared crates only `vox-world` depends on Bevy.[^s1]
+- Do not edit generated files by hand: `assets/models`, `apps/site/public/pkg`, `apps/site/dist`.[^s1]
+- Databases, `directory.key*`, build output and built block packs stay out of git.[^s4]
+
+[^s1]: [The layout table and dependency rules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L40-L96)
+[^s2]: [Workspace members and the excluded launcher](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml#L1-L7)
+[^s3]: [The Bun workspace](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/package.json)
+[^s4]: [What is not kept in git](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.gitignore)
+[^s5]: [An internal plan folder](https://github.com/machineink/vox/tree/790d02c0d2bc08ca76983663abfefeadf74a093d/.internal)
+[^s6]: [The library crates](https://github.com/machineink/vox/tree/790d02c0d2bc08ca76983663abfefeadf74a093d/crates)
+[^s7]: [The programs](https://github.com/machineink/vox/tree/790d02c0d2bc08ca76983663abfefeadf74a093d/bins)
+[^s8]: [What the knowledge base is and its tools](https://github.com/machineink/vox/blob/fcf3f9196273eee80a6a877aec229470ddebaf90/.agents/skills/knowledge-base/SKILL.md#L8-L14)
+
+## Related
+
+- part-of: [Vox](vox.md)
+- relates-to: [Libraries in crates, programs in bins, web apps in apps](../decisions/crates-bins-apps-layout.md)
+- relates-to: [Rust and the Cargo workspace](../technologies/rust.md)
+- relates-to: [Bun and the web stack](../technologies/bun-and-web-stack.md)
+- relates-to: [vox-core stays free of Bevy](../decisions/engine-free-core.md)
+- relates-to: [Test and check a change](../playbooks/test-and-check-changes.md)

@@ -1,49 +1,108 @@
 ---
 type: Decision
-title: "Signed release downloads: vox-client, vox-server, vox-avatar"
-description: "Every GitHub release file is packed reproducibly with a MANIFEST.sha256 inside, listed in a per-product SHA256SUMS signed keylessly with cosign, and given a GitHub build attestation; the avatar app ships as vox-avatar (its own Steam app is retired: see decisions/launcher-v2)."
-tags: [decision, release, ci, signing, sigstore, steam]
-generated: { by: agent/cli, at: "2026-12-07T19:25:25Z" }
+id: signed-release-downloads
+title: Release downloads are packed reproducibly and signed
+description: Release files are packed so the same files give the same bytes, listed in a per-product checksum file signed with cosign, and attested by GitHub. The programs are not yet reproducible.
+tags:
+  - release
+  - signing
+  - ci
+generated:
+  by: pi-agent/claude-sonnet-5-6
+  at: 2026-12-30T16:00:00Z
 status: stable
+sources:
+  - id: s1
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/signed-release-downloads.md
+    title: "Old note: decision and reasons"
+  - id: s2
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/release/pack.py#L1-L28"
+    title: The packing rules
+  - id: s3
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/release/publish.sh#L1-L27"
+    title: Draft, fill, then publish
+  - id: s4
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/steam.yml#L301-L335"
+    title: Signing and attesting the client
+  - id: s5
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/stream.yml#L1-L29"
+    title: The stream's release
+  - id: s6
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/help/verify-downloads.md
+    title: How people check a download
+  - id: s7
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L289-L330"
+    title: Signing and publishing rules
+  - id: s8
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/steam.yml#L556-L562"
+    title: The workflow that signs vox-stream
+  - id: s9
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/servers.yml#L3-L9"
+    title: What the server downloads are built on
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L274-L279"
+    title: Server downloads and glibc
+links:
+  - rel: relates-to
+    to: github-actions
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: release-vox
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: download-channel
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: risk-unsigned-windows-builds
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+x-vox-state: built
 ---
 
-## Decision
+# Decision
 
-- **Retired:** the avatar's separate Steam app. See [Launcher v2](launcher-v2.md) (decisions/launcher-v2).
-- **Products:**
-  - **vox-client** (the game): `steam.yml`, v* tags. Windows, Linux and macOS.
-  - **vox-server** (self-hosting): new `servers.yml`, v* tags. Linux x64 and arm64.
-    - Built in `rust:1.100-bookworm`, like the image, so glibc 2.36 or newer.
-    - The site comes from the Dockerfile's `site` stage.
-    - Layout: `bin/`, `web/`, `assets/`, `data/`, `systemd/` and a README.
-  - **vox-avatar** (the avatar app, crate `vox_avatar`): `avatar.yml` (was `windows.yml`), avatar-v* tags.
-    - Windows: a zip and an NSIS installer.
-    - Linux: a native build in the Steam Linux Runtime SDK.
-    - Retired (2026-12-07, see [Launcher v2](launcher-v2.md)): the avatar's own Steam app and `STEAM_AVATAR_APP_ID`. It is now part of the Vox Steam app's depots, and `avatar.yml` no longer uploads to Steam.
-- **Packing:** `tools/release/pack.py` (standard library only).
-  - One top folder per archive, with a `MANIFEST.sha256` usable by `sha256sum -c`.
-  - Sorted entries, fixed owners and modes, `SOURCE_DATE_EPOCH` set to the tagged commit's time, and gzip without a name or time. The same files give the same bytes; the binaries themselves aren't reproducible yet.
-- **Signing:** each product gets `<product>-<version>-SHA256SUMS.txt`.
-  - It's signed with `cosign sign-blob` (keyless, `.sigstore.json` bundle).
-  - All files get `actions/attest-build-provenance`.
-  - Only release jobs have `id-token: write` and `attestations: write`.
-  - Users check with `gh attestation verify` or cosign (`docs/help/verify-downloads.md`).
-- **Publishing:** `tools/release/publish.sh` makes the release as a draft, fills it, and publishes it.
-  - A v* release is published only when both the vox-client and vox-server sums are on it.
-  - The two jobs share the concurrency group `release-files-<tag>`.
-- **Upgrade path:** the installer keeps the old registry key and `%APPDATA%\Vox Avatar`. It removes the old exe, its shortcuts and its firewall rule.
-- **CI:** the docs job runs `tools/release/test_pack.py` and `tools/ci/release_dry_run.sh`.
+Every file on a GitHub release is packed reproducibly, listed in a signed checksum file and attested.[^s1]
 
-## Why
+- `tools/release/pack.py` makes one top folder with a `MANIFEST.sha256` inside. Entries are sorted, owners and modes fixed, and dates set to the tagged commit's time.[^s2][^s4]
+- Each product has `<product>-<version>-SHA256SUMS.txt`, signed keylessly with cosign, and its files get a GitHub build attestation.[^s4]
 
-Downloads were flat files with, at best, an unsigned checksum list. Keyless Sigstore and GitHub attestations need no long-lived key.
+# Why
 
-## Not done
+Downloads had been flat files with at best an unsigned checksum list. Keyless signing needs no long-lived key.[^s1]
 
-- Authenticode signing (SmartScreen still warns).
-- Reproducible binaries.
-- The workflows haven't run on real runners or a real tag yet.
+# Today
 
-# Related Concepts
-- [Deployment](../architecture/deployment.md): release workflows
-- [Testing and CI](../architecture/testing-and-ci.md): the dry runs in CI
+| Product | Tag | Workflow |
+| --- | --- | --- |
+| vox-client, vox-server | `v*` | `steam.yml`, `servers.yml` |
+| vox-stream | `stream-v*` | `stream.yml` |
+| vox-launcher | `launcher-v*` | `launcher.yml`[^s5][^s6][^s7] |
+
+The self-hosting server downloads are built on Debian bookworm, so they need glibc 2.36 or newer.[^s9][^s10]
+
+A release is made as a draft, filled, then published, because a published release takes no new files. A `v*` release publishes only when both of its products are on it. Publishing a draft by hand breaks this.[^s3][^s7]
+
+The same input files pack to the same bytes. The programs themselves are not built reproducibly.[^s7] Windows programs have no Authenticode certificate (see [the risk](../risks/risk-unsigned-windows-builds.md)).[^s6]
+
+**The help page is out of date for vox-stream.** It says the tags are `avatar-v…`, and its cosign command allows only `avatar.yml`. The workflow is `stream.yml` on `stream-v*`, so that command would reject a vox-stream file. Use the `gh attestation verify` way, or name `stream.yml` as the release workflow does.[^s6][^s5][^s8]
+
+[^s1]: [Old note: decision and reasons](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/signed-release-downloads.md)
+[^s2]: [The packing rules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/release/pack.py#L1-L28)
+[^s3]: [Draft, fill, then publish](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/release/publish.sh#L1-L27)
+[^s4]: [Signing and attesting the client](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/steam.yml#L301-L335)
+[^s5]: [The stream's release](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/stream.yml#L1-L29)
+[^s6]: [How people check a download](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/help/verify-downloads.md)
+[^s7]: [Signing and publishing rules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L289-L330)
+[^s8]: [The workflow that signs vox-stream](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/steam.yml#L556-L562)
+[^s9]: [What the server downloads are built on](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/servers.yml#L3-L9)
+[^s10]: [Server downloads and glibc](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L274-L279)
+
+## Related
+
+- relates-to: [GitHub Actions](../technologies/github-actions.md)
+- relates-to: [Release Vox](../playbooks/release-vox.md)
+- relates-to: [Launcher downloads (/dl/)](../services/download-channel.md)
+- relates-to: [Windows builds are not code-signed](../risks/risk-unsigned-windows-builds.md)

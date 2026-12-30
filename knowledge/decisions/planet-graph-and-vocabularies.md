@@ -1,30 +1,96 @@
 ---
 type: Decision
-title: "Decision: a planet graph of generated sites, per-world vocabularies, weather by presence, refinement by Claude"
-description: "The planet generator places sites with roles from a per-world vocabulary, drawn at once from stock recipes and refined by Claude ahead of players; local weather simulates only on tiles with players, under a regime the vocabulary picks per area."
-tags: [decision, proposed, planet, world-graph, generation, claude, vocabulary, weather]
-generated: { by: agent/mcp, at: "2026-12-05T12:40:44Z" }
-status: draft
+id: planet-graph-and-vocabularies
+title: A planet graph from vocabularies (proposed)
+description: A proposal for generated sites with roles from a world's vocabulary, Claude refining them, and weather only where players are. Generator 5 built roles as planet data; most of the rest is not built.
+tags:
+  - planet
+  - procgen
+  - world-graph
+  - proposed
+generated:
+  by: pi-agent/claude-sonnet-5-6
+  at: 2026-12-30T16:00:00Z
+status: stable
+sources:
+  - id: s1
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet-graph.md#L1-L75"
+    title: Planet graph design and decisions
+  - id: s2
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/planet-graph-and-vocabularies.md
+    title: "Old note: decisions with the owner"
+  - id: s3
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-generators.md#L325-L390"
+    title: "Generator 5: roles as data, villages"
+  - id: s4
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/planet/mod.rs#L192-L210"
+    title: Planet settings for generator and vocabulary
+  - id: s5
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/generator/request.rs#L1-L12"
+    title: Template requests for a model to draw
+  - id: s6
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-generators.md#L316-L319"
+    title: "Step 7: what is not built"
+  - id: s7
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/weather.rs
+    title: The world server weather code
+links:
+  - rel: relates-to
+    to: planet-generator
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: planet-settlements-g5
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: settlements
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: weather
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+x-vox-state: partly-built
 ---
 
-Decided with the owner on 2026-12-05 (bead `vox-d7v`). Design: `docs/design/planet-graph.md` (proposed, nothing built).
+# Decision
 
-## Decisions
+The owner took these choices on 2026-12-05. The design is marked proposed.[^s1][^s2]
 
-- **Planet graph.** The planet generator emits world-graph nodes: groups (settlements) and members with roles, at `intent` detail, as a pure function of the seed, the planet map and the world's vocabulary. Never stored.
-- **Roles, not kinds.** A blacksmith is `role: "smithy"` on a node of kind `house`; `vox_graph::Kind` stays the shape vocabulary.
-- **The generator is generic; the words are data.** `vox-core` knows only terrain needs (a closed, append-only list), group structure, sizes and scores. Each world names a vocabulary file (group types, roles, needs, climate bands, stock recipes, `about` and `style` text for Claude). It can come in a signed pack. A tile records the vocabulary's content hash, so editing it changes only tiles made afterwards.
-- **Stock recipes** from the vocabulary draw every marker at once; a world never waits for a model.
-- **Claude refines ahead of players** in `vox-forge` (background, never on a world thread), reusing library recipes first; output is checked like a player's Build, reviewed by a person at first, then stored once per planet (`atlas-<id>.db`) and expanded locally by everyone.
-- **Roles are gameplay facts** in `vox-core`, known before any art is refined.
-- **Weather by presence.** The planet formula covers everywhere at no running cost. A tile's local simulation runs only while players are in it (Live); a running tile with no players (kept, watched, idle grace) does one coarse `catch_up` a minute (Coarse); a stopped world catches up on open, as now. 60-second hysteresis; lightning only in Live. Watchers do not count as presence.
-- **Regimes per area.** A closed, append-only list of weather models (`standard` = today's physics, others later); a regime is a model plus clamped numbers; the world's vocabulary maps areas (biome tag, group type) to regimes, one per tile; neighbouring tiles with different regimes meet on the formula at their open edges.
-- **Sites read climate.** `sites::plan` samples the formula over a year (48 reads) for a climatology; needs gain `snowy`, `wet`, `dry`, `windy`, `stormy`; roles may have stock variants by climate; Claude gets the climatology.
+- The planet generator emits sites: groups and members with roles, as a pure function of seed, map and vocabulary. Never stored.
+- A blacksmith is a role on a house node, not a new kind.
+- Each world names a vocabulary file. The generator knows only terrain, group structure and sizes.
+- Every role has a stock recipe. Claude refines sites ahead of players, in the background, with a person reviewing at first. Results are stored once per planet.
+- A tile runs local weather only while players are in it, under a regime the vocabulary picks.[^s1]
 
-## Choices the design makes (owner may change)
+# Why
 
-- Buildings go only on nearly flat ground, on a foundation, with the air above the floor cleared; `planet::column` and `planet::VERSION` are untouched.
-- A group lies inside one tile, at least 32 m from its edges.
-- Recipe-less container nodes (village) may span a tile (`MAX_CONTAINER_SIDE`, 1,024 blocks); building nodes keep `MAX_SIDE` 64.
-- Edited (stored) chunks win; a refinement over an edited footprint is applied only as an undoable Build.
-- Weather by presence (phase W1) needs no sites and is the first thing to build.
+The role should be a gameplay fact, known before any art is drawn, and a marker should never be empty or wait for a model.[^s1]
+
+# Today
+
+| Part | State |
+| --- | --- |
+| Roles and chances as data | Built for generator 5, as a `vocabulary` inside `planet.ron`: farmstead, cabin and ruin chances, and places such as village and town[^s3][^s4] |
+| A vocabulary file per world, with groups, members and needs | Not as designed. The data is part of the planet settings[^s3][^s4] |
+| Requests for a model to draw a missing building | The request and answer format exists for the city and dungeon generators. Nothing in the game calls a model[^s5] |
+| Review page and automatic acceptance | Not built[^s6] |
+| Weather by presence and regimes | Not built as far as a search for `regime` in `crates/` and `bins/` shows: no match[^s7] |
+
+The design says nothing is built. That is out of date for the first row.[^s1][^s3] See [planet settlements](planet-settlements-g5.md).[^s3]
+
+[^s1]: [Planet graph design and decisions](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet-graph.md#L1-L75)
+[^s2]: [Old note: decisions with the owner](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/planet-graph-and-vocabularies.md)
+[^s3]: [Generator 5: roles as data, villages](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-generators.md#L325-L390)
+[^s4]: [Planet settings for generator and vocabulary](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/planet/mod.rs#L192-L210)
+[^s5]: [Template requests for a model to draw](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/generator/request.rs#L1-L12)
+[^s6]: [Step 7: what is not built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-generators.md#L316-L319)
+[^s7]: [The world server weather code](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/weather.rs)
+
+## Related
+
+- relates-to: [Planet generator](../systems/planet-generator.md)
+- relates-to: [Generated settlements in 0.5.7](planet-settlements-g5.md)
+- relates-to: [Settlements](../game/settlements.md)
+- relates-to: [Weather](../game/weather.md)

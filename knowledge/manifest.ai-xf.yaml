@@ -1,0 +1,11 @@
+ai-xf: "0.6"
+name: "Vox knowledge base"
+namespace: "vox"
+description: "What Vox is, how it is built and why: its crates, programs, services, protocols, worlds, game systems, decisions, rules, playbooks, risks and current state. Search it before changing the code."
+producer: akb/0.1.0
+generated: "2026-12-30T16:00:00Z"
+conformance: 3
+x-akb-version: "1.0.0"
+vocabularies:
+  types: vocab/types.json
+  rels: vocab/rels.json

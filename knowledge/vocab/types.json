@@ -1,0 +1,173 @@
+{
+  "version": 1,
+  "values": [
+    {
+      "name": "Audit",
+      "definition": "A review of the code or the product at one commit, with findings.",
+      "count": 3,
+      "class": "vox:Audit"
+    },
+    {
+      "name": "Catalogue",
+      "definition": "A data file or folder that lists content of one kind: blocks, items, props, characters.",
+      "count": 5,
+      "class": "vox:Catalogue"
+    },
+    {
+      "name": "Character",
+      "definition": "A named agent in the game: a quest giver, a boss.",
+      "count": 2,
+      "class": "vox:Character"
+    },
+    {
+      "name": "Constraint",
+      "definition": "A rule that every change must follow. Breaking one is a defect.",
+      "count": 10,
+      "class": "vox:Constraint"
+    },
+    {
+      "name": "Crate",
+      "definition": "A Rust library in crates/, used by programs and by other crates.",
+      "count": 11,
+      "class": "vox:Crate"
+    },
+    {
+      "name": "Data Format",
+      "definition": "How something is stored in a file: a level, a world, a pack, an avatar.",
+      "count": 10,
+      "class": "vox:DataFormat"
+    },
+    {
+      "name": "Decision",
+      "definition": "A choice that is hard to reverse or surprising without its reasons. x-vox-state says whether it was only proposed, accepted, built or replaced.",
+      "count": 89,
+      "class": "vox:Decision"
+    },
+    {
+      "name": "Dungeon",
+      "definition": "A world with an objective, opened as a copy for each raid party.",
+      "count": 2,
+      "class": "vox:Dungeon"
+    },
+    {
+      "name": "Event",
+      "definition": "Something that happened, or a dated series of such things.",
+      "count": 1,
+      "class": "vox:Event"
+    },
+    {
+      "name": "Game System",
+      "definition": "A set of rules a player meets, such as combat, quests or weather.",
+      "count": 27,
+      "class": "vox:GameSystem"
+    },
+    {
+      "name": "Measurement",
+      "definition": "Numbers taken from a named machine, on a date, by a named method.",
+      "count": 3,
+      "class": "vox:Measurement"
+    },
+    {
+      "name": "Milestone",
+      "definition": "A planned stage of the work, with a test for when it is done.",
+      "count": 2,
+      "class": "vox:Milestone"
+    },
+    {
+      "name": "Organization",
+      "definition": "An organization such as a school, NGO, corporation, club, etc.",
+      "count": 1,
+      "class": "schema:Organization"
+    },
+    {
+      "name": "Pack",
+      "definition": "A published, signed set of assets or content.",
+      "count": 1,
+      "class": "vox:Pack"
+    },
+    {
+      "name": "Planet",
+      "definition": "A world generated from a seed as tiles that wrap east to west.",
+      "count": 4,
+      "class": "vox:Planet"
+    },
+    {
+      "name": "Playbook",
+      "definition": "Steps to do a repeated job, such as releasing or adding an avatar.",
+      "count": 12,
+      "class": "vox:Playbook"
+    },
+    {
+      "name": "Program",
+      "definition": "A Rust binary in bins/.",
+      "count": 12,
+      "class": "vox:Program"
+    },
+    {
+      "name": "Project",
+      "definition": "The project as a whole.",
+      "count": 1,
+      "class": "vox:Project"
+    },
+    {
+      "name": "Protocol",
+      "definition": "Messages two parts of Vox exchange, with a version and rules for compatibility.",
+      "count": 7,
+      "class": "vox:Protocol"
+    },
+    {
+      "name": "Quest",
+      "definition": "A series of steps a character gives a player, with rewards.",
+      "count": 1,
+      "class": "vox:Quest"
+    },
+    {
+      "name": "Risk",
+      "definition": "Something that could go wrong and has not been closed. x-vox-severity says how bad it would be.",
+      "count": 11,
+      "class": "vox:Risk"
+    },
+    {
+      "name": "Service",
+      "definition": "Something that runs in production, as configured there.",
+      "count": 7,
+      "class": "vox:Service"
+    },
+    {
+      "name": "Status Report",
+      "definition": "A dated account of where something stands. It goes stale, so it has a review date.",
+      "count": 5,
+      "class": "vox:StatusReport"
+    },
+    {
+      "name": "System",
+      "definition": "A part of the engine, the servers or an app that does one job across several files or crates.",
+      "count": 30,
+      "class": "vox:System"
+    },
+    {
+      "name": "Technology",
+      "definition": "A third-party language, library, platform or tool that Vox depends on.",
+      "count": 18,
+      "class": "vox:Technology"
+    },
+    {
+      "name": "Term",
+      "definition": "A word the project uses with a fixed meaning.",
+      "count": 17,
+      "class": "vox:Term"
+    },
+    {
+      "name": "Web App",
+      "definition": "A TypeScript application in apps/: the site, the launcher's page or the edge Worker.",
+      "count": 3,
+      "class": "vox:WebApp"
+    },
+    {
+      "name": "World",
+      "definition": "One shared space of blocks and players, owned by one world server.",
+      "count": 5,
+      "class": "vox:World"
+    }
+  ]
+}

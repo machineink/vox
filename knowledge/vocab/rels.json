@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "values": [
+    {
+      "name": "contradicts",
+      "inverse": "contradicts",
+      "definition": "Known conflict (symmetric), with an open/resolved lifecycle.",
+      "count": 0
+    },
+    {
+      "name": "depends-on",
+      "inverse": "depended-on-by",
+      "definition": "The source requires the target to function.",
+      "count": 230
+    },
+    {
+      "name": "derived-from",
+      "inverse": "source-of",
+      "definition": "The source was produced from the target.",
+      "count": 93
+    },
+    {
+      "name": "describes",
+      "inverse": "described-by",
+      "definition": "The source explains or documents the target.",
+      "count": 11
+    },
+    {
+      "name": "part-of",
+      "inverse": "has-part",
+      "definition": "Composition or containment: the source is part of the target.",
+      "count": 124
+    },
+    {
+      "name": "references",
+      "inverse": "referenced-by",
+      "definition": "The source cites or points at the target.",
+      "count": 5
+    },
+    {
+      "name": "relates-to",
+      "inverse": "relates-to",
+      "definition": "Generic association (symmetric).",
+      "count": 939
+    },
+    {
+      "name": "superseded-by",
+      "inverse": "supersedes",
+      "definition": "The source is replaced by the target.",
+      "count": 2
+    },
+    {
+      "name": "supersedes",
+      "inverse": "superseded-by",
+      "definition": "The source replaces the target (the target is deprecated).",
+      "count": 1
+    },
+    {
+      "name": "supports",
+      "inverse": "supported-by",
+      "definition": "The source is evidence for the target.",
+      "count": 45
+    }
+  ]
+}

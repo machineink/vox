@@ -1,32 +1,102 @@
 ---
 type: Decision
-title: "Clear Air Over the Planet, a Haze Setting, and Four Far Rings"
-description: "After a playtest found the draw distance short, the planet's exponential haze became clear air with fog only over the far field's last 40 per cent (Detail::haze brings the haze back, thinned), and desktop clients and worlds went to four far rings (2 km)."
-tags: [decision, fog, far-field, draw-distance, vox-world, vox-server]
-generated: { by: agent/mcp, at: "2026-12-10T12:20:44Z" }
+id: clear-air-and-four-rings
+title: Clear air and four far rings
+description: The planet's haze became clear air with fog over only the last 40 per cent of the view, and desktop went to four far rings (about 2 km). A haze setting brings back the old kind of fog, but thinner.
+tags:
+  - fog
+  - far-field
+  - draw-distance
+  - rendering
+generated:
+  by: pi-agent/claude-sonnet-5-6
+  at: 2026-12-30T16:00:00Z
 status: stable
+sources:
+  - id: s1
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/clear-air-and-four-rings.md
+    title: "Old note: context, decision and costs"
+  - id: s2
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/outdoors.rs#L1714-L1738"
+    title: Haze thinning and the fog's shape
+  - id: s3
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/detail.rs#L108-L136"
+    title: "Desktop profile: four rings, haze off"
+  - id: s4
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/flags.rs#L28-L29"
+    title: The server's view radius and rings flags
+  - id: s5
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/detail.rs#L406-L423"
+    title: No far rings in the view from above
+  - id: s6
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/detail.rs#L182-L260"
+    title: Browser and phone ring counts
+  - id: s7
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/outdoors.rs#L2249-L2265"
+    title: The reach cap follows the view granted
+  - id: s8
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/client/camera_modes.rs#L81-L98"
+    title: The view from above is the default camera
+links:
+  - rel: relates-to
+    to: far-field-octree-and-raymarch
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: far-field
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: lighting-and-post
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: streaming-by-view
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+x-vox-state: built
 ---
 
-## Context
+# Decision
 
-A playtest found the draw distance short on a laptop. The planet tile size (256 m) is not the limit: on a planet, far tiles are wanted across the whole map (`vox-server` `far_bounds`). The limit was the haze: Earth's look had visibility 520 m by day and 260 m at night with `FogFalloff::from_visibility` (exponential, about 68 per cent fog at 200 m), times the biome's haze factor, under the far field's reach (1024 m desktop, 512 m browser).
+Over a planet the game draws clear air. Fog is linear and starts at 60 per cent of the visibility, so it only hides the far field's edge and coarsest cells.[^s2] The authored haze distance is multiplied by 6 before the view cap.[^s2]
 
-## Decision
+| Profile | Far rings |
+| --- | --- |
+| Desktop and High | 4[^s3] |
+| Browser | 3[^s6] |
+| Phone | 2[^s6] |
 
-- `Detail::haze` (`--far-haze`, `VOX_FAR_HAZE`, settings.toml `[graphics.far] haze`, the launcher's Haze switch), off by default. Off: `outdoors::earth_falloff` draws linear fog from `EDGE_START` (0.6) of the visibility to the visibility, so the air is clear and the fog only hides the far field's edge and its coarsest cells. On: the old exponential haze.
-- In the game (a `Detail` present) the Earth look's visibility is multiplied by `EARTH_HAZE_THIN` (6) before the reach cap. The avatar app (no `Detail`) keeps the authored haze.
-- The reach cap (`fog_visibility`) uses the view the world granted (`WorldClient::view_now`), not the device's own numbers, so a world granting fewer rings does not show the far field's edge.
-- Storm and blizzard visibility (`visibility_factor`) applies after the cap, and in clear-air mode also pulls the fog's start in, so bad weather still reads as murky air. Under water the exponential fog stays.
-- Desktop and High profiles ask for four rings (`lod_rings: 4`; 2048 m at 128 m); `vox-server`'s `view_rings` default is 4. Browser stays at 3 and phone at 2.
+A world server grants four rings by default.[^s4] With a 128 m view that reaches about 2 km.[^s3]
 
-## Costs and open points
+A `haze` setting, off by default, brings back fog that thickens from the camera out, still thinned six times.[^s2][^s3][^s7] Vox Stream keeps the authored haze.[^s2]
 
-- The fourth ring is most of the far tiles a planet tile builds per player; builds past a world's bounds are seconds of CPU each (`far::builds_at_once`), so watch the container's CPU after deploy and lower `--view-rings` if needed.
-- Clearer air makes the far-ring popping seen while falling more visible (LOD bands by 3D distance, ring-1 cells dropped before their chunks arrive, `hide_far_chunks` switching at once).
-- Not yet looked at on screen: the change was checked by tests only.
+# Why
 
+A playtest on a laptop found the draw distance short. The limit was the haze, about 68 per cent fog at 200 m, not the far field, which already reached further.[^s1]
 
-# Related Concepts
-- [Chunks, streaming and draw distance](../architecture/chunk-streaming-design.md): the rings, full detail and the fog's reach.
-- [Far field as an octree, the rings and the march](../decisions/far-field-svo-and-raymarch.md): the rings this changes.
-- [Orbit fall frame log, 2026-12-09](../status/orbit-fall-capture-2026-12-09.md): the measurement after this change.
+# Today
+
+The fog cap follows the view the world actually granted, so a world with fewer rings does not show the far field's edge.[^s7]
+
+These rings apply to the first-person cameras. In the view from above, which is now the default, the far rings are off and the fog ends at the view radius round the player.[^s5][^s7][^s8]
+
+# Known costs
+
+The old note records that the fourth ring is most of the far tiles a planet tile builds per player, that clearer air makes ring popping easier to see while falling, and that the change was checked by tests only, not on screen.[^s1]
+
+[^s1]: [Old note: context, decision and costs](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/clear-air-and-four-rings.md)
+[^s2]: [Haze thinning and the fog's shape](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/outdoors.rs#L1714-L1738)
+[^s3]: [Desktop profile: four rings, haze off](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/detail.rs#L108-L136)
+[^s4]: [The server's view radius and rings flags](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/flags.rs#L28-L29)
+[^s5]: [No far rings in the view from above](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/detail.rs#L406-L423)
+[^s6]: [Browser and phone ring counts](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/detail.rs#L182-L260)
+[^s7]: [The reach cap follows the view granted](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/outdoors.rs#L2249-L2265)
+[^s8]: [The view from above is the default camera](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/client/camera_modes.rs#L81-L98)
+
+## Related
+
+- relates-to: [Far field: octree rings, and the ray march](far-field-octree-and-raymarch.md)
+- relates-to: [Far field](../systems/far-field.md)
+- relates-to: [Lighting and post-processing](../systems/lighting-and-post.md)
+- relates-to: [Streaming by view radius](streaming-by-view.md)

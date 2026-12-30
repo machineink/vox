@@ -1,0 +1,596 @@
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix linkml: <https://w3id.org/linkml/> .
+@prefix shex: <http://www.w3.org/ns/shex#> .
+@prefix okf: <https://w3id.org/okf/ns#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix aixf: <https://w3id.org/ai-xf/ns#> .
+
+<https://w3id.org/ai-xf/schema>
+    a owl:Ontology ;
+    rdfs:label "AI eXchange Format (AI-XF) frontmatter and manifests" ;
+    rdfs:comment "LinkML schema for AI-XF v0.6.2, a superset of OKF v0.3 (AI-XF v0.6.2 §2).\nIt extends the OKF concept frontmatter with identity, aliases, the\n`provenance` map, typed `links` and `media` (AI-XF v0.6.2 §5, §6, §7.2,\n§8), and describes the bundle manifest `manifest.ai-xf.yaml` (§10.3) and\nthe federation manifest `federation.ai-xf.yaml` (§9.5).\n\nThe conventions of the imported OKF schema apply (`okf_type`,\n`open_vocabulary` and `closed` annotations; null, empty and single-item\nvalues per OKF v0.3 §11.2). Instance keys that are not valid LinkML slot\nnames (`ai-xf`) are mapped with `alias`. A `sources` or `links` entry may\nbe a withheld marker (`any_of` with `WithheldMarker`, §6.1, §7.5)." ;
+    owl:versionInfo "0.6.2" ;
+    owl:imports <https://w3id.org/okf/schema> .
+
+okf:Concept
+    a owl:Class ;
+    rdfs:label "Concept" ;
+    rdfs:comment "The frontmatter of an OKF concept document (OKF v0.3 §4.1). `type` is the only required key; every other family is optional (OKF v0.3 §5, §11). This class validates any `type` value that no more specific class claims." .
+
+okf:AttestedComputation
+    a owl:Class ;
+    rdfs:label "AttestedComputation" ;
+    rdfs:comment "A concept with `type: Attested Computation`: a sanctioned computation with a contract of `runtime`, `parameters`, `computation`, `executor` and `attester` (OKF v0.3 §10)." ;
+    rdfs:subClassOf okf:Concept .
+
+okf:Parameter
+    a owl:Class ;
+    rdfs:label "Parameter" ;
+    rdfs:comment "One typed, named hole of an attested computation, `{ name, type, required }` (OKF v0.3 §10.2)." .
+
+okf:Executor
+    a owl:Class ;
+    rdfs:label "Executor" ;
+    rdfs:comment "How to run an attested computation (OKF v0.3 §10.2)." .
+
+okf:Attester
+    a owl:Class ;
+    rdfs:label "Attester" ;
+    rdfs:comment "The deterministic (no LLM) check that takes a receipt and returns a verdict (OKF v0.3 §10.2, §10.5)." .
+
+okf:Source
+    a owl:Class ;
+    rdfs:label "Source" ;
+    rdfs:comment "One `sources` entry: a material the concept derives from, with optional credibility signals (OKF v0.3 §5.1)." .
+
+okf:UsageWindow
+    a owl:Class ;
+    rdfs:label "UsageWindow" ;
+    rdfs:comment "The time range that `usage_count` values cover (OKF v0.3 §5.1)." .
+
+okf:GenerationEvent
+    a owl:Class ;
+    rdfs:label "GenerationEvent" ;
+    rdfs:comment "`generated`: which actor produced the content and when it last changed in meaning (OKF v0.3 §5.2)." .
+
+okf:VerificationEvent
+    a owl:Class ;
+    rdfs:label "VerificationEvent" ;
+    rdfs:comment "One `verified` event: who or what confirmed the content, and when (OKF v0.3 §5.2). Both keys are REQUIRED; consumers ignore an event that lacks either." .
+
+okf:BundleMetadata
+    a owl:Class ;
+    rdfs:label "BundleMetadata" ;
+    rdfs:comment "The optional frontmatter of the bundle-root `index.md` (OKF v0.3 §8.1). Extension keys are permitted and describe the bundle." .
+
+aixf:AixfExtensions
+    a owl:Class ;
+    rdfs:label "AixfExtensions" ;
+    rdfs:comment "Mixin carrying the frontmatter keys AI-XF adds to every OKF concept (AI-XF v0.6.2 §5.2, §5.4), and the AI-XF widening of `sources` to allow a withheld marker (§7.5)." .
+
+aixf:Concept
+    a owl:Class ;
+    rdfs:label "AixfConcept" ;
+    rdfs:comment "An AI-XF concept: every AI-XF concept is a valid OKF concept (AI-XF v0.6.2 §2) plus identity, aliases, provenance, typed links and media (§5). Validates any `type` value no more specific class claims." ;
+    rdfs:subClassOf okf:Concept ;
+    rdfs:subClassOf aixf:AixfExtensions .
+
+aixf:AttestedComputation
+    a owl:Class ;
+    rdfs:label "AixfAttestedComputation" ;
+    rdfs:comment "An OKF Attested Computation (OKF v0.3 §10) written in an AI-XF bundle, with the AI-XF additions (AI-XF v0.6.2 §5.5: keys OKF defines keep their meaning)." ;
+    rdfs:subClassOf okf:AttestedComputation ;
+    rdfs:subClassOf aixf:AixfExtensions .
+
+aixf:Provenance
+    a owl:Class ;
+    rdfs:label "Provenance" ;
+    rdfs:comment "The AI-XF `provenance` map: only what OKF lacks (AI-XF v0.6.2 §7.2). Custom provenance keys are allowed and preserved." .
+
+aixf:Link
+    a owl:Class ;
+    rdfs:label "TypedLink" ;
+    rdfs:comment "One `links` entry: a directed, typed edge from the containing concept to `to` (AI-XF v0.6.2 §6.1). Extension keys are allowed." .
+
+aixf:WithheldMarker
+    a owl:Class ;
+    rdfs:label "WithheldMarker" ;
+    rdfs:comment "A marker that replaces removed `links` or `sources` entries, naming only their count (AI-XF v0.6.2 §6.1, §7.5). It has no `resource`, `rel` or `to` and MUST NOT be resolved or cited." .
+
+aixf:Resolution
+    a owl:Class ;
+    rdfs:label "Resolution" ;
+    rdfs:comment "How a contradiction was settled (AI-XF v0.6.2 §6.5)." .
+
+aixf:MediaObject
+    a owl:Class ;
+    rdfs:label "MediaObject" ;
+    rdfs:comment "One `media` entry: identity for a binary asset (AI-XF v0.6.2 §8). It does not make the asset a concept." .
+
+aixf:BundleManifest
+    a owl:Class ;
+    rdfs:label "BundleManifest" ;
+    rdfs:comment "The bundle manifest `manifest.ai-xf.yaml` at the bundle root (AI-XF v0.6.2 §10.3). Not a concept." .
+
+aixf:Vocabularies
+    a owl:Class ;
+    rdfs:label "Vocabularies" ;
+    rdfs:comment "Pointers to the shared `type` and `rel` vocabularies a bundle or federation targets (AI-XF v0.6.2 §9.3)." .
+
+aixf:BundleCounts
+    a owl:Class ;
+    rdfs:label "BundleCounts" ;
+    rdfs:comment "Informational counts in a bundle manifest (AI-XF v0.6.2 §10.3)." .
+
+aixf:FederationManifest
+    a owl:Class ;
+    rdfs:label "FederationManifest" ;
+    rdfs:comment "The federation manifest `federation.ai-xf.yaml` describing which bundles a consumer holds and where each came from (AI-XF v0.6.2 §9.5)." .
+
+aixf:FederatedBundle
+    a owl:Class ;
+    rdfs:label "FederatedBundle" ;
+    rdfs:comment "One bundle of a federation (AI-XF v0.6.2 §9.5)." .
+
+okf:conceptType
+    a owl:DatatypeProperty ;
+    rdfs:label "type" ;
+    rdfs:comment "REQUIRED. A short string that identifies the kind of concept, used for routing, filtering and presentation (OKF v0.3 §4.1). Not centrally registered; unknown types are accepted." ;
+    rdfs:range xsd:string .
+
+dcterms:title
+    a owl:DatatypeProperty ;
+    rdfs:label "title" ;
+    rdfs:comment "A display name for humans (OKF v0.3 §4.1, §8.1, §5.1)." ;
+    rdfs:range xsd:string .
+
+dcterms:description
+    a owl:DatatypeProperty ;
+    rdfs:label "description" ;
+    rdfs:comment "One sentence about the concept or bundle (OKF v0.3 §4.1, §8.1)." ;
+    rdfs:range xsd:string .
+
+okf:resource
+    a owl:DatatypeProperty ;
+    rdfs:label "resource" ;
+    rdfs:comment "A URI that identifies the underlying asset (OKF v0.3 §4.1), or a path field (OKF v0.3 §6.2). In a `sources` entry it can also be a scope descriptor that cannot be followed (OKF v0.3 §5.1)." ;
+    rdfs:range xsd:string .
+
+okf:tags
+    a owl:DatatypeProperty ;
+    rdfs:label "tags" ;
+    rdfs:comment "Short strings for cross-cutting categories (OKF v0.3 §4.1). A scalar is one tag; consumers MUST NOT split it at commas (OKF v0.3 §11.2)." ;
+    rdfs:range xsd:string .
+
+okf:sources
+    a owl:ObjectProperty ;
+    rdfs:label "sources" ;
+    rdfs:comment "The materials that a concept derives from (OKF v0.3 §5.1)." .
+
+okf:usage_window
+    a owl:ObjectProperty ;
+    rdfs:label "usage_window" ;
+    rdfs:comment "The `{ from, to }` time range for each `usage_count` (OKF v0.3 §5.1). Written once as a sibling of `sources`, or on one entry." ;
+    rdfs:range okf:UsageWindow .
+
+okf:generated
+    a owl:ObjectProperty ;
+    rdfs:label "generated" ;
+    rdfs:comment "How the current content was made (OKF v0.3 §5.2)." ;
+    rdfs:range okf:GenerationEvent .
+
+okf:verified
+    a owl:ObjectProperty ;
+    rdfs:label "verified" ;
+    rdfs:comment "Verification events (OKF v0.3 §5.2). A bare `{ by, at }` mapping is a list with one item." ;
+    rdfs:range okf:VerificationEvent .
+
+okf:status
+    a owl:DatatypeProperty ;
+    rdfs:label "status" ;
+    rdfs:comment "Lifecycle state, `draft` | `stable` | `deprecated` (OKF v0.3 §5.4). Absent means `stable`. Unknown values are kept and warned about." ;
+    rdfs:range xsd:string .
+
+okf:superseded_by
+    a owl:DatatypeProperty ;
+    rdfs:label "superseded_by" ;
+    rdfs:comment "One path (OKF v0.3 §6.2) to the concept that replaces this one; meaningful only with `status: deprecated` (OKF v0.3 §5.4)." ;
+    rdfs:range xsd:string .
+
+okf:stale_after
+    a owl:DatatypeProperty ;
+    rdfs:label "stale_after" ;
+    rdfs:comment "The absolute instant from which the content is stale, `now >= stale_after` (OKF v0.3 §5.5). A value that does not parse is never fresh." ;
+    rdfs:range xsd:string .
+
+okf:timestamp
+    a owl:DatatypeProperty ;
+    rdfs:label "timestamp" ;
+    rdfs:comment "Legacy OKF v0.1 timestamp, read as a fallback for `generated.at` with an unknown actor (OKF v0.3 §12.1, Appendix B). Do not write it." ;
+    rdfs:range xsd:string ;
+    owl:deprecated true .
+
+okf:id
+    a owl:DatatypeProperty ;
+    rdfs:label "id" ;
+    rdfs:comment "A stable key of a `sources` entry, used as a footnote label for per-claim attribution (OKF v0.3 §5.1)." ;
+    rdfs:range xsd:string .
+
+okf:author
+    a owl:DatatypeProperty ;
+    rdfs:label "author" ;
+    rdfs:comment "Who or what made the source, as an actor (OKF v0.3 §5.1, §7)." ;
+    rdfs:range xsd:string .
+
+okf:usage_count
+    a owl:DatatypeProperty ;
+    rdfs:label "usage_count" ;
+    rdfs:comment "How frequently something used the source `resource` during `usage_window` (OKF v0.3 §5.1). A coarse liveness signal." ;
+    rdfs:range xsd:integer .
+
+okf:last_modified
+    a owl:DatatypeProperty ;
+    rdfs:label "last_modified" ;
+    rdfs:comment "When the source itself last changed (OKF v0.3 §5.1)." ;
+    rdfs:range xsd:string .
+
+okf:by
+    a owl:DatatypeProperty ;
+    rdfs:label "by" ;
+    rdfs:comment "An actor (OKF v0.3 §5.2, §7)." ;
+    rdfs:range xsd:string .
+
+okf:at
+    a owl:DatatypeProperty ;
+    rdfs:label "at" ;
+    rdfs:comment "A timestamp (OKF v0.3 §5, §5.2)." ;
+    rdfs:range xsd:string .
+
+okf:runtime
+    a owl:DatatypeProperty ;
+    rdfs:label "runtime" ;
+    rdfs:comment "How to run the computation; also tells how the executor and attester read it and what `parameters` mean (OKF v0.3 §10.2). Examples: `bigquery`, `postgres`, `dbt`, `python`, `Looker`." ;
+    rdfs:range xsd:string .
+
+okf:parameters
+    a owl:ObjectProperty ;
+    rdfs:label "parameters" ;
+    rdfs:comment "The typed, named holes that the agent can fill (OKF v0.3 §10.2). A single mapping is a list with one item." ;
+    rdfs:range okf:Parameter .
+
+okf:computation
+    a owl:DatatypeProperty ;
+    rdfs:label "computation" ;
+    rdfs:comment "A path (OKF v0.3 §6.2) to a file that contains the computation, in place of a fenced block in the body (OKF v0.3 §10.2, §10.3)." ;
+    rdfs:range xsd:string .
+
+okf:executor
+    a owl:ObjectProperty ;
+    rdfs:label "executor" ;
+    rdfs:comment "How to run the computation (OKF v0.3 §10.2)." ;
+    rdfs:range okf:Executor .
+
+okf:attester
+    a owl:ObjectProperty ;
+    rdfs:label "attester" ;
+    rdfs:comment "The deterministic check of a run receipt (OKF v0.3 §10.2)." ;
+    rdfs:range okf:Attester .
+
+okf:okf_version
+    a owl:DatatypeProperty ;
+    rdfs:label "okf_version" ;
+    rdfs:comment "The OKF version that the bundle uses, as a quoted string (OKF v0.3 §8.1, §12)." ;
+    rdfs:range xsd:string .
+
+dcterms:license
+    a owl:DatatypeProperty ;
+    rdfs:label "license" ;
+    rdfs:comment "The license of the bundle content, as an SPDX expression or a path (OKF v0.3 §6.2) to a license file in the bundle (OKF v0.3 §8.1)." ;
+    rdfs:range xsd:string .
+
+aixf:aliases
+    a owl:DatatypeProperty ;
+    rdfs:label "aliases" ;
+    rdfs:comment "Alternative names or labels for the concept; old paths, titles and merged ids accumulate here (AI-XF v0.6.2 §5.4, §6.6)." ;
+    rdfs:range xsd:string .
+
+aixf:provenance
+    a owl:ObjectProperty ;
+    rdfs:label "provenance" ;
+    rdfs:comment "Trust metadata OKF does not carry (AI-XF v0.6.2 §7.2)." ;
+    rdfs:range aixf:Provenance .
+
+aixf:links
+    a owl:ObjectProperty ;
+    rdfs:label "links" ;
+    rdfs:comment "Typed relationships (AI-XF v0.6.2 §6.1). An entry is a link object or a withheld marker `{ withheld: n }`." .
+
+aixf:media
+    a owl:ObjectProperty ;
+    rdfs:label "media" ;
+    rdfs:comment "Identity for binary assets the concept owns or references (AI-XF v0.6.2 §8)." ;
+    rdfs:range aixf:MediaObject .
+
+aixf:rel
+    a owl:DatatypeProperty ;
+    rdfs:label "rel" ;
+    rdfs:comment "The relationship type (AI-XF v0.6.2 §6.1, §6.2): a core or registered value, or any custom lowercase kebab-case string." ;
+    rdfs:range xsd:string .
+
+aixf:to
+    a owl:DatatypeProperty ;
+    rdfs:label "to" ;
+    rdfs:comment "The target concept: an `id` (preferred), a bundle-relative path, or a federation-qualified reference `namespace/id` or `ai-xf://namespace/id` (AI-XF v0.6.2 §6.1, §9.2)." ;
+    rdfs:range xsd:string .
+
+aixf:note
+    a owl:DatatypeProperty ;
+    rdfs:label "note" ;
+    rdfs:comment "One-line human explanation of this specific edge (AI-XF v0.6.2 §6.1)." ;
+    rdfs:range xsd:string .
+
+aixf:state
+    a owl:DatatypeProperty ;
+    rdfs:label "state" ;
+    rdfs:comment "Lifecycle of a `contradicts` edge (AI-XF v0.6.2 §6.1, §6.5)." ;
+    rdfs:range aixf:LinkState .
+
+aixf:resolved
+    a owl:ObjectProperty ;
+    rdfs:label "resolved" ;
+    rdfs:comment "How a contradiction was settled (AI-XF v0.6.2 §6.1, §6.5)." ;
+    rdfs:range aixf:Resolution .
+
+aixf:outcome
+    a owl:DatatypeProperty ;
+    rdfs:label "outcome" ;
+    rdfs:comment "The outcome of a contradiction (AI-XF v0.6.2 §6.5)." ;
+    rdfs:range aixf:ResolutionOutcome .
+
+aixf:withheld
+    a owl:DatatypeProperty ;
+    rdfs:label "withheld" ;
+    rdfs:comment "The number of entries removed for a reader who may not see them (AI-XF v0.6.2 §6.1 withheld links, §7.5 withheld sources)." ;
+    rdfs:range xsd:integer .
+
+aixf:uri
+    a owl:DatatypeProperty ;
+    rdfs:label "uri" ;
+    rdfs:comment "Where the asset currently lives: a bundle-relative path or an absolute URI (AI-XF v0.6.2 §8)." ;
+    rdfs:range xsd:string .
+
+aixf:hash
+    a owl:DatatypeProperty ;
+    rdfs:label "hash" ;
+    rdfs:comment "Content hash in `<algo>:<hex>` form; the asset's identity, stable across moves (AI-XF v0.6.2 §8)." ;
+    rdfs:range xsd:string .
+
+aixf:describes
+    a owl:DatatypeProperty ;
+    rdfs:label "describes" ;
+    rdfs:comment "The `id` (or `namespace/id`) of the concept the asset is about, when it is not the containing concept (AI-XF v0.6.2 §8)." ;
+    rdfs:range xsd:string .
+
+aixf:embedding
+    a owl:DatatypeProperty ;
+    rdfs:label "embedding" ;
+    rdfs:comment "Pointer (URI) to a stored embedding of the asset's content (AI-XF v0.6.2 §8)." ;
+    rdfs:range xsd:string .
+
+aixf:specVersion
+    a owl:DatatypeProperty ;
+    rdfs:label "ai-xf" ;
+    rdfs:comment "The AI-XF spec version this file targets, a quoted string (AI-XF v0.6.2 §9.5, §10.3)." ;
+    rdfs:range xsd:string .
+
+aixf:name
+    a owl:DatatypeProperty ;
+    rdfs:label "name" ;
+    rdfs:comment "Descriptive bundle identifier; MAY change (AI-XF v0.6.2 §10.3). Required at Level 1 (§11)." ;
+    rdfs:range xsd:string .
+
+aixf:namespace
+    a owl:DatatypeProperty ;
+    rdfs:label "namespace" ;
+    rdfs:comment "Federation namespace: lowercase kebab-case, unique within the federation, stable for the life of the bundle (AI-XF v0.6.2 §9.1)." ;
+    rdfs:range xsd:string .
+
+aixf:producer
+    a owl:DatatypeProperty ;
+    rdfs:label "producer" ;
+    rdfs:comment "The tool or person that generated the bundle, as an actor (AI-XF v0.6.2 §10.3)." ;
+    rdfs:range xsd:string .
+
+aixf:conformance
+    a owl:DatatypeProperty ;
+    rdfs:label "conformance" ;
+    rdfs:comment "The highest conformance level the producer claims, 0 to 3 (AI-XF v0.6.2 §10.3, §11)." ;
+    rdfs:range xsd:integer .
+
+aixf:vocabularies
+    a owl:ObjectProperty ;
+    rdfs:label "vocabularies" ;
+    rdfs:comment "Shared vocabulary pointers (AI-XF v0.6.2 §9.3)." ;
+    rdfs:range aixf:Vocabularies .
+
+aixf:counts
+    a owl:ObjectProperty ;
+    rdfs:label "counts" ;
+    rdfs:comment "Optional, informational counts (AI-XF v0.6.2 §10.3)." ;
+    rdfs:range aixf:BundleCounts .
+
+aixf:federation
+    a owl:DatatypeProperty ;
+    rdfs:label "federation" ;
+    rdfs:comment "The federation name (AI-XF v0.6.2 §9.5)." ;
+    rdfs:range xsd:string .
+
+aixf:precedence
+    a owl:DatatypeProperty ;
+    rdfs:label "precedence" ;
+    rdfs:comment "Namespaces tried first, in order, for unqualified references not found in their own bundle (AI-XF v0.6.2 §9.2, §9.5)." ;
+    rdfs:range xsd:string .
+
+aixf:bundles
+    a owl:ObjectProperty ;
+    rdfs:label "bundles" ;
+    rdfs:comment "The bundles a federation holds and where each came from (AI-XF v0.6.2 §9.5)." ;
+    rdfs:range aixf:FederatedBundle .
+
+okf:name
+    a owl:DatatypeProperty ;
+    rdfs:label "name" ;
+    rdfs:comment "REQUIRED. The parameter name; its binding follows `runtime` (OKF v0.3 §10.2)." ;
+    rdfs:range xsd:string .
+
+okf:parameterType
+    a owl:DatatypeProperty ;
+    rdfs:label "type" ;
+    rdfs:comment "REQUIRED. The parameter type (OKF v0.3 §10.2). Common types are `string`, `integer`, `number`, `boolean`, `date` and `timestamp`; others are specific to a runtime." ;
+    rdfs:range xsd:string .
+
+okf:parameterRequired
+    a owl:DatatypeProperty ;
+    rdfs:label "required" ;
+    rdfs:comment "Whether the agent must supply a value. Defaults to false (OKF v0.3 §10.2)." ;
+    rdfs:range xsd:boolean .
+
+okf:receipt
+    a owl:DatatypeProperty ;
+    rdfs:label "receipt" ;
+    rdfs:comment "The fields that a run must return, the evidence the attester examines, for example `job_id` and `executed_sql` (OKF v0.3 §10.2)." ;
+    rdfs:range xsd:string .
+
+okf:usageFrom
+    a owl:DatatypeProperty ;
+    rdfs:label "from" ;
+    rdfs:comment "Start of the window, an OKF timestamp (OKF v0.3 §5)." ;
+    rdfs:range xsd:string .
+
+okf:usageTo
+    a owl:DatatypeProperty ;
+    rdfs:label "to" ;
+    rdfs:comment "End of the window, an OKF timestamp (OKF v0.3 §5)." ;
+    rdfs:range xsd:string .
+
+aixf:confidence
+    a owl:DatatypeProperty ;
+    rdfs:label "confidence" ;
+    rdfs:comment "How authoritative the content is (AI-XF v0.6.2 §7.2)." ;
+    rdfs:range aixf:Confidence .
+
+aixf:epistemicSource
+    a owl:DatatypeProperty ;
+    rdfs:label "source" ;
+    rdfs:comment "The epistemic class of the content; distinct from `sources` (AI-XF v0.6.2 §7.2)." ;
+    rdfs:range aixf:EpistemicSource .
+
+aixf:manifestGenerated
+    a owl:DatatypeProperty ;
+    rdfs:label "generated" ;
+    rdfs:comment "When the manifest was generated, an OKF timestamp (AI-XF v0.6.2 §10.3). Written `generated`; not the concept-level `generated` map." ;
+    rdfs:range xsd:string .
+
+aixf:typeVocabulary
+    a owl:DatatypeProperty ;
+    rdfs:label "types" ;
+    rdfs:comment "Location of the `type` vocabulary document (AI-XF v0.6.2 §9.3)." ;
+    rdfs:range xsd:string .
+
+aixf:relVocabulary
+    a owl:DatatypeProperty ;
+    rdfs:label "rels" ;
+    rdfs:comment "Location of the `rel` vocabulary document (AI-XF v0.6.2 §9.3)." ;
+    rdfs:range xsd:string .
+
+aixf:conceptCount
+    a owl:DatatypeProperty ;
+    rdfs:label "concepts" ;
+    rdfs:comment "The number of concepts in the bundle (AI-XF v0.6.2 §10.3)." ;
+    rdfs:range xsd:integer .
+
+aixf:bundleSource
+    a owl:DatatypeProperty ;
+    rdfs:label "source" ;
+    rdfs:comment "Where the bundle comes from (AI-XF v0.6.2 §9.5)." ;
+    rdfs:range aixf:BundleSourceKind .
+
+aixf:repo
+    a owl:DatatypeProperty ;
+    rdfs:label "repo" ;
+    rdfs:comment "The git repository URL, for `source: git` (AI-XF v0.6.2 §9.5)." ;
+    rdfs:range xsd:string .
+
+aixf:ref
+    a owl:DatatypeProperty ;
+    rdfs:label "ref" ;
+    rdfs:comment "The exact git commit, or the OCI reference, held; a string (quote an all-digit SHA) (AI-XF v0.6.2 §9.5)." ;
+    rdfs:range xsd:string .
+
+aixf:subdir
+    a owl:DatatypeProperty ;
+    rdfs:label "subdir" ;
+    rdfs:comment "The bundle root relative to the repository root, for git sources (AI-XF v0.6.2 §9.5)." ;
+    rdfs:range xsd:string .
+
+aixf:path
+    a owl:DatatypeProperty ;
+    rdfs:label "path" ;
+    rdfs:comment "The bundle root relative to the federation manifest, for path sources (AI-XF v0.6.2 §9.5)." ;
+    rdfs:range xsd:string .
+
+aixf:digest
+    a owl:DatatypeProperty ;
+    rdfs:label "digest" ;
+    rdfs:comment "The OCI artifact's manifest digest, for `source: oci` (AI-XF v0.6.2 §9.5)." ;
+    rdfs:range xsd:string .
+
+okf:ConceptStatus
+    a rdfs:Datatype ;
+    rdfs:label "ConceptStatus" ;
+    rdfs:comment "Lifecycle state of a concept (OKF v0.3 §5.4). Absent means `stable`. A value outside this list is kept, is not `stable`, and is reported as a warning (open vocabulary, OKF v0.3 §11.2 rule 4)." ;
+    owl:equivalentClass xsd:string ;
+    rdfs:comment "Open vocabulary; known values: draft, stable, deprecated" .
+
+aixf:Confidence
+    a rdfs:Datatype ;
+    rdfs:label "Confidence" ;
+    rdfs:comment "How authoritative the content is, independent of who verified it (AI-XF v0.6.2 §7.2). An asserted signal; rank on derived signals first." ;
+    owl:equivalentClass [ a rdfs:Datatype ; owl:oneOf ( "high" "medium" "low" ) ] .
+
+aixf:EpistemicSource
+    a rdfs:Datatype ;
+    rdfs:label "EpistemicSource" ;
+    rdfs:comment "The epistemic class of the content (AI-XF v0.6.2 §7.2)." ;
+    owl:equivalentClass [ a rdfs:Datatype ; owl:oneOf ( "primary" "secondary" "synthesis" "external" ) ] .
+
+aixf:LinkState
+    a rdfs:Datatype ;
+    rdfs:label "LinkState" ;
+    rdfs:comment "Lifecycle of a `contradicts` edge (AI-XF v0.6.2 §6.5). A `contradicts` edge with no `state` is `open`; consumers ignore `state` on other rels." ;
+    owl:equivalentClass [ a rdfs:Datatype ; owl:oneOf ( "open" "resolved" ) ] .
+
+aixf:ResolutionOutcome
+    a rdfs:Datatype ;
+    rdfs:label "ResolutionOutcome" ;
+    rdfs:comment "How a contradiction was settled (AI-XF v0.6.2 §6.5)." ;
+    owl:equivalentClass [ a rdfs:Datatype ; owl:oneOf ( "superseded" "reconciled" "both-stand" ) ] .
+
+aixf:BundleSourceKind
+    a rdfs:Datatype ;
+    rdfs:label "BundleSourceKind" ;
+    rdfs:comment "Where a federated bundle comes from (AI-XF v0.6.2 §9.5, Appendix C)." ;
+    owl:equivalentClass [ a rdfs:Datatype ; owl:oneOf ( "git" "path" "oci" ) ] .
+
+aixf:RelationshipType
+    a rdfs:Datatype ;
+    rdfs:label "RelationshipType" ;
+    rdfs:comment "The `rel` vocabulary of typed links (AI-XF v0.6.2 §6.2): the core values with their inverses, and the registered extension rels. Custom lowercase kebab-case values are allowed and read as `relates-to`, so this is an open vocabulary (unknown values produce a warning). Annotation `inverse` names the inverse rel (§6.3); `symmetric: true` marks rels that are their own inverse; `registered_extension: true` marks the registered extension rels." ;
+    owl:equivalentClass xsd:string ;
+    rdfs:comment "Open vocabulary; known values: relates-to, part-of, has-part, depends-on, depended-on-by, references, referenced-by, derived-from, source-of, supersedes, superseded-by, contradicts, supports, supported-by, merged-into, merged-from, split-from, split-into, imported, exported-to, authored-by, author-of, describes, described-by, depicts, depicted-in, remediates, remediated-by, discusses, discussed-in" .
+

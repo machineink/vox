@@ -1,31 +1,86 @@
 ---
 type: Decision
-title: "Decision: The Cat Family (25 Cats, Shared Cat Props and Emotes)"
-description: "Cats as one family of 25 models told apart by coat; their outfits became wearables any character can wear (2026-12-19, decisions/wearable-outfits); six shared cat emotes and their props live in every cat model, plus two emotes of the outfit each was first made in."
-tags: [decision, avatars, cats, emotes, props, assets]
-generated: { by: agent/mcp, at: "2026-12-20T04:21:36Z" }
+id: cat-family
+title: The cat family
+description: Twenty-five cats shown as one character family and told apart by coat. Each model carries six shared cat emotes and two from the outfit it was first made in.
+tags:
+  - avatars
+  - cats
+  - emotes
+  - assets
+generated:
+  by: pi-agent/claude-sonnet-5-6
+  at: 2026-12-30T16:00:00Z
 status: stable
+sources:
+  - id: s1
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_cats.py#L1-L15"
+    title: The cat builder's rules
+  - id: s2
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/characters.json#L319-L345"
+    title: Family and coat fields
+  - id: s3
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/cat-family.md
+    title: "Old note: the request and choices"
+  - id: s4
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/wardrobe.json#L195-L220"
+    title: Cat props as wardrobe items
+  - id: s5
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/review/avatar_pr.py#L106-L130"
+    title: The avatar checks
+  - id: s6
+    resource: https://github.com/machineink/vox/tree/790d02c0d2bc08ca76983663abfefeadf74a093d/assets/models
+    title: The cat models
+  - id: s7
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/outfits.rs#L1-L16"
+    title: Accounts that were a cat in an outfit
+links:
+  - rel: relates-to
+    to: wearable-outfits
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: character-catalogue
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: add-an-avatar
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+x-vox-state: built
 ---
 
-# Decision: The Cat Family
+# Decision
 
-Asked for (2026-12-01): alternative outfits for the cats, at least 24 different cats, props they can all use, and special emotes such as eating tuna.
+Asked for on 2026-12-01: at least 24 different cats with outfits, shared props and special emotes such as eating tuna.[^s3]
 
-**Changed 2026-12-19** ([Wearable outfits](wearable-outfits.md)): the outfits were cut out of the cats as `body` wardrobe items any character can wear (`tools/assets/build_outfits.py`). Each cat is now its bare coat (`Orange tabby cat`, with `coat` in `data/characters.json`); the model ids stay, and accounts that were a cat in an outfit were given that outfit and its hat once. Each cat keeps the two emotes of the outfit it was first made in.
+- One model per cat, grouped as family `cat`, so the character picker shows the family once. The grey tabby keeps the id `cat`; the other 24 keep `cat_<outfit>` ids.[^s2]
+- Six emotes are clips baked into every cat, with their props: Tuna snack, Catch a fish, Yarn ball, If I fits, Laser chase and Catnip.[^s1]
+- Each cat has two more emotes from its first outfit, eight in all.[^s1]
+- The tuna, fish, yarn and catnip mouse are also hand items any character can hold.[^s4]
 
-## What was decided
-- **One family, one model per cat.** Grouped in `data/characters.json` as family `cat` ("Cat"), so the character picker shows the family once. The classic grey tabby keeps the id `cat`; 24 more are `cat_<outfit>` ids, each on a different coat. Built by `tools/assets/build_cats.py`.
-- **Shared emotes are clips in every cat.** Emotes are clip names (the emote wheel and F9-F12 play a model's own clips), so the six cat emotes (Tuna snack, Catch a fish, Yarn ball, If I fits, Laser chase, Catnip) and their props (tuna can, fish, yarn, box, laser dots, catnip mouse) are baked into each cat. No engine change was needed.
-- **Eight own clips per cat**, the avatar limit (`tools/review/avatar_pr.py`): Tuna snack first, the outfit's two, then the other five shared ones. The classic cat keeps Knock it over and Hiss.
-- **Floor props hang off `Rig`**, not a joint, so the box and laser dots stay put while the cat hops and pounces.
-- **Anyone can hold the cat props**: tuna, fish, yarn and catnip mouse are wardrobe hand items (`assets/props/cats/`).
-- **Dark faces are lightened a shade** (`light_face`) so the face kit's dark eyes read on black, tortie, smoke and chocolate coats.
+# Why
 
-## Costs and open points
-- Each cat model is about 4 MB (the 124 shared clips), so the family adds about 100 MB to `assets/models/` and the Steam depot. Sharing clips across models would need an engine change.
-- The family has combined review sheets (`docs/avatar/cat-family.png`, `cat-emotes.png`, `cat-outfit-poses.png`) and the outfits one (`docs/avatar/outfits-sheet.png`).
+Emotes are a model's own clips, so putting them in each model needed no engine change.[^s3]
 
-# Related Concepts
-- [Characters, Props, Sets and Content Licences](../project/characters-and-content.md): the characters, cats included
-- [Asset Pipeline](../architecture/asset-pipeline.md): where `build_cats.py` fits
-- [Wearable outfits](wearable-outfits.md): the outfits cut out of the cats
+# Today
+
+On 2026-12-19 the outfits were cut out as [wearable outfits](wearable-outfits.md). Each cat is now a bare coat with a `coat` name such as "Orange tabby"; model ids did not change, and each cat kept its two outfit emotes.[^s1][^s2] The directory gives accounts that were a cat in an outfit that outfit and its hat, once.[^s7]
+
+Each model is about 4 MB, because it carries its own copy of the shared clips, so the family is about 100 MB.[^s3][^s6]
+
+Older notes and the builder's comment call eight own clips the limit for an avatar. The review check now allows 25, under 8 MB a model.[^s1][^s5]
+
+[^s1]: [The cat builder's rules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_cats.py#L1-L15)
+[^s2]: [Family and coat fields](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/characters.json#L319-L345)
+[^s3]: [Old note: the request and choices](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/cat-family.md)
+[^s4]: [Cat props as wardrobe items](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/wardrobe.json#L195-L220)
+[^s5]: [The avatar checks](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/review/avatar_pr.py#L106-L130)
+[^s6]: [The cat models](https://github.com/machineink/vox/tree/790d02c0d2bc08ca76983663abfefeadf74a093d/assets/models)
+[^s7]: [Accounts that were a cat in an outfit](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/outfits.rs#L1-L16)
+
+## Related
+
+- relates-to: [Outfits any body can wear](wearable-outfits.md)
+- relates-to: [Characters](../content/character-catalogue.md)
+- relates-to: [Add an avatar](../playbooks/add-an-avatar.md)
