@@ -41,8 +41,8 @@ pub(super) fn page(panel: &mut ChildSpawnerCommands, menus: &Menus, e: &EmoteSet
     let slot = menus.emote_slot.min(EMOTE_SLOTS - 1);
     let group = menus.emote_group.min(groups().len() - 1);
     panel.spawn(text("Hold B, or D-pad left on a controller, for the wheel. Choose a place in it, then an emote to put there.", style, 14.0, QUIET));
-    panel.spawn(Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(24.0), align_items: AlignItems::Start, ..default() }).with_children(|both| {
-        both.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), width: Val::Px(200.0), flex_shrink: 0.0, ..default() }).with_children(|col| {
+    panel.spawn(Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(24.0), align_items: AlignItems::Start, max_width: Val::Vw(84.0), ..default() }).with_children(|both| {
+        both.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), width: Val::Px(190.0), flex_shrink: 0.0, ..default() }).with_children(|col| {
             for (i, name) in e.slots.iter().enumerate() {
                 let c = Choice::EmoteSlot(i);
                 let b = col.spawn(choice(c, Node { justify_content: JustifyContent::FlexStart, ..button_node() })).with_children(|b| {
@@ -55,7 +55,8 @@ pub(super) fn page(panel: &mut ChildSpawnerCommands, menus: &Menus, e: &EmoteSet
             }).id();
             note(b, Choice::EmotePlay);
         });
-        both.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(12.0), width: Val::Px(620.0), ..default() }).with_children(|col| {
+        // this side gives way in a narrow window, and its buttons wrap
+        both.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(12.0), width: Val::Px(620.0), flex_shrink: 1.0, min_width: Val::Px(0.0), ..default() }).with_children(|col| {
             let wrap = || Node { flex_direction: FlexDirection::Row, flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(6.0), row_gap: Val::Px(6.0), ..default() };
             col.spawn(wrap()).with_children(|r| {
                 for (g, name) in groups().into_iter().enumerate() {
