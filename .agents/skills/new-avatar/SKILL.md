@@ -8,7 +8,7 @@ compatibility: Python 3 with numpy and Pillow; Node 22 with tools/review's packa
 
 An avatar is a model on the shared block rig, built by code in `tools/assets/build_animals.py`:
 voxel body parts on the rig's joints, a head with the shared face kit (eyes, brows, mouth),
-optional props, and a few clips of its own. It then plays all 124 shared clips (100 body, 24 face)
+optional props, and a few clips of its own. It then plays all 89 shared clips (65 body, 24 face)
 and lip sync. The worked example is the capybara (`capybara()` and its clips in that file).
 
 The whole process, and the pull request format, is in `docs/avatar/avatar-workflow.md`. Read

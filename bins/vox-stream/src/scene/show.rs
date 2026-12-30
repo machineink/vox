@@ -36,17 +36,8 @@ pub fn set_for(model: &str) -> Option<&'static str> {
     Some(match m {
         "roasted_medic" => "hospital",
         "roasted_cook" => "diner",
-        "roasted_garbage" | "roasted_miami" | "riot_a" | "riot_b" | "roasted_riot" | "officer"
-        | "plainclothes" => "night",
-        "reporter" | "staffer" => "newsroom",
-        "rally_hat" | "rally_sign" | "roasted_army" => "rally",
-        _ if m.starts_with("senator")
-            || m.starts_with("rep")
-            || m.starts_with("agent")
-            || ["president", "vice_president", "judge", "executive"].contains(&m) =>
-        {
-            "pressroom"
-        }
+        "roasted_garbage" | "roasted_miami" | "roasted_riot" => "night",
+        "roasted_army" => "rally",
         _ => return None,
     })
 }
@@ -327,7 +318,7 @@ pub fn update(
     for (k, (_, e)) in show.row.iter().enumerate() {
         if let Ok(mut p) = puppets.get_mut(*e) {
             p.want = if Some(*e) == next {
-                "Rally chant"
+                "Fist up"
             } else if ((now * 0.3 + k as f32) as u32) % 5 == 0 {
                 "Emotes"
             } else {
@@ -354,7 +345,7 @@ mod tests {
             );
         }
         assert_eq!(set_for("models/roasted_medic.glb"), Some("hospital"));
-        assert_eq!(set_for("models/senator_plum.glb"), Some("pressroom"));
+        assert_eq!(set_for("models/roasted_army.glb"), Some("rally"));
         assert_eq!(set_for("models/dog.glb"), None);
         let mut s = Show::new("none".into(), false, false);
         assert_eq!(s.current_set("models/roasted_cook.glb"), None);

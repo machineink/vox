@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Roasted peanut series: one roasted, salted peanut in six outfits, each with its own hand props and
-five poses, on the shared block rig (so the 100 body clips and 24 face clips work too).
+five poses, on the shared block rig (so the 65 body clips and 24 face clips work too).
 
     python3 tools/assets/build_roasted.py        # assets/models/roasted_*.glb, assets/props/roasted/*.glb, source/vox/...
 """

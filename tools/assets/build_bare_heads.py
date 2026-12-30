@@ -11,7 +11,7 @@ then swaps it in (src/wardrobe.rs). Hat heights go to data/bare_heads.json.
     python3 tools/assets/build_bare_heads.py           # updates assets/models/*.glb and data/bare_heads.json
     python3 tools/assets/build_bare_heads.py --preview out.png   # front/side views, before and after
 
-Helmeted characters (riot_a, riot_b, roasted_riot) keep their helmets: under those there is no
+The roasted riot officer keeps his helmet: under it there is no
 head to show.
 """
 import io
@@ -32,10 +32,6 @@ SHELL = ["cc9654", "a06c36", "cc9654", "805026", "cc9654"]
 PEANUT = ["deba80", "be9660", "deba80", "c8a068"]
 # model: (headwear colours, first row of the band, fill colours)
 HEADWEAR = {
-    "executive": (["121216", "1a1a1e", "96969c"], 9, ["261c18"]),
-    "officer": (["1e2848", "e8b923", "1a1a1e"], 9, ["1a1a1e"]),
-    "rally_hat": (["beaa78", "96845a"], 8, ["e8e8e4"]),
-    "rally_sign": (["283878", "f8f8f6"], 9, ["e2be6e"]),
     "roasted_army": (["566234", "3e4826"], 9, SHELL),
     "roasted_cook": (["f8f8f4", "c82c2c"], 10, SHELL),
     "roasted_garbage": (["e86e1e"], 10, SHELL),

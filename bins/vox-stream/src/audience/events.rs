@@ -212,7 +212,7 @@ pub fn update(
             t.translation = r.to;
             t.rotation = t.rotation.slerp(Quat::IDENTITY, 0.15);
             let c = ((s - RUN_IN + r.hop) as u32) % 3;
-            p.want = ["Victory", "Rally chant", "Jump"][c as usize].into();
+            p.want = ["Victory", "Fist up", "Jump"][c as usize].into();
             p.speed = 1.0;
             p.face = ["eyes_wide", "brows_raised", "mouth_open"];
         } else if s < RUN_IN + CHEER + RUN_OUT {

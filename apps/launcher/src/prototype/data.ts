@@ -45,10 +45,6 @@ const cat = (id: string, coat: string, skin: string, accent: string): Being => (
 
 export const BEINGS: Being[] = [
   { id: "blue", name: "Blue", group: "Main", species: "dog", shape: "standard", skin: "#7f8a9c", accent: "#f2f2ee" },
-  { id: "senator", name: "Senator", group: "Cast", species: "human", shape: "standard", skin: "#e0b48e", accent: "#8a8f99" },
-  { id: "reporter", name: "Reporter", group: "Cast", species: "human", shape: "standard", skin: "#b07b58", accent: "#2b1c14" },
-  { id: "staffer", name: "Staffer", group: "Cast", species: "human", shape: "standard", skin: "#f0c8a4", accent: "#c9893a" },
-  { id: "officer", name: "Officer", group: "Cast", species: "human", shape: "wide", skin: "#8c5a3c", accent: "#1d1a1c" },
   { id: "dog", name: "Dog", group: "Animals", species: "dog", shape: "standard", skin: "#c48a4a", accent: "#f4e2c4" },
   { id: "donkey", name: "Donkey", group: "Animals", species: "donkey", shape: "standard", skin: "#8b8580", accent: "#e8e2d8" },
   { id: "capybara", name: "Yuzu the capybara", group: "Animals", species: "capybara", shape: "wide", skin: "#a8744a", accent: "#7a5232" },
@@ -201,7 +197,7 @@ export interface Look {
 export const LOOKS: Look[] = [
   { name: "Kitchen", being: "cat_orange_tabby", worn: { body: "chef", hat: "toque", neck: "neckerchief_red", hand: "whisk" } },
   { name: "Up there", being: "blue", worn: { body: "astronaut", hat: "bubble_helmet", back: "backpack" } },
-  { name: "Holiday", being: "senator", worn: { body: "elf_suit", hat: "santa", neck: "scarf", hand: "candy_cane" } },
+  { name: "Holiday", being: "dog", worn: { body: "elf_suit", hat: "santa", neck: "scarf", hand: "candy_cane" } },
 ];
 
 // ---- the inventory options (section 6 of the design doc)

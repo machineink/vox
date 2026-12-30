@@ -74,8 +74,8 @@ assets/sounds/button_click.wav
 assets/sounds/thud.wav
 
 # Characters: every .glb at the top of assets/models/. data/characters.json names each one, and
-# a player's token names a character from it. The client's fallback and default are
-# models/blue.glb and models/reporter.glb (bins/vox-client/src/lib.rs, vox-core/src/auth.rs).
+# a player's token names a character from it. The client's fallback and default is
+# models/blue.glb (bins/vox-client/src/lib.rs, vox-core/src/auth.rs).
 assets/models/*.glb
 
 # Props: the hats and held props that data/wardrobe.json names (the client puts them on a

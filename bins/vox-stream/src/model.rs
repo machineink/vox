@@ -76,7 +76,7 @@ pub(super) fn build_graph_when_loaded(
     let Some(gltf) = av.gltf.as_ref().and_then(|h| gltfs.get(h)) else {
         return;
     };
-    // Every named clip in file order; the character's own clips are the ones from file index 100.
+    // Every named clip in file order; the character's own clips are the ones after the shared ones.
     let mut graph = AnimationGraph::new();
     let mut clips = HashMap::new();
     let mut own = vec![];
@@ -84,7 +84,7 @@ pub(super) fn build_graph_when_loaded(
     for c in vox_world::clips::add_clips(&mut graph, gltf, |_| true) {
         if !c.name.starts_with("Face: ") {
             order.push(c.name.clone());
-            if c.index >= 100 {
+            if c.index >= crate::face::SHARED_BODY_CLIPS {
                 own.push(c.name.clone());
             }
         }

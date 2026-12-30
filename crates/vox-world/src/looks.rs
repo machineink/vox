@@ -54,10 +54,6 @@ pub fn all_installed() -> Vec<&'static InstalledPack> {
     v
 }
 
-/// A character the game no longer has, and who stands in for him. A sign-in token made before he
-/// went can name him for a day, and an older client for longer.
-const RETIRED: (&str, &str) = ("models/scene_all.glb", "models/blue.glb");
-
 /// The asset path of a model id: a path stays as it is (a retired character's is his stand-in's); `<pack>:<character>@<hash>` is that pack's
 /// character if installed. `None` for a pack character this client does not have.
 pub fn model_asset(model: &str) -> Option<String> {
@@ -66,7 +62,7 @@ pub fn model_asset(model: &str) -> Option<String> {
             let c = installed(pack, hash)?.characters.get(item)?;
             Some(files::look_asset_path(hash, &c.file))
         }
-        _ if model == RETIRED.0 => Some(RETIRED.1.to_string()),
+        _ if vox_dist::look::is_retired(model) => Some(vox_dist::look::STAND_IN.to_string()),
         _ => Some(model.to_string()),
     }
 }

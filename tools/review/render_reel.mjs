@@ -18,7 +18,7 @@ const args = process.argv.slice(2);
 const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
 const id = args[0], out = path.resolve(args[1] ?? `${id}-reel.mp4`);
 const fps = +opt('--fps', 24);
-const SHARED = 124;
+const SHARED = 89;
 const model = path.join(root, 'assets/models', `${id}.glb`);
 const glb = fs.readFileSync(model);
 const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString());

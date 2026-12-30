@@ -368,7 +368,7 @@ mod tests {
         let claims = Claims {
             account: 7,
             name: "Sam".into(),
-            character: Character { model: "models/judge.glb".into(), wear: vec![] },
+            character: Character { model: "models/dog.glb".into(), wear: vec![] },
             issued: 0,
             expires: 86_400,
         };

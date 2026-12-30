@@ -190,7 +190,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
 <div id="s" role="status"></div>
 <script>
 const F=["Neutral","Happy","Angry","Sad","Surprised","Smug","Suspicious","Nervous","Rage","KO"];
-const G=["Emotes","Victory","Rally chant","Rally dance","Hit reaction (heavy)","Knockdown and get up","Jab","Cover up"];
+const G=["Emotes","Victory","Fist up","Coin grab","Hit reaction (heavy)","Knockdown and get up","Jab","Cover up"];
 const $=id=>document.getElementById(id);
 const mk=(host,label,cmd,id)=>{const b=document.createElement('button');b.textContent=label;b.dataset.c=cmd;if(id)b.id=id;host.appendChild(b);return b;};
 F.forEach((n,i)=>mk($('faces'),`${(i+1)%10} ${n}`,'face:'+i,'f-'+i));

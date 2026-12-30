@@ -640,7 +640,7 @@ mod tests {
     fn clip_keys_match_how_brains_name_clips() {
         assert_eq!(clip_key("Water the plants"), "water_the_plants");
         assert_eq!(clip_key("Face: Grin"), "face_grin");
-        assert_eq!(clip_key("3 a.m. posting"), "3_a_m_posting");
+        assert_eq!(clip_key("3 a.m. walk"), "3_a_m_walk");
         assert_eq!(clip_key("Idle (long)"), "idle_long");
         assert_eq!(clip_key("wave"), "wave");
     }
@@ -729,7 +729,7 @@ mod tests {
         assert_eq!(model_path(""), None);
         assert_eq!(model_path(&"a".repeat(65)), None);
         assert_eq!(model_path(&"a".repeat(64)).as_deref(), Some(format!("models/{}.glb", "a".repeat(64)).as_str()));
-        assert_eq!(model_path("agent_buzz").as_deref(), Some("models/agent_buzz.glb"));
+        assert_eq!(model_path("cat_chef").as_deref(), Some("models/cat_chef.glb"));
         assert_eq!(model_path("pack-villager").as_deref(), Some("models/pack-villager.glb"));
         assert_eq!(model_path("a.b"), None);
     }

@@ -29,7 +29,7 @@ OUT = ROOT / "data" / "surfaces.json"
 # the cat family (tools/assets/build_cats.py) is cat.glb and cat_*.glb
 ANIMALS = {"blue", "cat", "dog", "donkey", "rhino", "capybara"} | {p.stem for p in (ROOT / "assets" / "models").glob("cat_*.glb")}
 # helmets and visors would read as hair (the knight cat's helm, the astronaut cat's glass bubble); the peanuts' shells aren't hair or cloth; the Brain's jar lid isn't hair; Pub is bald, so his skin would read as hair
-SKIP = {"cat_astronaut", "cat_knight", "brain", "pub", "peanut", "rally_sign", "officer", "riot_a", "riot_b", "roasted_army", "roasted_cook", "roasted_garbage", "roasted_medic", "roasted_miami", "roasted_riot"}
+SKIP = {"cat_astronaut", "cat_knight", "brain", "pub", "peanut", "roasted_army", "roasted_cook", "roasted_garbage", "roasted_medic", "roasted_miami", "roasted_riot"}
 
 
 def faces(path):

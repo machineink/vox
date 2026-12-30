@@ -26,10 +26,10 @@ if (!id || !/^[a-z][a-z0-9_]{1,31}$/.test(id)) {
 const model = path.join(root, 'assets/models', `${id}.glb`);
 const out = path.resolve(process.argv[3] ?? path.join(root, 'docs/avatar', `${id}-poses.png`));
 
-// the avatar's own clips (after the 124 shared ones), with their lengths
+// the avatar's own clips (after the 89 shared ones), with their lengths
 const glb = fs.readFileSync(model);
 const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString());
-const SHARED = 124;
+const SHARED = 89;
 const own = (json.animations ?? []).slice(SHARED).map(a => a.name);
 if (!own.length) {
   console.error(`${id} has no clips of its own (after the ${SHARED} shared ones)`);

@@ -4,13 +4,16 @@
 use crate::*;
 
 pub(crate) use vox_world::pose::FACE_PARTS;
+/// How many body clips every character shares (assets/models/variants/rig.glb). The face clips come
+/// next in the file, then the character's own.
+pub(crate) const SHARED_BODY_CLIPS: usize = 65;
 /// Gestures on F1-F8, looked up by clip name; missing ones are skipped. F9-F12 play the
-/// character's own clips (the ones after the 100 shared clips).
+/// character's own clips (the ones after the shared clips).
 pub(crate) const GESTURES: [&str; 8] = [
     "Emotes",
     "Victory",
-    "Rally chant",
-    "Rally dance",
+    "Fist up",
+    "Coin grab",
     "Hit reaction (heavy)",
     "Knockdown and get up",
     "Jab",

@@ -22,6 +22,24 @@ use crate::Error;
 
 /// The six places an item can be worn. One item per slot.
 pub const SLOTS: [&str; 6] = ["hat", "face", "hand", "body", "back", "neck"];
+/// Characters the game no longer has, by the name of their model: the first main character
+/// (`scene_all`) and the cast of officials, police and rally-goers, all removed on 2026-12-30.
+const RETIRED: [&str; 26] = [
+    "scene_all", "agent_buzz", "agent_bun", "agent_shaved", "executive", "judge", "officer",
+    "plainclothes", "president", "vice_president", "rally_hat", "rally_sign", "reporter",
+    "representative", "rep_beard", "rep_cream", "rep_open_collar", "rep_ginger", "riot_a",
+    "riot_b", "senator", "senator_glasses", "senator_plum", "senator_bob", "senator_tan",
+    "staffer",
+];
+/// Who a removed character becomes: Blue, the main character.
+pub const STAND_IN: &str = "models/blue.glb";
+
+/// Whether `model` (`models/<name>.glb`) is a character the game no longer has. A sign-in token made
+/// before he went names him for a day, and an older client for longer.
+pub fn is_retired(model: &str) -> bool {
+    model.strip_prefix("models/").and_then(|m| m.strip_suffix(".glb")).is_some_and(|m| RETIRED.contains(&m))
+}
+
 /// Most items a character wears at once: one per slot.
 pub const WEAR_MAX: usize = SLOTS.len();
 /// Longest a worn id may be, in bytes (`<pack>:<item>@<64 hex>`). The list sits in a signed token.
@@ -866,6 +884,15 @@ pub(crate) mod tests {
         for slot in SLOTS {
             assert!(parse_wardrobe(good.replace(r#""slot":"hat""#, &format!(r#""slot":"{slot}""#)).as_bytes()).is_ok());
         }
+    }
+
+    #[test]
+    fn a_removed_character_is_retired_and_the_rest_are_not() {
+        assert!(is_retired("models/scene_all.glb") && is_retired("models/judge.glb"));
+        assert!(!is_retired(STAND_IN) && !is_retired("models/roasted_riot.glb") && !is_retired("judge") && !is_retired("pack:judge@00"));
+        let c: serde_json::Value = serde_json::from_str(include_str!("../../../data/characters.json")).unwrap();
+        let models: Vec<&str> = c["characters"].as_array().unwrap().iter().filter_map(|c| c["model"].as_str()).collect();
+        assert!(models.contains(&STAND_IN) && !models.iter().any(|m| is_retired(m)));
     }
 
     #[test]

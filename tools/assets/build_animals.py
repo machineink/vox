@@ -3,9 +3,9 @@
 The cats (the classic cat and its family) are built by build_cats.py, the peanuts by build_roasted.py.
 
 Starts from the plain rig (assets/models/variants/rig.glb: grey boxes, the shared clips and face parts) so every character
-keeps the same node tree, the 100 body clips, the 24 face clips and the swappable face parts. Each
+keeps the same node tree, the 65 body clips, the 24 face clips and the swappable face parts. Each
 animal replaces the body meshes with its own voxels (5 cm), moves the mouth onto its snout, adds a
-Tail joint (animated in every clip), and appends its own clips after index 123.
+Tail joint (animated in every clip), and appends its own clips after index 88.
 
     python3 tools/assets/build_animals.py            # writes assets/models/<name>.glb and source/vox/characters/<name>.vox
 """
