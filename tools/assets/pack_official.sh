@@ -72,7 +72,7 @@ done
 # The plan. PLAN rows are (source folder, pack folder, how to read it, lower-case names?):
 #   "json"  the *.json files at the top of the folder
 #   "glb"   the *.glb files at the top of the folder (the depot's assets/models/*.glb; variants/
-#           and early/ are not shipped, so they are not read)
+#           is not shipped, so it is not read)
 #   "tree"  every file under the folder, as the depot ships the whole folder
 # FILES rows are single files the depot ships: (source, pack path). A markdown file is packed only
 # when FILES names it (the credits); any other markdown file is listed as skipped.

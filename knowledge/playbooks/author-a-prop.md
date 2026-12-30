@@ -8,8 +8,8 @@ tags:
   - props
   - assets
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-30T20:30:00Z
 status: stable
 sources:
   - id: s1
@@ -54,6 +54,9 @@ sources:
   - id: s14
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/props.md#L224-L230"
     title: The designed contact sheet review
+  - id: s90
+    resource: "https://github.com/machineink/vox/blob/85c0461c31a347cd04ce8e991b215895f04ce3d2/data/wardrobe.json"
+    title: What can be held
 links:
   - rel: derived-from
     to: props-hybrid-authoring
@@ -95,7 +98,7 @@ cargo run -p vox-props -- --source source/props --out data/props
 
 # What not to add
 
-The politically specific Vox Stream props (placards, vote cards, rally signs) stay with Vox Stream. Do not import them into the shared prop library until the open product question about that material is settled.[^s11]
+Keep politically specific props out of the shared prop library.[^s11] The placards, vote cards and similar props Vox Stream had were removed on 2026-12-30 with the characters who used them. A picket sign is still in the wardrobe.[^s90]
 
 # Checks
 
@@ -123,6 +126,7 @@ Placing, collision, light and motion are built. The design note says the other b
 [^s12]: [No behaviour field, and none written](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-props/src/lib.rs#L36-L136)
 [^s13]: [vox-forge is not built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L292-L295)
 [^s14]: [The designed contact sheet review](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/props.md#L224-L230)
+[^s90]: [What can be held](https://github.com/machineink/vox/blob/85c0461c31a347cd04ce8e991b215895f04ce3d2/data/wardrobe.json)
 
 ## Related
 

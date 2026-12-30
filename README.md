@@ -19,7 +19,7 @@ expect rough edges.
   wildlife. Ember, Lumen, the Moon, the Dark Sea and an orbital station are a doorway away.
 - **Take a quest.** The Warden in the yard sends you into a generated crypt. Fight its monsters and
   the Crypt Lord in real time, pick up loot, and come back to be paid.
-- **Be someone.** 67 characters, with outfits, hats and things to hold that any of them can wear.
+- **Be someone.** 41 characters, with outfits, hats and things to hold that any of them can wear.
 - **Play with friends.** Nearby and party voice, friends, groups, raid parties and invite links.
 - **Make your own worlds.** Edit a running world in the browser, script it in Luau, add content
   packs, and link worlds with doorways.

@@ -432,7 +432,7 @@ pub fn step(
         } else if hit {
             "Brace"
         } else if party {
-            "Rally dance"
+            "Fist up"
         } else if now < c.wave_until {
             "Victory"
         } else {
@@ -538,10 +538,10 @@ mod tests {
     #[test]
     fn me_picks_a_character_and_signs_show_subs() {
         let models: Vec<(String, String)> = [
-            ("Lead", "models/scene_all.glb"),
+            ("Blue", "models/blue.glb"),
             ("Dog", "models/dog.glb"),
-            ("Senator bob", "models/senator_bob.glb"),
-            ("Senator", "models/senator.glb"),
+            ("Cat chef", "models/cat_chef.glb"),
+            ("Cat", "models/cat.glb"),
         ]
         .iter()
         .map(|(a, b)| (a.to_string(), b.to_string()))
@@ -551,17 +551,17 @@ mod tests {
             Some("models/dog.glb")
         );
         assert_eq!(
-            pick_of("!me Senator", &models).as_deref(),
-            Some("models/senator.glb"),
+            pick_of("!me Cat", &models).as_deref(),
+            Some("models/cat.glb"),
             "an exact name beats a longer one"
         );
         assert_eq!(
-            pick_of("!me senator_bob", &models).as_deref(),
-            Some("models/senator_bob.glb")
+            pick_of("!me cat_chef", &models).as_deref(),
+            Some("models/cat_chef.glb")
         );
         assert_eq!(
-            pick_of("!me bo", &models).as_deref(),
-            Some("models/senator_bob.glb")
+            pick_of("!me che", &models).as_deref(),
+            Some("models/cat_chef.glb")
         );
         assert_eq!(pick_of("!me", &models), None);
         assert_eq!(pick_of("!me unicorn", &models), None);

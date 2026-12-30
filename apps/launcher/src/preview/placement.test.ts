@@ -54,9 +54,9 @@ describe("where things sit", () => {
   });
 
   test("the bare head shows only with a hat and only for a character that has one", () => {
-    const bare = { "officer.glb": 0.55 };
-    expect(bareTop(bare, "models/officer.glb", true)).toBe(0.55);
-    expect(bareTop(bare, "models/officer.glb", false)).toBeUndefined();
+    const bare = { "peanut.glb": 0.55 };
+    expect(bareTop(bare, "models/peanut.glb", true)).toBe(0.55);
+    expect(bareTop(bare, "models/peanut.glb", false)).toBeUndefined();
     expect(bareTop(bare, "models/blue.glb", true)).toBeUndefined();
   });
 

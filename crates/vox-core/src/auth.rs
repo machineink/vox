@@ -58,7 +58,7 @@ pub const WORN_ID_MAX: usize = 130;
 /// What someone looks like in a world.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct Character {
-    /// the model, under the assets folder (`models/reporter.glb`)
+    /// the model, under the assets folder (`models/blue.glb`)
     pub model: String,
     /// what they wear, by wardrobe item id (`cowboy`, `shades`), at most one per slot
     pub wear: Vec<String>,
@@ -267,7 +267,7 @@ mod tests {
         Claims {
             account: 7,
             name: "Sam".into(),
-            character: Character { model: "models/reporter.glb".into(), wear: vec!["cowboy".into()] },
+            character: Character { model: "models/blue.glb".into(), wear: vec!["cowboy".into()] },
             issued: now,
             expires: now + LIFETIME,
         }

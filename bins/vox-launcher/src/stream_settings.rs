@@ -113,14 +113,13 @@ fn clean(s: &str) -> String {
 fn check_value(check: Check, value: &str) -> Result<String, String> {
     match check {
         Check::Model => {
-            // the stream's own list (`find_models`): `.glb` files, minus two it hides
+            // the stream's own list (`find_models`): `.glb` files, minus the stepped ones it hides
             let name = value.strip_prefix("models/").unwrap_or(value);
             let ok = name.ends_with(".glb")
                 && name.len() > ".glb".len()
                 && !name.contains(['/', '\\'])
                 && !name.contains("..")
                 && !name.contains("stepped")
-                && name != "character_rigged.glb"
                 && value.chars().count() <= TEXT_MAX;
             if ok {
                 Ok(value.to_string())
@@ -547,7 +546,6 @@ mod tests {
             ("model", "models/dog.exe", false),
             ("model", "models/.glb", false),
             ("model", "models/stepped_dog.glb", false),
-            ("model", "models/character_rigged.glb", false),
             ("twitch_channel", "", true),
             ("twitch_channel", "#Some_Name1", true),
             ("twitch_channel", "bad name", false),

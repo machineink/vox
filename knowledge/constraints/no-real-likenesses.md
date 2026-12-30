@@ -9,8 +9,8 @@ tags:
   - legal
   - avatars
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-30T20:30:00Z
 status: stable
 sources:
   - id: s1
@@ -37,15 +37,12 @@ sources:
   - id: s8
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/check.rs
     title: The prop checker
-  - id: s9
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md#L894-L895"
-    title: The lead character
-  - id: s10
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/lead_manifest.json#L645-L700"
-    title: Lead clips and their speech bubbles
-  - id: s11
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L350"
-    title: The lead's slogan cap
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/bins/vox-directory/src/retired.rs"
+    title: Accounts of a removed character become Blue
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/85c0461c31a347cd04ce8e991b215895f04ce3d2/crates/vox-dist/src/look.rs#L25-L43"
+    title: The list of removed characters
 links:
   - rel: relates-to
     to: character-catalogue
@@ -92,9 +89,9 @@ It applies to new avatars too, including ones a user asks for in an issue.[^s3]
 
 `AGENTS.md` names only Pub. The vehicle design and ADR 0006 record the second exception.[^s1][^s5][^s6]
 
-# An open point
+# Characters removed
 
-The lead, the original main character, wears a red MAGA cap.[^s9] The project document calls it part of the owner's parody game, and the cap was kept off the app icon.[^s11] Some of its speech bubbles, such as "COVFEFE" and "HAMBERDERS", are known phrases of a real US president.[^s10] I found no recorded exception for this. Ask the owner before adding more of that kind of material.
+The first main character, `scene_all`, wore a cap with a political slogan and had clips that quoted a real US president. The owner had him removed on 2026-12-30. The same day the owner had 25 more removed (officials, politicians, police, rally-goers and a business executive with the same slogan on his cap), with 35 shared clips of political satire. Accounts that were any of them become Blue.[^s12][^s15] Do not bring them back.
 
 # How to follow it
 
@@ -110,9 +107,8 @@ The lead, the original main character, wears a red MAGA cap.[^s9] The project do
 [^s6]: [The exception in ADR 0006](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0006-driver-simulated-vehicles.md#L30-L32)
 [^s7]: [Planned prop checks](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/props.md#L213-L222)
 [^s8]: [The prop checker](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/check.rs)
-[^s9]: [The lead character](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md#L894-L895)
-[^s10]: [Lead clips and their speech bubbles](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/lead_manifest.json#L645-L700)
-[^s11]: [The lead's slogan cap](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L350)
+[^s12]: [Accounts of a removed character become Blue](https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/bins/vox-directory/src/retired.rs)
+[^s15]: [The list of removed characters](https://github.com/machineink/vox/blob/85c0461c31a347cd04ce8e991b215895f04ce3d2/crates/vox-dist/src/look.rs#L25-L43)
 
 ## Related
 

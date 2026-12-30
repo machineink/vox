@@ -39,7 +39,7 @@ async def main(out: Path, name: str):
             await pg.click("#go")
             await pg.wait_for_url("**/create", timeout=10000)
             await pg.wait_for_timeout(3000)
-            await pg.click('button[data-model="models/officer.glb"]')
+            await pg.click('button[data-model="models/dog.glb"]')
             await pg.click('#hat button[data-id="crown"]')
             await pg.wait_for_timeout(3000)
             await pg.screenshot(path=str(out / "1_create.png"))

@@ -74,8 +74,8 @@ assets/sounds/button_click.wav
 assets/sounds/thud.wav
 
 # Characters: every .glb at the top of assets/models/. data/characters.json names each one, and
-# a player's token names a character from it. The client's fallback and default are
-# models/blue.glb and models/reporter.glb (bins/vox-client/src/lib.rs, vox-core/src/auth.rs).
+# a player's token names a character from it. The client's fallback and default is
+# models/blue.glb (bins/vox-client/src/lib.rs, vox-core/src/auth.rs).
 assets/models/*.glb
 
 # Props: the hats and held props that data/wardrobe.json names (the client puts them on a
@@ -86,9 +86,8 @@ assets/props/
 # Left out, because the client never loads them (checked by grep of crates/, bins/vox-client/,
 # data/*.json for each path):
 #
-# assets/models/variants/ (9.3 MB): the lead without props and the stepped-timing twins. Only
-#   tools/assets/build_animals.py reads one (as its rig template); no game code does.
-# assets/models/early/ (1.4 MB): the first voxel versions of the lead, before the rig.
+# assets/models/variants/ (2 MB): the plain rig the asset builders start from
+#   (tools/assets/build_animals.py); no game code reads it.
 # assets/sets/ (1.6 MB): Vox Stream's studio sets (bins/vox-stream/src/app/startup.rs,
 #   data/surfaces.json).
 # assets/portraits/ (0.3 MB): the pictures for Vox Stream's audience picker and the site.

@@ -9,12 +9,12 @@ tags:
   - vox
   - vox-stream
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-30T20:30:00Z
 status: stable
 sources:
   - id: s1
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/README.md#L1-L46"
+    resource: "https://github.com/machineink/vox/blob/85c0461c31a347cd04ce8e991b215895f04ce3d2/README.md#L1-L46"
     title: What Vox is, what a player can do
   - id: s2
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L27-L38"
@@ -76,7 +76,7 @@ The version is 0.9.3 and Vox is in alpha.[^s1][^s4]
 
 ## What the shared world has
 
-Building with 160 base blocks, water, fire, snow and circuits; a generated planet (Home) with weather and wildlife; other worlds behind doorways; one quest with a generated crypt and real-time combat; 67 characters; voice chat, friends and raid parties; an editor, Luau scripts and content packs.[^s1]
+Building with 160 base blocks, water, fire, snow and circuits; a generated planet (Home) with weather and wildlife; other worlds behind doorways; one quest with a generated crypt and real-time combat; 41 characters; voice chat, friends and raid parties; an editor, Luau scripts and content packs.[^s1]
 
 Limits stated in the README: one quest and one fighting dungeon, no fighting between players, 24 players to a world on vox.fail, and browser speed on phones and weak graphics chips is not measured.[^s3]
 
@@ -95,7 +95,7 @@ Limits stated in the README: one quest and one fighting dungeon, no fighting bet
 
 The game and the servers share one set of rules, `vox-core`, which has no Bevy. The client predicts your moves and edits, and the server has the last word. Each world runs on its own thread, starts when someone arrives and stops when empty.[^s3][^s5] Libraries are in `crates/`, programs in `bins/`, web apps in `apps/`.[^s5] See [Repository layout](repository-layout.md).
 
-[^s1]: [What Vox is, what a player can do](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/README.md#L1-L46)
+[^s1]: [What Vox is, what a player can do](https://github.com/machineink/vox/blob/85c0461c31a347cd04ce8e991b215895f04ce3d2/README.md#L1-L46)
 [^s2]: [The two products](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L27-L38)
 [^s3]: [Technologies, shape of the system, known limits](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/README.md#L88-L126)
 [^s4]: [Workspace members and version](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml#L1-L11)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The cat family: the classic grey tabby and twenty-four more cats, each its own coat, on the shared
 block rig. Their outfits are wearables any character can put on (build_outfits.py); each cat
-keeps the two emotes of the outfit it was first made in. The rig is shared, so the 100 body clips
+keeps the two emotes of the outfit it was first made in. The rig is shared, so the 65 body clips
 and 24 face clips work on every cat.
 
 Every cat carries the same cat props (a can of tuna, a fish, a ball of yarn, a cardboard box, a

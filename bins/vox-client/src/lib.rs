@@ -212,7 +212,7 @@ impl Start {
             }
         }
         if self.model.is_empty() {
-            self.model = "models/reporter.glb".into();
+            self.model = "models/blue.glb".into();
         }
         self
     }
@@ -1123,7 +1123,7 @@ fn queue_admits(count: usize, bytes: usize, size: usize) -> bool {
 /// hex digits). The test `the_official_pack_is_the_committed_signed_file` checks it against that file,
 /// so a new signed file (signed-packs.md, R6.2) changes this with it.
 #[cfg(any(target_arch = "wasm32", test))]
-const OFFICIAL_VOX_PACK: &str = "381746686ee8f609cfa4321b2c24cdadfe34a107df60426d13fdbd8b036540dc";
+const OFFICIAL_VOX_PACK: &str = "a25570b11c6a88d85638457188a8ffabfe3952b897107113c119002433e91a26";
 
 /// The entry of the manifest `m` for `path`, if the pack holds that file. Its hash names where the
 /// file is fetched from. The pack's paths drop `assets/` (tools/assets/pack_official.sh), so
@@ -1809,17 +1809,17 @@ mod tests {
         let claims = Claims {
             account: 1,
             name: "Sam".into(),
-            character: Character { model: "models/judge.glb".into(), wear: vec!["crown".into()] },
+            character: Character { model: "models/dog.glb".into(), wear: vec!["crown".into()] },
             issued: 0,
             expires: 10,
         };
         let token = auth::sign(&claims, &auth::key_from_seed([1; 32]));
         let s = Start { url: "ws://x/ws".into(), token: Some(token), ..default() }.from_token();
-        assert_eq!((s.name.as_str(), s.model.as_str()), ("Sam", "models/judge.glb"));
+        assert_eq!((s.name.as_str(), s.model.as_str()), ("Sam", "models/dog.glb"));
         assert_eq!(s.wear, vec!["crown"]);
         // nothing to go on: someone to be anyway
         let s = Start { url: "ws://x/ws".into(), ..default() }.from_token();
-        assert_eq!(s.model, "models/reporter.glb");
+        assert_eq!(s.model, "models/blue.glb");
     }
 
     #[test]

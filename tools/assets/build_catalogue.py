@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The character catalogue for the web: who you can be and what you can wear.
 
-Reads the models that have portraits (assets/portraits/<id>.png), their names from
-data/cast_manifest.json, and the wardrobe from bins/vox-avatar/src/character/wardrobe.rs, and writes
+Reads the models that have portraits (assets/portraits/<id>.png), their names from the lists
+below, and the wardrobe from bins/vox-stream/src/character/wardrobe.rs, and writes
 data/characters.json and data/wardrobe.json, which the directory serves to the character
 creator.
 
@@ -14,9 +14,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-cast = {c["id"]: c for c in json.loads((ROOT / "data/cast_manifest.json").read_text())["characters"]}
 GROUPS = {"blue": "Main", "cat": "Animals", "dog": "Animals", "donkey": "Animals", "rhino": "Animals", "peanut": "Animals", "capybara": "Cast", "brain": "Cast", "pub": "Cast", "pub_firefighter": "Cast", "pub_xmas_firefighter": "Cast"}
-NAMES = {"blue": "Blue", "scene_all": "Lead", "peanut": "Peanut", "roasted_miami": "Miami Travis",
+NAMES = {"blue": "Blue", "peanut": "Peanut", "roasted_miami": "Miami Travis",
          "roasted_army": "Army peanut", "roasted_cook": "Fry cook peanut", "roasted_garbage": "Garbage collector peanut",
          "roasted_medic": "Medic peanut", "roasted_riot": "Riot peanut", "capybara": "Yuzu", "brain": "The Brain", "pub": "Pub",
          "pub_firefighter": "Pub (firefighter)", "pub_xmas_firefighter": "Pub (Christmas firefighter)"}
@@ -24,8 +23,7 @@ NAMES = {"blue": "Blue", "scene_all": "Lead", "peanut": "Peanut", "roasted_miami
 # Vox's main character comes first, and is who a new player starts as
 MAIN = "blue"
 # from each builder's note (build_animals.py, build_roasted.py) and docs/avatar/manual.md
-ABOUT = {"scene_all": "The original lead, no longer the main character: red cap, blue overalls over a white undershirt, short brown beard.",
-         "cat": "Grey tabby cat: striped back and crown, white chest and socks, pink nose, whiskers, tall tail.",
+ABOUT = {"cat": "Grey tabby cat: striped back and crown, white chest and socks, pink nose, whiskers, tall tail.",
          "dog": "Golden-furred dog: cream muzzle and paws, floppy brown ears, red bandana with a gold tag.",
          "donkey": "Donkey in a blue blazer over an open-collar white shirt and jeans; tall ears, dark mane, pale muzzle.",
          "rhino": "Rhino in a navy suit, white shirt, red tie and flag pin; big ivory horn, wrinkled grey hide.",
@@ -48,14 +46,7 @@ ABOUT = {"scene_all": "The original lead, no longer the main character: red cap,
 FAMILIES = {
     "peanut": ("Peanut", [("peanut", "Classic"), ("roasted_army", "Army"), ("roasted_cook", "Fry cook"), ("roasted_garbage", "Garbage collector"),
                           ("roasted_medic", "Medic"), ("roasted_miami", "Miami Travis"), ("roasted_riot", "Riot")]),
-    "agent": ("Agent", [("agent_buzz", "Buzz cut"), ("agent_bun", "Bun"), ("agent_shaved", "Shaved head")]),
-    "senator": ("Senator", [("senator", "Blue tie"), ("senator_glasses", "Glasses"), ("senator_plum", "Plum suit"), ("senator_bob", "Silver bob"),
-                            ("senator_tan", "Tan suit")]),
-    "representative": ("Representative", [("representative", "Burgundy blazer"), ("rep_beard", "Beard"), ("rep_cream", "Cream blazer"),
-                                          ("rep_open_collar", "Open collar"), ("rep_ginger", "Ponytail")]),
     "pub": ("Pub", [("pub", "Classic"), ("pub_firefighter", "Firefighter"), ("pub_xmas_firefighter", "Christmas firefighter")]),
-    "riot": ("Riot officer", [("riot_a", "A"), ("riot_b", "B")]),
-    "rally": ("Rally-goer", [("rally_hat", "Bucket hat"), ("rally_sign", "Sign")]),
 }
 # the cat family (tools/assets/build_cats.py): names, outfits and looks come from its builder
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -75,8 +66,7 @@ for p in sorted((ROOT / "assets/portraits").glob("*.png")):
     cid = p.stem
     if not (ROOT / f"assets/models/{cid}.glb").exists():
         continue
-    c = cast.get(cid)
-    name = NAMES.get(cid) or (c["name"] if c else cid.replace("roasted_", "").replace("_", " ").capitalize())
+    name = NAMES.get(cid) or cid.replace("roasted_", "").replace("_", " ").capitalize()
     group = GROUPS.get(cid) or ("Roast" if cid.startswith("roasted_") else "Cast")
     chars.append({
         "id": cid,
@@ -84,7 +74,7 @@ for p in sorted((ROOT / "assets/portraits").glob("*.png")):
         "group": group,
         "model": f"models/{cid}.glb",
         "portrait": f"portraits/{cid}.png",
-        "about": ABOUT.get(cid) or (c or {}).get("note", ""),
+        "about": ABOUT.get(cid, ""),
     })
     if cid in FAMILY_OF:
         fid, fname, outfit, _ = FAMILY_OF[cid]

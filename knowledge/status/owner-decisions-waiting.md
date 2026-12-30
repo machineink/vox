@@ -9,8 +9,8 @@ tags:
   - decisions
   - adr
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-30T20:30:00Z
 status: stable
 stale_after: 2027-01-30
 sources:
@@ -92,9 +92,6 @@ sources:
   - id: s63
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-graph-and-art.md#L263-L268"
     title: Open questions on the authoring tool and library
-  - id: s64
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/props.md#L187-L193"
-    title: Political props and the product question
   - id: s65
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L536"
     title: Open product questions
@@ -164,7 +161,7 @@ links:
 - Animals: plant drops or crafting first; whether they respawn.[^s6]
 - What vox.haus is.[^s11]
 - Whether to model a January 6 world, after platform rules are settled.[^s12]
-- Listed as open long ago and still listed: the slogan cap on a public store page, viewer questions beyond Twitch, a hosted relay.[^s17][^s65] Until the question about that material is settled, political props stay out of the shared library ([Author a prop](../playbooks/author-a-prop.md)).[^s64]
+- Listed as open long ago and still listed: viewer questions beyond Twitch, a hosted relay.[^s17][^s65]
 - From the 2026-12-19 audit: (a) the character file format, one rigid-skinned mesh per character with clips stored once per rig instead of 39 to 44 separate meshes, which changes the model builders, the avatar workflow and the review bot; (b) a column-shaped `View` message, which needs a protocol bump.[^s61][^s62][^s69]
 - Who may run the generated-art tool on a public world (the tool is not built), and whether player builds may enter the shared library, which needs consent and moderation.[^s63][^s70]
 
@@ -213,7 +210,6 @@ Pull requests that touch sign-in, secrets or tokens, CI workflows or releases ar
 [^s61]: [Column view and character format flagged for the owner](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/audit-2026-12-19-engine-rendering.md#L810-L817)
 [^s62]: [The one-mesh character item](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/audit-2026-12-19-engine-rendering.md#L1205-L1214)
 [^s63]: [Open questions on the authoring tool and library](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-graph-and-art.md#L263-L268)
-[^s64]: [Political props and the product question](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/props.md#L187-L193)
 [^s65]: [Open product questions](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L536)
 [^s66]: [Realm design: proposed, nothing built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/realms-and-identity.md#L1-L5)
 [^s67]: [Planet scale: proposed, nothing built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet-scale.md#L1-L4)

@@ -4,7 +4,7 @@ Directory: `constraints/`
 
 * [Everything from the network is untrusted](network-input-is-untrusted.md) - Treat all network data as hostile: decode with checked arithmetic, reject non-finite floats, cap sizes, and validate on the server everything a client sends.
 * [No likenesses of real people, no trademarked characters](no-real-likenesses.md) - Characters and assets must be original: no real people and no trademarked characters. The owner made two exceptions, Pub and the shape of the Fastback car.
-* [No poses of assaulting police](no-poses-of-assaulting-police.md) - No animation, pose or gameplay may depict anyone assaulting police. Police characters have their own clips; the riot officers' "Shield bash" is worth knowing about.
+* [No poses of assaulting police](no-poses-of-assaulting-police.md) - No animation, pose or gameplay may depict anyone assaulting police. The human officers were removed on 2026-12-30; one roasted peanut in riot gear is left, with defensive clips.
 * [No synthetic voices](no-synthetic-voices.md) - No synthetic voices: test and demo audio are real human recordings, and viewers are heard in their own recorded voice. Unit tests do generate some test tones.
 * [Secrets stay out of the repository](secrets-stay-out-of-the-repository.md) - The repository is public: never commit secrets, keys or databases. Secrets live in environment files on servers or in Cloudflare and GitHub secret stores.
 * [Settle platform rules before modelling real violent events](real-violent-events-need-platform-rules.md) - Before modelling the backlog January 6 Capitol world, settle what players do there and whether streaming it fits Twitch's and YouTube's rules on real violent events.

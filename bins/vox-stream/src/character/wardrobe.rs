@@ -655,8 +655,8 @@ mod tests {
     fn bare_heads_are_listed_for_real_models() {
         let bare = load_bare();
         assert!(
-            bare.contains_key("scene_all.glb"),
-            "the lead's cap comes off under a hat"
+            bare.contains_key("peanut.glb"),
+            "the peanut's cap comes off under a hat"
         );
         for (m, top) in &bare {
             assert!(

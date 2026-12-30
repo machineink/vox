@@ -185,12 +185,10 @@ person opens it, fixes what a recipe can't, and imports it back as a new source 
 `derived_from` pointing to the recipe. The recipe stays for variants; the hand edit is a
 recorded override.
 
-**Seeding the library**: the usable existing props (bed, ladder, boat, lectern, chairs,
-lawnchair, pine, brick, can, burger, ball, book, binoculars, bag, paper, phone, rake, hammer,
-mic, coffee, notepad, pen, gavel, flag stand, podium and more) come in through Lane B from
-`source/vox/props/`, so the first library is not empty. The politically specific ones (placards,
-vote cards, rally signs) stay with Vox Stream until the open product question in
-`project/characters-and-content` is settled.
+**Seeding the library**: the usable existing props (ladder, crate, door, lawnchair, can, burger,
+ball, book, phone, hammer, mic, coffee, gavel, podium and more) come in through Lane B from
+`source/vox/props/`, so the first library is not empty. Politically specific props stay out; the
+ones Vox Stream had were removed on 2026-12-30.
 
 ### Normalise and evaluate
 

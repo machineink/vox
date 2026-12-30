@@ -2,10 +2,10 @@
 """Build the animal avatars (Blue the pit bull, peanut, dog, rhino, donkey, capybara, the Brain and Pub) on the shared block rig.
 The cats (the classic cat and its family) are built by build_cats.py, the peanuts by build_roasted.py.
 
-Starts from the lead's prop-free rig (assets/models/variants/character_rigged.glb) so every character
-keeps the same node tree, the 100 body clips, the 24 face clips and the swappable face parts. Each
+Starts from the plain rig (assets/models/variants/rig.glb: grey boxes, the shared clips and face parts) so every character
+keeps the same node tree, the 65 body clips, the 24 face clips and the swappable face parts. Each
 animal replaces the body meshes with its own voxels (5 cm), moves the mouth onto its snout, adds a
-Tail joint (animated in every clip), and appends its own clips after index 123.
+Tail joint (animated in every clip), and appends its own clips after index 88.
 
     python3 tools/assets/build_animals.py            # writes assets/models/<name>.glb and source/vox/characters/<name>.vox
 """
@@ -16,7 +16,7 @@ import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
-TEMPLATE = ROOT / "assets/models/variants/character_rigged.glb"
+TEMPLATE = ROOT / "assets/models/variants/rig.glb"
 V = 0.05  # voxel size
 
 FACE_PARTS = ["eyes_open", "eyes_shut", "eyes_x", "eyes_wide", "eyes_squint", "eyes_left", "eyes_right", "eyes_up",
@@ -315,7 +315,7 @@ def euler(x=0, y=0, z=0):
     return qmul(qmul(quat_axis((0, 1, 0), y), quat_axis((1, 0, 0), x)), quat_axis((0, 0, 1), z))
 
 
-# rest pose for the animals' own clips (close to the lead's Idle, but symmetric)
+# rest pose for the animals' own clips (close to the shared Idle, but symmetric)
 REST = {"Hips": (0, 0, 0), "Head": (0, 0, 0), "UpperArm_L": (4, 0, 6), "LowerArm_L": (-14, 0, 0), "UpperArm_R": (4, 0, -6),
         "LowerArm_R": (-14, 0, 0), "UpperLeg_L": (0, 0, 0), "LowerLeg_L": (0, 0, 0), "UpperLeg_R": (0, 0, 0), "LowerLeg_R": (0, 0, 0)}
 HIP_Y = 0.565

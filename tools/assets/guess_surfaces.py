@@ -1,6 +1,6 @@
 """Guesses which palette colours of each character are hair, beard and cloth, for the pixel-art
 detail (src/bevel.rs), and adds them to data/surfaces.json. Entries already in the file win, so
-hand-made lists (the lead's) and corrections are kept.
+hand-made lists and corrections are kept.
 
     python3 tools/assets/guess_surfaces.py           # update data/surfaces.json
     python3 tools/assets/guess_surfaces.py --dry     # just print the guesses
@@ -29,7 +29,7 @@ OUT = ROOT / "data" / "surfaces.json"
 # the cat family (tools/assets/build_cats.py) is cat.glb and cat_*.glb
 ANIMALS = {"blue", "cat", "dog", "donkey", "rhino", "capybara"} | {p.stem for p in (ROOT / "assets" / "models").glob("cat_*.glb")}
 # helmets and visors would read as hair (the knight cat's helm, the astronaut cat's glass bubble); the peanuts' shells aren't hair or cloth; the Brain's jar lid isn't hair; Pub is bald, so his skin would read as hair
-SKIP = {"cat_astronaut", "cat_knight", "brain", "pub", "peanut", "rally_sign", "officer", "riot_a", "riot_b", "roasted_army", "roasted_cook", "roasted_garbage", "roasted_medic", "roasted_miami", "roasted_riot"}
+SKIP = {"cat_astronaut", "cat_knight", "brain", "pub", "peanut", "roasted_army", "roasted_cook", "roasted_garbage", "roasted_medic", "roasted_miami", "roasted_riot"}
 
 
 def faces(path):
@@ -119,7 +119,7 @@ def main():
     dry = "--dry" in sys.argv
     have = json.loads(OUT.read_text()) if OUT.exists() else {}
     for p in sorted((ROOT / "assets" / "models").glob("*.glb")):
-        if p.stem in SKIP or p.stem == "scene_all":
+        if p.stem in SKIP:
             continue
         key = f"models/{p.name}"
         g = guess(p)

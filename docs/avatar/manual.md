@@ -56,14 +56,12 @@ Your block-style characters as a live, mic-driven avatar for streams and videos,
 | Path | What |
 |---|---|
 | `bins/vox-stream/src/` | Vox Stream (Bevy 0.20.1): lip sync, reactions, emotes, control page, webcam output |
-| `assets/models/` | The 67 playable characters (Blue, the lead, 25 cast, 4 animals, 25 cats, peanut, 6 roasted peanuts, the Brain, Pub and his two firefighter outfits); the app loads these |
-| `assets/models/variants/` | Lead without props, and the stepped-timing twins |
-| `assets/models/early/` | The first three voxel versions of the lead, before the rig |
-| `assets/props/` | 128 props, set pieces and effects as `.glb` (lead 91, cast 13, roasted peanut 20, cats 4) |
-| `source/vox/` | MagicaVoxel sources for every character, prop and early version |
-| `data/` | Clip manifests: timing, props used, dialogue lines for the speech bubbles |
-| `tools/assets/` | `build_animals.py`, `build_roasted.py`, `build_cats.py` (rebuild the new characters), `make_stepped.py`, `repack.py` and the other asset builders |
-| `docs/avatar/` | This manual, line-ups, turnarounds and the props catalogue (images) |
+| `assets/models/` | The 41 playable characters (Blue, 25 cats, dog, donkey, rhino, capybara, peanut and 6 roasted peanuts, the Brain, Pub and his two firefighter outfits); the app loads these |
+| `assets/models/variants/rig.glb` | The plain rig: grey boxes with the shared clips and face parts, which the builders start from |
+| `assets/props/` | 59 props, set pieces and effects as `.glb` (`lead/` 30, `cast/` 5, roasted peanut 20, cats 4) |
+| `source/vox/` | MagicaVoxel sources for every character and prop |
+| `tools/assets/` | `build_animals.py`, `build_roasted.py`, `build_cats.py` (rebuild the new characters), `repack.py` and the other asset builders |
+| `docs/avatar/` | This manual, and pictures of the characters |
 | `assets/props/wardrobe/`, `assets/sets/` | Dress-up hats and face pieces, and the six stage sets (built by `tools/assets/build_wardrobe.py`, `tools/assets/build_sets.py`) |
 | `assets/sounds/`, `assets/portraits/` | Sound effects (real CC0 recordings, credits inside) and a head-and-shoulders picture of every character (`tools/assets/make_portraits.py`), used on the viewer question page and the shorts' title cards |
 | `bins/vox-stream/installer/`, `.github/workflows/` | The Windows installer script (NSIS) and the build that makes it |
@@ -144,15 +142,15 @@ cargo run --release
 The first build takes a while (it compiles Bevy); after that it starts in seconds. On Linux,
 install the audio and input headers first: `sudo apt install libasound2-dev libudev-dev`.
 
-All 67 characters are in `assets/models/`. Press **Tab** to cycle them, or start with one:
-`cargo run --release -- --model president.glb`.
+All 41 characters are in `assets/models/`. Press **Tab** to cycle them, or start with one:
+`cargo run --release -- --model dog.glb`.
 
 ## Controls
 
 | Key | Does |
 |---|---|
 | 1 2 3 4 5 6 7 8 9 0 | Neutral, Happy, Angry, Sad, Surprised, Smug, Suspicious, Nervous, Rage, KO |
-| F1–F8 | Emotes (thumbs up, point, shrug), Victory, Rally chant, Rally dance, Heavy hit, Knockdown, Jab, Cover up |
+| F1–F8 | Emotes (thumbs up, point, shrug), Victory, Fist up, Coin grab, Heavy hit, Knockdown, Jab, Cover up |
 | F9–F12 | The character's own clips (Senator: Floor speech, Handshake, No comment; and so on) |
 | L | Lip-sync style: Visemes, Detailed, Flap, Volume, Chatter |
 | Z X C J K U I O | Emotes: nod, shake, tilt, hop, spin, bow, shiver, lean in |
@@ -209,7 +207,7 @@ pose). The buttons light up to show what's on.
 
 - **Inside OBS:** Docks > Custom Browser Docks, name it "Avatar", URL `http://127.0.0.1:7777/`.
 - **Stream Deck / Companion / scripts:** send an HTTP GET to `/cmd/<command>`:
-  `face:0`–`face:9`, `play:Victory` (any clip name), `loop:Rally dance` (`loop:` back to Idle),
+  `face:0`–`face:9`, `play:Victory` (any clip name), `loop:Fist up` (`loop:` back to Idle),
   `own:0`–`own:3`, `emote:nod` (nod shake tilt hop spin bow shiver lean), `lip` (next style) or
   `lip:Flap`, `react`, `bop`, `body` (body language), `vowels` (calibrate), `formants`, `model:next`, `model:prev`, `mute`, `calibrate`, `gate:2`,
   `gate:-2`, `bg`, `frame`, `hud`, `autotalk`, `throw:tomato` / `throw:egg` / `throw:confetti`
@@ -517,8 +515,8 @@ down the head, also on its sides) and **cloth** (a diagonal twill for denim and 
 64 x 64 texture per block face, drawn from one height field that drives both the colour (darker
 gaps and whiskers, lighter strand tops) and the bump, so the two line up. The block's own
 palette colour lives in the mesh and the detail shades it, so every character keeps its colours.
-`data/surfaces.json` says which palette colours of which model are which (the lead and most of
-the cast are set up; `tools/assets/guess_surfaces.py` makes first guesses for new characters):
+`data/surfaces.json` says which palette colours of which model are which (most
+characters are set up; `tools/assets/guess_surfaces.py` makes first guesses for new characters):
 
     "models/dog.glb": { "c8843c": "hair" }
 
@@ -528,8 +526,7 @@ The **Beard, hair, cloth** slider sets their strength (`bevel:detail:<0-100>`).
 no seam line between neighbours, much less per-block tilt, and one wrapping pattern per surface
 so strands and threads run straight across block edges. Turn it off for the separate-blocks look.
 
-**Caps come off for hats.** Ten characters have a cap or hat built into the head (the lead's red
-cap, the officer's, the rally hat, the peanuts'...). Each carries a second, bare head (built by
+**Caps come off for hats.** Five characters have a cap or hat built into the head (the peanut and four of the roasted peanuts). Each carries a second, bare head (built by
 `tools/assets/build_bare_heads.py`, with hair or shell where the cap was), and a dress-up hat swaps it
 in, so the hat sits on the head instead of on top of the cap. Helmets stay on.
 
@@ -755,8 +752,8 @@ cable). Settings: `relay_url=`, `net_output=`. Testing a bad network: run the re
 ### Sets, auto-director, press conference
 
 - **Sets** replace the green screen: rally, pressroom, diner, hospital, newsroom, night. **auto**
-  picks one to suit the character (the medic gets the hospital, the cook the diner, senators the
-  press room...). `set=` in the settings, or `/cmd/set:diner` from a scene switcher.
+  picks one to suit the character (the medic gets the hospital, the cook the diner, the army man the
+  rally). `set=` in the settings, or `/cmd/set:diner` from a scene switcher.
 - **Auto-director:** cuts (not glides) between head-and-shoulders and waist-up every so often
   while you talk, goes wide after 8 s of quiet, cuts back in when you speak, and punches in close
   on a splat or a laugh. Raids, guests and the co-host still get their own shots.
@@ -870,7 +867,7 @@ bends at the waist and counter-rotates the legs so the feet stay planted.
 ## Models
 
 All characters share one rig and one face kit, so every animation, face and prop works on all of
-them. Nothing in the cast is based on a real person. Line-ups are in `docs/avatar/`.
+them. None is based on a real person, except Pub, who agreed.
 
 **Rig.** `Character > Rig > Hips > Head, UpperArm_L > LowerArm_L, UpperArm_R > LowerArm_R,
 UpperLeg_L > LowerLeg_L, UpperLeg_R > LowerLeg_R`; each node's origin is its joint. 5 cm blocks,
@@ -878,77 +875,38 @@ about 1.85 m tall, facing +Z. Swappable parts are children toggled by scale (0 h
 8 eye shapes, 4 brow shapes, 11 mouth shapes, 3 hand shapes, plus face paint, horns and a hi-vis
 vest. All files pass the Khronos glTF validator with no errors or warnings.
 
-**Clips.** Every character has the lead's 100 body clips (0-99, listed below). The lead also has
-24 face-only clips (100-123) that layer over any body clip. Cast members have their own clips from
-100 up, with their props built in.
+**Clips.** Every character has the same 65 body clips (0-64) and 24 face-only clips (65-88) that
+layer over any body clip, both listed below. Its own clips come after those, with their props built in.
 
 ### Blue (`assets/models/blue.glb`)
 
 Vox's main character, and who a new player or a first run starts as: an American pit bull
 terrier with a blue nose, a blue-grey coat, a white blaze, chest and paws, rose ears and an orange
 collar. Built on the shared rig by `tools/assets/build_animals.py` (like the other animals), with the
-100 body clips plus Tail wag, Bark, Beg and Scratch. Source: `source/vox/characters/blue.vox`.
+65 body clips plus Tail wag, Bark, Beg and Scratch. Source: `source/vox/characters/blue.vox`.
 
-### Lead (`assets/models/scene_all.glb`)
+### Shared clips
 
-The original lead, no longer the main character: red MAGA cap, blue overalls over a white undershirt, short brown beard. 124 clips, and each clip shows only
-the props it uses, so it plays complete in any glTF viewer. Source: `source/vox/characters/lead.vox`.
+In `assets/models/variants/rig.glb`, from which the builders copy them into every character.
 
 - **0-15 Core moves:** Idle, Walk, Run, Jump, Pick up, Carry, Place item, Block, Push, Climb,
   Hammer, Throw, Hurt, Knockout, Victory, Emotes
-- **16-31 Satire and extras:** Flag rally, Scale the scaffold, Lectern heist, Feet on the desk,
-  Rotunda selfie, Horned costume, Tear gas, Livestream, Perp walk, Sentencing, Sharpie forecast,
-  Boxes in the bathroom, Ballot audit, Fry cook, Crouch, Ledge grab
-- **32-63 More satire and gameplay:** Foot wedge, Rally dance, 3 a.m. posting, Merch haul,
-  Hamberders, Soda button, Eclipse, Windmill rant, Paper towel toss, Build the wall, Tariff receipt,
-  Egg prices, Crowd size, Boat parade, The weave, Rigged tantrum, Meme coin, Mugshot, Rake the
-  forest, Garbage duty, Wrong venue presser, Rally chant, Idle (long), Belly slide, Swim, Coin grab,
-  Talk, Sleep, Respawn, Tomato hit, Lawn chair, Enter door
-- **64-67 Movement basics:** Sprint, Sneak, Crawl, Belly crawl
-- **68-83 Combat, attacks:** Jab, Cross, Hook, Uppercut, Haymaker, One-two combo, Front kick, High
-  kick, Stomp, Shoulder charge, Shove, Headbutt, Flying kick, Elbow strike, Overhead smash, Belly bump
-- **84-99 Combat, defence:** Guard stance, High block, Low block, Parry, Duck, Dodge back, Backstep,
+- **16-28 Gameplay:** Crouch, Ledge grab, Fist up, Idle (long), Belly slide, Swim, Coin grab, Talk,
+  Sleep, Respawn, Tomato hit, Lawn chair, Enter door
+- **29-32 Movement basics:** Sprint, Sneak, Crawl, Belly crawl
+- **33-48 Combat, attacks:** Jab, Cross, Hook, Uppercut, Haymaker, One-two combo, Front kick, High
+  kick, Stomp, Shoulder charge, Shove, Headbutt, Flying kick, Elbow strike, Overhead smash, Belly
+  bump
+- **49-64 Combat, defence:** Guard stance, High block, Low block, Parry, Duck, Dodge back, Backstep,
   Brace, Cover up, Catch and counter, Hit reaction (light), Hit reaction (heavy), Knockdown and get
   up, Guard break, Leg check, Trash-lid shield
-- **100-123 Face layer:** Blink, Talk, Shout, Angry, Grin, Shocked, Sad, Smug, Wince, KO,
+- **65-88 Face layer:** Blink, Talk, Shout, Angry, Grin, Shocked, Sad, Smug, Wince, KO,
   Surprised, Nervous, Suspicious, Eye roll, Thinking, Scheming, Laugh, Disgust, Sleepy, Crying,
   Rage, Look around, Proud, Worried
 
-### Cast (`assets/models/*.glb`, 25 characters)
-
-| Group | File | Character | Own clips (100+) |
-|---|---|---|---|
-| White House | `president.glb` | Fictional president: royal-blue suit, gold tie, flag pin, short blonde hair, clean-shaven | Address the nation, Sign the bill, Salute, Wave from the stairs |
-| White House | `vice_president.glb` | Fictional vice president: black suit, gold lapel pin, silver side-swept hair | Tie-breaking vote, Oath, Rope line, Photo op |
-| White House | `agent_buzz.glb` | Secret Service agent: black suit, sunglasses, coiled earpiece, buzz cut | Flank walk, Post stance, Earpiece, Clear the path, Shield the principal |
-| White House | `agent_shaved.glb` | Secret Service agent, shaved head | same as above |
-| White House | `agent_bun.glb` | Secret Service agent, hair in a tight bun | same as above |
-| White House | `staffer.glb` | Overworked Hill staffer: rolled sleeves, loose tie, lanyard, cowlick | Folder sprint, Coffee run, Whisper, Phone call |
-| Congress | `senator.glb` | Charcoal suit, blue tie, silver side-parted hair | Floor speech, Handshake, No comment |
-| Congress | `senator_bob.glb` | Slate skirt suit, silver brooch, silver bob | same as Senator |
-| Congress | `senator_tan.glb` | Tan suit, brown tie, black hair greying at the temples | same as Senator |
-| Congress | `senator_glasses.glb` | Charcoal suit, green tie, wire glasses, thinning white hair | same as Senator |
-| Congress | `senator_plum.glb` | Plum pantsuit, gold pin, short natural hair with grey flecks | same as Senator |
-| Congress | `representative.glb` | Burgundy blazer, gold member pin, full curly hair | Floor remarks, Objection, Cast vote, Town hall |
-| Congress | `rep_open_collar.glb` | Navy blazer, open-collar shirt, brown quiff | same as Representative |
-| Congress | `rep_ginger.glb` | Green blazer, copper-red ponytail | same as Representative |
-| Congress | `rep_beard.glb` | Grey suit, purple tie, full trimmed beard | same as Representative |
-| Congress | `rep_cream.glb` | Cream skirt suit, long straight black hair | same as Representative |
-| Police | `officer.glb` | Capitol-style officer: peaked cap, duty belt and radio, badge | Escort walk, Halt, Radio check, Arrest |
-| Police | `plainclothes.glb` | Detective: leather jacket, jeans, badge on belt, mustache | Badge flash, Blend in, Tail a suspect, Call it in |
-| Police | `riot_a.glb` | Riot officer: helmet with clear visor, armour plates, shield | Shield line, Shield advance, Shield bash, Hold the line |
-| Police | `riot_b.glb` | Riot officer, second face under the same gear | same as Riot officer A |
-| Supporting | `judge.glb` | Black robe, white collar, glasses, thinning grey hair | Gavel strike, Sentence, Deliberate |
-| Supporting | `reporter.glb` | TV reporter: teal blazer, press badge, black bob, microphone | Live report, Shout a question, Take notes |
-| Supporting | `rally_sign.glb` | Rally-goer: flag-print T-shirt, USA cap with ponytail, sign | Sign wave, Sign march |
-| Supporting | `rally_hat.glb` | Rally-goer: stars-and-stripes shirt, white beard, bucket hat | Fist pump, Crowd selfie |
-| Supporting | `executive.glb` | Tech executive: black MAGA cap, black T-shirt and jacket, jeans, glasses | Keynote, Walk and talk, Check watch, Close the deal |
-
-Sources: `source/vox/characters/<name>.vox`. Clip timing and dialogue: `data/cast_manifest.json`.
-
 ### Animals and peanuts (`assets/models/`)
 
-Same rig, so all 124 shared clips play on them; each has its own clips after index 123 (F9-F12 in
+Same rig, so all 89 shared clips play on them; each has its own clips after index 88 (F9-F12 in
 the app). Animals have a `Tail` joint that sways in every clip. The face kit sits on the snout, so
 lip sync works the same. Sources in `source/vox/characters/`; poses in `docs/avatar/animals-poses.png`
 (making a new one, and its review: `docs/avatar/avatar-workflow.md`; the capybara's poses, with its
@@ -1040,46 +998,20 @@ Rebuild any of these with `python3 tools/assets/build_animals.py`, `python3 tool
 or `python3 tools/assets/build_cats.py` (add names, e.g. `roasted_cook` or `cat_chef`, to rebuild just
 those). Outfits, colours, props and poses are all plain Python in those three files.
 
-### Variants (`assets/models/variants/`)
+### The rig (`assets/models/variants/rig.glb`)
 
-| File | What |
-|---|---|
-| `character_rigged.glb` | The lead without props, same 124 clips. Use it when your game spawns props itself. |
-| `scene_all_stepped.glb` | The lead with props, each pose held until the next sprite frame so motion snaps like the 2D sprites |
-| `character_rigged_stepped.glb` | Stepped twin of the prop-free lead |
-
-The default files are smooth: the engine interpolates poses at any frame rate, with eased combat
-moves. Stepped and smooth share node names and clip indices, so you can mix them per clip.
-`tools/assets/make_stepped.py in.glb out.glb data/lead_manifest.json` makes a stepped twin of any rigged
-model, cast included.
-
-### Early versions (`assets/models/early/`)
-
-| File | What |
-|---|---|
-| `maga_voxel.glb` | First voxel lead, 5 test clips |
-| `maga_voxel_hd.glb` | Denser-voxel lead, 8 test clips |
-| `maga_block.glb` | First block-style lead, 7 test clips |
-
-`source/vox/early/` holds their sources plus `lead-toy-blocks.vox`, the toy-block redesign that
-was compared side by side and not chosen.
-
+Grey boxes for a body, with the shared joints, face parts and 89 clips. `build_animals.py`, `build_roasted.py`
+and `build_cats.py` start from it. 
 ### Props and effects (`assets/props/`, sources in `source/vox/props/`)
 
-Origin is the grip point for hand-held items and the base centre for set pieces. See
-`docs/avatar/rig-props-catalog.png`.
+Origin is the grip point for hand-held items and the base centre for set pieces.
 
-- **Lead props and set pieces (`lead/`):** bag, ball, bankbox, bed, binoculars, bleachers, boat,
-  book, brick, burger, can, capstack, card, club, coin, columns, crate, crate_big, cuffs, desk,
-  door_frame, door_panel, easel (+ 3 loop frames), eclipse, egg, flag, flashlight, fries, fryer,
-  garage, hammer, height_chart, ladder, lawnchair, lectern, ledge, lid, night_backdrop,
-  office_chair, paper, phone, pine, placard, podium, rake, receipt_seg, roll, scaffold,
-  selfie_stick, sharpie, sneaker, soda_button, table_burgers, toilet, tomato, trashcan,
-  turbine_rotor, turbine_tower, uv_beam, wall_ladder, wall_row0-6, water
-- **Lead effects (`lead/fx_*`):** camflash, chart_crash, chart_up, chart_up2, cough, dust,
-  eggsplat, gas, impact, leaves, live, notes, spark, sparkle, speed, splat, stars, sweat, tears, zzz
-- **Cast props (`cast/`):** badge_wallet, coffee, flag_stand, folder, gavel, judge_bench, mic,
-  notepad, pen, pres_podium, riot_shield, sign, votecard
+- **Shared props and set pieces (`lead/`):** ball, book, burger, can, coin, crate, crate_big,
+  door_frame, door_panel, egg, flashlight, hammer, ladder, lawnchair, ledge, lid, phone, tomato,
+  water
+- **Effects (`lead/fx_*`):** dust, eggsplat, impact, notes, spark, sparkle, speed, splat, stars,
+  sweat, zzz
+- **Stage props (`cast/`):** coffee, gavel, mic, pres_podium, sign
 - **Roasted peanut props (`roasted/`, origin at the grip):** badge, bandage, basket, baton, bell,
   binoculars, broom, can, clipboard, donut, flag, handset, medkit, patty, radio, salt, shield,
   spatula, trashbag, walkie
@@ -1092,10 +1024,7 @@ Origin is the grip point for hand-held items and the base centre for set pieces.
 ### Stage sets (`assets/sets/`, sources in `source/vox/sets/`)
 
 rally, pressroom, diner, hospital (green first-aid cross), newsroom, night. 14 m wide, 6 m tall,
-10 cm voxels; the back wall stands 2 m behind the character. See `docs/avatar/stage-sets.png`.
-
-`data/lead_manifest.json` lists, for every lead clip, its timing, which props it uses, its
-dialogue lines (for the 2D speech bubbles) and whether it's a night scene.
+10 cm voxels; the back wall stands 2 m behind the character.
 
 ## Versions
 

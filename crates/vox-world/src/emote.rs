@@ -35,6 +35,17 @@ const AIM_CONE_DEG: f32 = 15.0;
 /// Clips that are how you move, not emotes: not offered on the Emotes screen.
 const NOT_EMOTES: [&str; 6] = ["Idle", "Walk", "Run", "Sprint", "Respawn", "Enter door"];
 
+/// Clips removed on 2026-12-30: a slot that had one goes back to its default.
+const GONE: [&str; 35] = [
+    "Flag rally", "Scale the scaffold", "Lectern heist", "Feet on the desk", "Rotunda selfie",
+    "Horned costume", "Tear gas", "Livestream", "Perp walk", "Sentencing", "Sharpie forecast",
+    "Boxes in the bathroom", "Ballot audit", "Fry cook", "Foot wedge", "Rally dance",
+    "3 a.m. posting", "Merch haul", "Hamberders", "Soda button", "Eclipse", "Windmill rant",
+    "Paper towel toss", "Build the wall", "Tariff receipt", "Egg prices", "Crowd size",
+    "Boat parade", "The weave", "Rigged tantrum", "Meme coin", "Mugshot", "Rake the forest",
+    "Garbage duty", "Wrong venue presser",
+];
+
 /// The eight emotes, by clip name, as this device keeps them.
 #[derive(Resource, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EmoteSettings {
@@ -58,8 +69,11 @@ impl EmoteSettings {
             slots.push(String::new());
         }
         for (i, s) in slots.iter_mut().enumerate() {
-            if s.is_empty() {
+            if s.is_empty() || GONE.contains(&s.as_str()) {
                 *s = DEFAULT_EMOTES[i].to_string();
+            } else if s == "Rally chant" {
+                // the same clip, under its new name
+                *s = "Fist up".into();
             }
         }
         EmoteSettings { slots }
@@ -420,6 +434,9 @@ mod tests {
         assert_eq!(s.slots[2], "Badname", "no control characters");
         assert_eq!(s.slots[7], DEFAULT_EMOTES[7]);
         assert_eq!(from_json("not json"), EmoteSettings::default());
+        // a clip that is gone gives the slot its default; a renamed one keeps its place
+        let s = from_json(r#"{"slots": ["Mugshot", "Rally chant", "Swim"]}"#);
+        assert_eq!(s.slots[..3], [DEFAULT_EMOTES[0], "Fist up", "Swim"]);
         let long = format!(r#"{{"slots": ["{}"]}}"#, "a".repeat(200));
         assert_eq!(from_json(&long).slots[0].chars().count(), NAME_MAX);
         assert_eq!(from_json(&to_json(&s)), s, "round trip");
