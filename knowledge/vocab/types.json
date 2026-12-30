@@ -40,7 +40,7 @@
     {
       "name": "Decision",
       "definition": "A choice that is hard to reverse or surprising without its reasons. x-vox-state says whether it was only proposed, accepted, built or replaced.",
-      "count": 89,
+      "count": 91,
       "class": "vox:Decision"
     },
     {

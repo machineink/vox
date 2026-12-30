@@ -13,7 +13,7 @@ What Vox is, how it is built and why: its crates, programs, services, protocols,
 * [constraints/](constraints/) - 10 concepts
 * [content/](content/) - 8 concepts
 * [crates/](crates/) - 11 concepts
-* [decisions/](decisions/) - 89 concepts
+* [decisions/](decisions/) - 91 concepts
 * [formats/](formats/) - 10 concepts
 * [game/](game/) - 27 concepts
 * [measurements/](measurements/) - 6 concepts

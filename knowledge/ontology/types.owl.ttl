@@ -45,7 +45,7 @@ bundle:type\/Data\%20Format a owl:Class ;
 	rdfs:subClassOf vox:DataFormat .
 bundle:type\/Decision a owl:Class ;
 	rdfs:label "Decision" ;
-	rdfs:comment "OKF type `Decision` (89 concepts)" ;
+	rdfs:comment "OKF type `Decision` (91 concepts)" ;
 	rdfs:isDefinedBy bundle:ontology ;
 	rdfs:subClassOf vox:Decision .
 bundle:type\/Dungeon a owl:Class ;

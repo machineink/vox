@@ -10,15 +10,15 @@ tags:
   - client
   - wasm
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T00:30:00Z
 status: stable
 sources:
   - id: s1
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/lib.rs#L1-L31"
     title: Purpose and what the host app provides
   - id: s2
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/lib.rs#L33-L94"
+    resource: "https://github.com/machineink/vox/blob/6e9bf5bdc540fe82b45e5733d9404f00fafe918a/crates/vox-world/src/lib.rs#L33-L95"
     title: Module list
   - id: s3
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/Cargo.toml
@@ -104,7 +104,7 @@ The host app supplies a camera marked `WorldCamera`, a `LocalAvatar` for the pla
 | Blocks and nature | `blocks`, `materials`, `biomes`, `plants`, `cover`, `foliage`, `water`, `fire_draw`, `icicles`, `wildlife` |
 | Sky and places | `outdoors`, `portals`, `entities`, `ambience` |
 | Far field | `client` far tiles and rings, `far_tree`, `far_march`, `detail` |
-| Screen | `hud`, `wheel`, `emote`, `menu`, `minimap`, `journal`, `talk`, `combat_hud`, `input/` |
+| Screen | `hud`, `wheel`, `emote`, `socials`, `menu`, `minimap`, `journal`, `talk`, `combat_hud`, `input/` |
 | Image | `aa`, `upscale`, `framegen`, `shadows`, `bevel` |
 | Other | `agents`, `combat`, `items`, `drops`, `props`, `wardrobe`, `voice`, `packs`, `signed_packs`, `editor`, `files` |
 
@@ -125,7 +125,7 @@ Older notes said the server sends every chunk on join. A client that streams now
 [vox-core](vox-core.md), [vox-format](vox-format.md), [vox-art](vox-art.md), [vox-dist](vox-dist.md), [vox-graph](vox-graph.md), [vox-voice](vox-voice.md), [vox-settings](vox-settings.md) and, natively, [vox-link](vox-link.md). The browser uses its own WebSocket.[^s3]
 
 [^s1]: [Purpose and what the host app provides](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/lib.rs#L1-L31)
-[^s2]: [Module list](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/lib.rs#L33-L94)
+[^s2]: [Module list](https://github.com/machineink/vox/blob/6e9bf5bdc540fe82b45e5733d9404f00fafe918a/crates/vox-world/src/lib.rs#L33-L95)
 [^s3]: [Dependencies and features](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/Cargo.toml)
 [^s4]: [The crate's row in the repository map](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L45-L45)
 [^s5]: [The client state and its child modules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/client/mod.rs#L1-L18)

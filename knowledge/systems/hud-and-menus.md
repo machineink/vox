@@ -10,8 +10,8 @@ tags:
   - ui
   - gamepad
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T00:30:00Z
 status: stable
 sources:
   - id: s1
@@ -71,6 +71,9 @@ sources:
   - id: s19
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/combat_hud.rs#L23-L24"
     title: Ability bar keys
+  - id: s40
+    resource: "https://github.com/machineink/vox/blob/6e9bf5bdc540fe82b45e5733d9404f00fafe918a/crates/vox-world/src/menu/emotes.rs"
+    title: The Emotes screen
 links:
   - rel: part-of
     to: vox-world
@@ -117,7 +120,7 @@ The minimap reads only streamed chunks and asks the server for nothing.[^s5]
 
 # Wheels
 
-The emote wheel is held with B or D-pad left. The block wheel is still in the code but switched off (`BLOCK_WHEEL = false`), because the hotbar came back.[^s8]
+The emote wheel is held with B or D-pad left. The block wheel is still in the code but switched off (`BLOCK_WHEEL = false`), because the hotbar came back.[^s8] The Emotes screen fills the wheel's eight places from [179 social emotes](../decisions/social-emotes.md) and the character's own clips.[^s40]
 
 # Menus
 
@@ -155,6 +158,7 @@ The game's chat has no text field, and Steam's on-screen keyboard is not wired i
 [^s17]: [Chat has no text field](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/input/bindings.rs#L112-L118)
 [^s18]: [Travel after an arrival](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/waypoints.md#L75-L76)
 [^s19]: [Ability bar keys](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/combat_hud.rs#L23-L24)
+[^s40]: [The Emotes screen](https://github.com/machineink/vox/blob/6e9bf5bdc540fe82b45e5733d9404f00fafe918a/crates/vox-world/src/menu/emotes.rs)
 
 ## Related
 
