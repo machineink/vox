@@ -50,7 +50,7 @@ It replaced the `okf` tool here on 2026-12-30.
 # How Vox uses it
 
 - `tools/dev/knowledge.sh install` builds it at the commit in `tools/dev/akb.rev`. CI builds the same commit and caches it ([ci.yml at fcf3f919](https://github.com/machineink/vox/blob/fcf3f9196273eee80a6a877aec229470ddebaf90/.github/workflows/ci.yml#L155-L170)).[^s1][^s2]
-- `.mcp.json` starts its MCP server. The tools are named `okf_*`, `memory_*` and `sparql_query`.[^s3]
+- `.mcp.json` starts its MCP server. The tools are named `okf_*`, `memory_*`, `aixf_*`, `sparql_query` and `ontology_*`.[^s3]
 - The classes and relations of this bundle are in `knowledge/ontology/vox.ttl`.[^s3]
 - Each link carries a standard AI-XF `rel`, and the exact Vox relation goes in `x-vox-rel`.[^s3]
 

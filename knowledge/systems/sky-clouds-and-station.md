@@ -40,6 +40,12 @@ sources:
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/orbit/world.ron#L185-L215"
     title: Orbit's falling and edge
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/assets/shaders/sky.wesl#L1-L1"
+    title: The dome that follows the camera
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/shards.json#L21-L21"
+    title: Port 7781 is Home
 links:
   - rel: part-of
     to: vox-world
@@ -70,7 +76,7 @@ x-vox-state: built
 
 # What draws it
 
-The sky is a shader on a dome that follows the camera. A world picks a style: earth, Limbo, islands, sea or orbit. On a planet the clock comes from wall time and the place.[^s1]
+The sky is a shader on a dome that follows the camera. A world picks a style: earth, Limbo, islands, sea or orbit. On a planet the clock comes from wall time and the place.[^s1][^s10]
 
 # Clouds and storms
 
@@ -93,7 +99,7 @@ A planet can list moons with their periods, tilts and tides. Phase, place and ti
 
 Home's planet names one station, Orbit: 250 km up, passing once every 720 s.[^s7] It is drawn in the sky shader, lit by the sun until the planet's shadow takes it.[^s6]
 
-In the Orbit world a fall of 32,000 blocks (8 km) shows a true altitude from 250 km down to 2 km on a log scale.[^s8] The world's down edge then leads to the yard on Home.[^s9] The sky follows: orbit look above 100 km, earth look below 20 km, a blend between, a re-entry glow, and the planet's own map drawn below.[^s1]
+In the Orbit world a fall of 32,000 blocks (8 km) shows a true altitude from 250 km down to 2 km on a log scale.[^s8] The world's down edge then leads to the yard on Home.[^s9][^s11] The sky follows: orbit look above 100 km, earth look below 20 km, a blend between, a re-entry glow, and the planet's own map drawn below.[^s1]
 
 [^s1]: [Sky styles and the altitude sky](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/outdoors.rs#L1-L44)
 [^s2]: [Clouds and storms](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/clouds.md)
@@ -104,6 +110,8 @@ In the Orbit world a fall of 32,000 blocks (8 km) shows a true altitude from 250
 [^s7]: [Home's station](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/home/planet.ron#L47-L59)
 [^s8]: [The descent from Orbit](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/travel.rs#L154-L177)
 [^s9]: [Orbit's falling and edge](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/orbit/world.ron#L185-L215)
+[^s10]: [The dome that follows the camera](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/assets/shaders/sky.wesl#L1-L1)
+[^s11]: [Port 7781 is Home](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/shards.json#L21-L21)
 
 ## Related
 

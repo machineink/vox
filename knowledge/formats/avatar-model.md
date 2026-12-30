@@ -38,10 +38,10 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/avatar-workflow.md#L18-L40"
     title: How an avatar is made
   - id: s9
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/assets/models/blue.glb
-    title: An example model
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/assets/models/blue.glb#L1-L1"
+    title: "An example model: the JSON chunk with its nodes, materials and clips"
   - id: s10
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/architecture/asset-pipeline.md
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/architecture/asset-pipeline.md#L60-L60"
     title: The older note on the pipeline
   - id: s11
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0022-one-pack-format-world-and-look-parts.md#L60-L96"
@@ -64,6 +64,15 @@ sources:
   - id: s17
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_animals.py#L887-L889"
     title: Pub's finer head
+  - id: s18
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/wearable-outfits.md#L14-L17"
+    title: Rigid parts with no skins
+  - id: s19
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/review/avatar_pr.py#L54-L70"
+    title: Prop nodes and the clips that show them
+  - id: s20
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_outfits.py#L156-L157"
+    title: VoxelTranslucent blends
 links:
   - rel: supports
     to: avatar-rendering
@@ -85,7 +94,7 @@ links:
 
 # What it is
 
-A character is a `.glb` file (binary glTF 2) in `assets/models/`, built from voxel blocks. Each moving part is its own node; the files have no skins and no morph targets (blendshapes).[^s4][^s9][^s12]
+A character is a `.glb` file (binary glTF 2) in `assets/models/`, built from voxel blocks. Each moving part is its own node; the files have no skins and no morph targets (blendshapes).[^s4][^s9][^s12][^s18]
 
 ## The rig
 
@@ -94,9 +103,9 @@ The joints are `Rig`, `Hips`, `Head`, `UpperArm_L`, `LowerArm_L`, `UpperArm_R`, 
 ## Faces, props and clips
 
 - 23 face nodes (`eyes_*`, `brows_*`, `mouth_*`). One of each group shows; the app sets the others to scale 0.[^s4][^s5]
-- Props are `prop_*` nodes, shown by the clips that use them.[^s7]
+- Props are `prop_*` nodes, shown by the clips that use them.[^s7][^s19]
 - The shared set is 124 clips (100 body, 24 face). A new avatar needs all of them plus 1 to 25 of its own. The human cast models carry the body clips but not the face clips.[^s6][^s7][^s13]
-- Materials are named `Voxel`, `VoxelTranslucent` (it blends) and, for a model's fluid, `VoxelFluid`.[^s9][^s16]
+- Materials are named `Voxel`, `VoxelTranslucent` (it blends) and, for a model's fluid, `VoxelFluid`.[^s9][^s16][^s20]
 
 ## What a new built-in avatar needs
 
@@ -116,8 +125,8 @@ Animals that walk in worlds use separate fauna rigs, not this one.[^s10]
 [^s6]: [Shared clip count](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/review/avatar_pr.py#L22-L26)
 [^s7]: [What a complete avatar needs](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/review/avatar_pr.py#L86-L132)
 [^s8]: [How an avatar is made](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/avatar-workflow.md#L18-L40)
-[^s9]: [An example model](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/assets/models/blue.glb)
-[^s10]: [The older note on the pipeline](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/architecture/asset-pipeline.md)
+[^s9]: [An example model: the JSON chunk with its nodes, materials and clips](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/assets/models/blue.glb#L1-L1)
+[^s10]: [The older note on the pipeline](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/architecture/asset-pipeline.md#L60-L60)
 [^s11]: [Pack characters](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0022-one-pack-format-world-and-look-parts.md#L60-L96)
 [^s12]: [The committed models](https://github.com/machineink/vox/tree/790d02c0d2bc08ca76983663abfefeadf74a093d/assets/models)
 [^s13]: [The audit lets the cast skip face clips](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/review/avatar_pr.py#L270-L283)
@@ -125,6 +134,9 @@ Animals that walk in worlds use separate fauna rigs, not this one.[^s10]
 [^s15]: [Finer parts](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_animals.py#L93-L93)
 [^s16]: [The fluid material](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/fluid.rs#L1-L25)
 [^s17]: [Pub's finer head](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_animals.py#L887-L889)
+[^s18]: [Rigid parts with no skins](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/wearable-outfits.md#L14-L17)
+[^s19]: [Prop nodes and the clips that show them](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/review/avatar_pr.py#L54-L70)
+[^s20]: [VoxelTranslucent blends](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_outfits.py#L156-L157)
 
 ## Related
 

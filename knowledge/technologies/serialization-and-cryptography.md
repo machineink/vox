@@ -52,6 +52,30 @@ sources:
   - id: s13
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/Cargo.toml#L41-L45"
     title: Browser random numbers
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/item.rs#L1-L3"
+    title: A data file in JSON
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/routes.rs#L59-L59"
+    title: A web API handler takes JSON
+  - id: s16
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/level.rs#L1-L6"
+    title: world.ron in a world folder
+  - id: s17
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/zone.rs#L13-L25"
+    title: A zone blob's zstd frames
+  - id: s18
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L33-L33"
+    title: When the protocol number is bumped
+  - id: s19
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/signed_pack.rs#L65-L65"
+    title: The pack signing domain
+  - id: s20
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L175-L176"
+    title: Files are stored by hash
+  - id: s21
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml#L41-L41"
+    title: getrandom version
 links:
   - rel: relates-to
     to: world-wire-protocol
@@ -81,11 +105,11 @@ links:
 | --- | --- |
 | World messages, one per WebSocket binary message | `postcard` over serde[^s1] |
 | Token and ticket claims | `postcard`, then base64url[^s3] |
-| Data files and the web API | JSON (`serde_json`)[^s10] |
-| World folders | RON for the readable part (`world.ron`)[^s9] |
-| Region blobs | zstd to encode natively; `ruzstd` to decode, also in wasm[^s9] |
+| Data files and the web API | JSON (`serde_json`)[^s14][^s15] |
+| World folders | RON for the readable part (`world.ron`)[^s9][^s16] |
+| Zone blobs | zstd to encode natively; `ruzstd` to decode, also in wasm[^s9][^s17] |
 
-The wire has a protocol number (22). A change that older builds would misread raises it.[^s2]
+The wire has a protocol number (22). A change that older builds would misread raises it.[^s2][^s18]
 
 # Signing and hashing
 
@@ -93,7 +117,7 @@ The wire has a protocol number (22). A change that older builds would misread ra
 | --- | --- |
 | Sign-in tokens and tickets | Ed25519 (`ed25519-dalek`); world servers hold only the public key[^s3] |
 | OAuth access tokens | Ed25519[^s10] |
-| Signed packs | Ed25519 over `vox-pack-v1` and the body; files named and checked by BLAKE3[^s7] |
+| Signed packs | Ed25519 over `vox-pack-v1` and the body; files named and checked by BLAKE3[^s7][^s19][^s20] |
 | Launcher downloads | Ed25519 and SHA-256 libraries in `vox-dist`[^s12] |
 | World blobs | first 16 bytes of BLAKE3[^s8] |
 | Neighbour link proofs | BLAKE3 keyed hash of the side, a nonce and both world ids, under a key derived from the world secret[^s11] |
@@ -105,7 +129,7 @@ Passwords use the `argon2` crate's default (Argon2id).[^s4][^s5] At most four ha
 
 # Randomness
 
-`getrandom` 0.3 supplies random bytes; the browser build uses its `wasm_js` backend (see [WebAssembly and WebGPU](webassembly-and-webgpu.md)).[^s10][^s13]
+`getrandom` 0.3 supplies random bytes; the browser build uses its `wasm_js` backend (see [WebAssembly and WebGPU](webassembly-and-webgpu.md)).[^s10][^s13][^s21]
 
 [^s1]: [The world wire format](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L1-L18)
 [^s2]: [Protocol number](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L77-L81)
@@ -120,6 +144,14 @@ Passwords use the `argon2` crate's default (Argon2id).[^s4][^s5] At most four ha
 [^s11]: [Neighbour link proofs](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/neighbour.rs#L204-L220)
 [^s12]: [Download format libraries](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-dist/Cargo.toml#L7-L12)
 [^s13]: [Browser random numbers](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/Cargo.toml#L41-L45)
+[^s14]: [A data file in JSON](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/item.rs#L1-L3)
+[^s15]: [A web API handler takes JSON](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/routes.rs#L59-L59)
+[^s16]: [world.ron in a world folder](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/level.rs#L1-L6)
+[^s17]: [A zone blob's zstd frames](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/zone.rs#L13-L25)
+[^s18]: [When the protocol number is bumped](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L33-L33)
+[^s19]: [The pack signing domain](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/signed_pack.rs#L65-L65)
+[^s20]: [Files are stored by hash](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L175-L176)
+[^s21]: [getrandom version](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml#L41-L41)
 
 ## Related
 

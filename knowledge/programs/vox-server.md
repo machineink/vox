@@ -28,7 +28,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/fast.rs#L1-L74"
     title: The fast tick
   - id: s6
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/open.rs#L11-L22"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/open.rs#L11-L51"
     title: Database tables
   - id: s7
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/config.rs#L184-L293"
@@ -57,6 +57,9 @@ sources:
   - id: s15
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/lighting.rs#L18-L120"
     title: Light work on the world thread
+  - id: s16
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/config.rs#L35-L37"
+    title: trust_moves is for test worlds
 links:
   - rel: depends-on
     to: vox-art
@@ -114,7 +117,7 @@ It depends on `vox-core`, `vox-format`, `vox-graph`, `vox-art`, `vox-link`, `vox
 
 # Threads and ticks
 
-One thread owns the world. Everything reaches it through one queue, so every player sees the same edits in the same order.[^s1][^s2] A light thread lights columns as they come into view, and far tiles past a planet tile's own bounds are built on separate threads.[^s13][^s14] Relighting after an edit, fill or build, and all other far tiles, run on the world thread.[^s15][^s14]
+One thread owns the world. Everything reaches it through one queue, so every player sees the same edits in the same order.[^s1][^s2] A light thread lights columns as they come into view, and far tiles past a planet tile's own bounds are built on separate threads.[^s13][^s14][^s15] Relighting after an edit, fill or build, and all other far tiles, run on the world thread.[^s15][^s14]
 
 | Beat | Rate | Does |
 | --- | --- | --- |
@@ -143,14 +146,14 @@ SQLite in WAL mode: chunks, block state, an edit log, meta and entity tables.[^s
 
 [^s7][^s8][^s9] The `--view-rings` default is 4 in the code; the comment in `main.rs` still says 3.[^s7][^s9]
 
-`--directory-key` requires a signed token (`--guests` also lets guests in). With `--directory-url` and `VOX_WORLD_SECRET` the world reports who is in it and takes plots and portals from the directory.[^s9] `--trust-moves` and `--editors-all` are for tests and local play.[^s8]
+`--directory-key` requires a signed token (`--guests` also lets guests in). With `--directory-url` and `VOX_WORLD_SECRET` the world reports who is in it and takes plots and portals from the directory.[^s9] `--trust-moves` and `--editors-all` are for tests and local play.[^s8][^s16]
 
 [^s1]: [Crate doc](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/lib.rs#L1-L22)
 [^s2]: [Start, threads, beats and routes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/lib.rs#L430-L563)
 [^s3]: [The world thread's loop](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world.rs#L139-L300)
 [^s4]: [The tick governor](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/governor.rs#L1-L32)
 [^s5]: [The fast tick](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/fast.rs#L1-L74)
-[^s6]: [Database tables](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/open.rs#L11-L22)
+[^s6]: [Database tables](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/open.rs#L11-L51)
 [^s7]: [Default settings](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/config.rs#L184-L293)
 [^s8]: [Shared flags](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/flags.rs#L1-L54)
 [^s9]: [Command line, seeding, snapshots, packs](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/main.rs#L1-L50)
@@ -160,6 +163,7 @@ SQLite in WAL mode: chunks, block state, an edit log, meta and entity tables.[^s
 [^s13]: [The light thread](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/light.rs#L680-L690)
 [^s14]: [Which far tiles are built on a thread](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/far_send.rs#L39-L65)
 [^s15]: [Light work on the world thread](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/lighting.rs#L18-L120)
+[^s16]: [trust_moves is for test worlds](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/config.rs#L35-L37)
 
 ## Related
 

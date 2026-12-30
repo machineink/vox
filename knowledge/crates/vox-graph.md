@@ -20,7 +20,7 @@ sources:
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-graph/Cargo.toml
     title: Dependencies
   - id: s3
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-graph/src/node.rs#L10-L64"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-graph/src/node.rs#L10-L112"
     title: Kinds, detail levels and caps
   - id: s4
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-graph/src/graph.rs#L11-L19"
@@ -35,7 +35,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/builds.rs#L626-L660"
     title: The server's Build step
   - id: s8
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/editor/node.rs
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/editor/node.rs#L1-L14"
     title: The editor's preview
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-graph/src/draw.rs#L1-L26"
@@ -44,7 +44,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/export/level.rs#L11-L11"
     title: Build cap
   - id: s11
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-convert/examples/draw.rs
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-convert/examples/draw.rs#L34-L34"
     title: The only caller of drawn templates outside tests
 links:
   - rel: depends-on
@@ -89,15 +89,15 @@ The `Graph` type, its links and `constraints::check` have no caller outside this
 
 [^s1]: [Module list](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-graph/src/lib.rs#L1-L30)
 [^s2]: [Dependencies](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-graph/Cargo.toml)
-[^s3]: [Kinds, detail levels and caps](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-graph/src/node.rs#L10-L64)
+[^s3]: [Kinds, detail levels and caps](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-graph/src/node.rs#L10-L112)
 [^s4]: [Graph caps](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-graph/src/graph.rs#L11-L19)
 [^s5]: [Placement rules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-graph/src/constraints.rs#L1-L20)
 [^s6]: [Expansion](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-graph/src/expand.rs#L20-L60)
 [^s7]: [The server's Build step](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/builds.rs#L626-L660)
-[^s8]: [The editor's preview](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/editor/node.rs)
+[^s8]: [The editor's preview](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/editor/node.rs#L1-L14)
 [^s9]: [Drawn templates](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-graph/src/draw.rs#L1-L26)
 [^s10]: [Build cap](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/export/level.rs#L11-L11)
-[^s11]: [The only caller of drawn templates outside tests](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-convert/examples/draw.rs)
+[^s11]: [The only caller of drawn templates outside tests](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-convert/examples/draw.rs#L34-L34)
 
 ## Related
 

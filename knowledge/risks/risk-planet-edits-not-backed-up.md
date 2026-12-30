@@ -27,13 +27,13 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/lib.rs#L652-L683"
     title: A failed tile listing only logs a warning
   - id: s5
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/release-0-4-3-features.md#L24"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/release-0-4-3-features.md#L15-L24"
     title: Note of 2026-12-05 about the missing tile backup
   - id: s6
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.5.0.md#L134-L146"
     title: What the R2 backup held before 0.5.0
   - id: s7
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L40"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L11-L40"
     title: The warning still carried at 0.9.2
   - id: s8
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/dev/litestream_probe.sh#L1-L45"
@@ -41,6 +41,9 @@ sources:
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/crossings-and-shards.md#L150-L152"
     title: Turning on shards leaves a moved tile's edits behind
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/start.sh#L21"
+    title: The R2 prefix is vox
 links:
   - rel: relates-to
     to: litestream-backup
@@ -89,7 +92,7 @@ No record shows a later check of the bucket, or an edit on Home surviving a prod
 
 # What would close it
 
-1. List the R2 bucket and confirm `vox/atlas-home.db` and `vox/atlas-home/39-154.db` (the landing tile) exist with recent changes.[^s3][^s6]
+1. List the R2 bucket and confirm `vox/atlas-home.db` and `vox/atlas-home/39-154.db` (the landing tile) exist with recent changes.[^s3][^s6][^s10]
 2. Change a block on Home, let the container sleep, start it again and see the block.[^s2]
 3. Add a tile in a subfolder to the restart probe.[^s8]
 
@@ -97,11 +100,12 @@ No record shows a later check of the bucket, or an edit on Home surviving a prod
 [^s2]: [The restore steps at container start](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/start.sh#L62-L121)
 [^s3]: [Where a tile's database lives and how tiles are listed](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/lib.rs#L250-L283)
 [^s4]: [A failed tile listing only logs a warning](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/lib.rs#L652-L683)
-[^s5]: [Note of 2026-12-05 about the missing tile backup](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/release-0-4-3-features.md#L24)
+[^s5]: [Note of 2026-12-05 about the missing tile backup](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/release-0-4-3-features.md#L15-L24)
 [^s6]: [What the R2 backup held before 0.5.0](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.5.0.md#L134-L146)
-[^s7]: [The warning still carried at 0.9.2](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L40)
+[^s7]: [The warning still carried at 0.9.2](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L11-L40)
 [^s8]: [The restart probe](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/dev/litestream_probe.sh#L1-L45)
 [^s9]: [Turning on shards leaves a moved tile's edits behind](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/crossings-and-shards.md#L150-L152)
+[^s10]: [The R2 prefix is vox](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/start.sh#L21)
 
 ## Related
 

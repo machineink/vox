@@ -40,6 +40,9 @@ sources:
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L35-L40"
     title: The crypt on vox.fail is listed as unverified
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.0.md#L15"
+    title: "0.9.0: a raid party was needed"
 links:
   - rel: relates-to
     to: adr-0020-one-world-portals-and-instances
@@ -71,7 +74,7 @@ The vox.fail container runs `vox-directory` and `vox-host` with `--solo-dungeons
 
 # Why
 
-In 0.9.0 the Warden's quest needed a raid party, even a party of one made by hand on the Friends and raids page. 0.9.1 lets a player take it alone.[^s1]
+In 0.9.0 the Warden's quest needed a raid party, even a party of one made by hand on the Friends and raids page. 0.9.1 lets a player take it alone.[^s1][^s10]
 
 # How it works
 
@@ -85,7 +88,7 @@ A raid party still goes in together.[^s1] Each party, a party of one included, m
 
 This changes the earlier rule that instances exist only for raid parties: on vox.fail a lone player gets a party automatically.[^s2][^s8]
 
-Nobody has yet played signed in on the live site, so solo entry has not been checked there.[^s9]
+There is no record of a signed-in player trying solo entry on the live site.[^s9]
 
 [^s1]: [0.9.1 release notes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.1.md)
 [^s2]: [The party of one](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/people.rs#L252-L280)
@@ -96,6 +99,7 @@ Nobody has yet played signed in on the live site, so solo entry has not been che
 [^s7]: [The sharded host's flag](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.shard.args#L24)
 [^s8]: [Instances are for raid parties](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0020-one-world-portals-and-instances.md#L27)
 [^s9]: [The crypt on vox.fail is listed as unverified](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L35-L40)
+[^s10]: [0.9.0: a raid party was needed](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.0.md#L15)
 
 ## Related
 

@@ -25,10 +25,10 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/crossing.rs#L377-L400"
     title: Going off the bottom of a world
   - id: s5
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/sky-station.md
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/sky-station.md#L3-L25"
     title: The station in Home's sky
   - id: s6
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/witness.md
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/witness.md#L807"
     title: The orbit fall and its production run
   - id: s7
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L54-L55"
@@ -104,8 +104,8 @@ Home draws Orbit in its sky as a moving station; that is a picture, not the worl
 [^s2]: [The way down, falling and the planet below](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/orbit/world.ron#L183-L240)
 [^s3]: [The five gates and the waypoint](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/orbit/world.ron#L241-L312)
 [^s4]: [Going off the bottom of a world](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/crossing.rs#L377-L400)
-[^s5]: [The station in Home's sky](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/sky-station.md)
-[^s6]: [The orbit fall and its production run](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/witness.md)
+[^s5]: [The station in Home's sky](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/sky-station.md#L3-L25)
+[^s6]: [The orbit fall and its production run](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/witness.md#L807)
 [^s7]: [Orbit runs on port 7784](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L54-L55)
 
 ## Related

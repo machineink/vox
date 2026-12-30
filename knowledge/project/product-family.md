@@ -70,7 +70,7 @@ links:
 | vox.fail | The shared block worlds and the site | Yes, built and live[^s1] |
 | Vox Stream | The desktop voice-driven avatar app | Code is in this repository; older notes call it Vox Avatar[^s1][^s7] |
 | vox.directory | Accounts and content for every product: `bins/vox-directory`, extended | The code serves vox.fail today; the move to its own domain is not finished[^s3][^s4][^s6] |
-| vox.pet | One creature you keep and care for, browser and phone first | Not in this repository. Named as a first-party app outside it[^s2][^s4] |
+| vox.pet | One creature you keep and care for, browser and phone first | Not in this repository. Named as a first-party app outside it[^s2][^s3][^s4] |
 | vox.haus | Perhaps a home you build around the creature | Idea only; the meaning is an assumption[^s2] |
 
 ## vox.directory today

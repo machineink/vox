@@ -37,6 +37,9 @@ sources:
   - id: s8
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/builds.rs#L299-L341"
     title: Hand fills on the server and cells left out
+  - id: s9
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.5.0.md#L57-L62"
+    title: "0.5.0: copy and paste in the editor"
 links:
   - rel: relates-to
     to: world-editor
@@ -71,7 +74,7 @@ The owner found the editor unusable: moving was hard and blocks went in one at a
 
 | Limit | Value |
 | --- | --- |
-| Side of one fill | 64 blocks (16 m)[^s3] |
+| Side of one fill | 64 blocks (16 m)[^s1][^s3] |
 | Cells a player may fill | 262,144 a minute[^s4] |
 
 An editor's fill has no reach check, nor does a builder's fill inside their own plots, but every fill's box must touch a chunk the player holds. A plot builder's box must lie wholly inside their plots, with one exception: a solid box one block thick on some axis, with every corner block within 16 m of their eyes (twice the 8 m reach), may be filled by hand outside them. Such a hand fill places only the water a builder may place block by block, and leaves out cells a prop stands in. Any fill leaves out cells in other people's plots. In edit mode a single block is a 1 x 1 x 1 fill, so it can be undone.[^s1][^s2][^s6][^s7][^s8]
@@ -80,7 +83,7 @@ The slice lives in an existing material uniform. A separate one gave the block s
 
 # Left open
 
-The old note lists moving the editor's body to the focus, an orthographic Plan view and client prediction of fills as not decided. Copy and paste, also on that list, was built later.[^s2]
+The old note lists moving the editor's body to the focus, an orthographic Plan view and client prediction of fills as not decided. Copy and paste, also on that list, was built later.[^s2][^s9]
 
 [^s1]: [Design summary: the problem and the changes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/editor-camera-and-volumes.md#L1-L50)
 [^s2]: [Old note: rules and what implementation settled](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/editor-camera-and-fills.md)
@@ -90,6 +93,7 @@ The old note lists moving the editor's body to the focus, an orthographic Plan v
 [^s6]: [Who may fill what](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/edit.rs#L595-L632)
 [^s7]: [The hand rule](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/edit/hand.rs#L8-L28)
 [^s8]: [Hand fills on the server and cells left out](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/builds.rs#L299-L341)
+[^s9]: [0.5.0: copy and paste in the editor](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.5.0.md#L57-L62)
 
 ## Related
 

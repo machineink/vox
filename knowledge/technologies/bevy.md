@@ -49,6 +49,18 @@ sources:
   - id: s12
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/bevy-0-20-upgrade.md#L25"
     title: Tonemapping change
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/Cargo.toml#L14-L14"
+    title: vox-world depends on Bevy
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/Cargo.toml#L15-L23"
+    title: The client depends on vox-world and Bevy
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/Cargo.toml#L8-L10"
+    title: Vox Stream depends on Bevy and vox-world
+  - id: s16
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L302-L303"
+    title: The four verdicts on 42 crates
 links:
   - rel: derived-from
     to: bevy-0-20-upgrade
@@ -72,7 +84,7 @@ links:
 
 # What it is
 
-Bevy is the game engine. `vox-world` draws worlds with it, and the apps built on it are `vox-client` (desktop and browser) and Vox Stream. The server and the other shared crates do not depend on it: rules go in `vox-core`, drawing goes in `vox-world`.[^s3]
+Bevy is the game engine. `vox-world` draws worlds with it, and the apps built on it are `vox-client` (desktop and browser) and Vox Stream. The server and the other shared crates do not depend on it: rules go in `vox-core`, drawing goes in `vox-world`.[^s3][^s13][^s14][^s15]
 
 # The rule
 
@@ -95,7 +107,7 @@ The browser build turns on Bevy's `webgpu` feature. The native client turns on `
 
 # Ecosystem crates
 
-A 2026-11-26 study gave verdicts (use, copy the pattern, watch, skip) on 42 crates. It adopted none. Its summary still says to stay on 0.19.1; a later section in the same file records the upgrade.[^s11][^s10]
+A 2026-11-26 study gave verdicts (use, copy the pattern, watch, skip) on 42 crates. It adopted none. Its summary still says to stay on 0.19.1; a later section in the same file records the upgrade.[^s11][^s10][^s16]
 
 [^s1]: [Bevy version requirement](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml#L35)
 [^s2]: [Locked version](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.lock#L724-L727)
@@ -109,6 +121,10 @@ A 2026-11-26 study gave verdicts (use, copy the pattern, watch, skip) on 42 crat
 [^s10]: [The 0.20 upgrade](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/bevy-ecosystem.md#L47-L62)
 [^s11]: [Ecosystem crate verdicts](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/bevy-ecosystem.md#L1-L45)
 [^s12]: [Tonemapping change](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/bevy-0-20-upgrade.md#L25)
+[^s13]: [vox-world depends on Bevy](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/Cargo.toml#L14-L14)
+[^s14]: [The client depends on vox-world and Bevy](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/Cargo.toml#L15-L23)
+[^s15]: [Vox Stream depends on Bevy and vox-world](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/Cargo.toml#L8-L10)
+[^s16]: [The four verdicts on 42 crates](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L302-L303)
 
 ## Related
 

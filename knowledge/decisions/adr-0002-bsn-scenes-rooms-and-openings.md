@@ -39,7 +39,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/chunk-streaming.md#L387-L390"
     title: Cave culling plan
   - id: s9
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/block-state.md#L19-L19"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/block-state.md#L9-L19"
     title: Cave culling deferred
 links:
   - rel: relates-to
@@ -93,7 +93,7 @@ Rain shelter does not use rooms: a cell is exposed to rain when nothing solid is
 [^s6]: [Room is not in code](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0003-lua-triggers.md#L140-L140)
 [^s7]: [How rain exposure is decided](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/block-state.md#L136-L140)
 [^s8]: [Cave culling plan](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/chunk-streaming.md#L387-L390)
-[^s9]: [Cave culling deferred](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/block-state.md#L19-L19)
+[^s9]: [Cave culling deferred](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/block-state.md#L9-L19)
 
 ## Related
 

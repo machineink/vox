@@ -97,7 +97,7 @@ The first build of the field lit every chunk a world held. A planet tile wanted 
 
 # Test it by hand
 
-After changing the light field, build `vox-server` and `vox-client` in release mode and run `tools/test/light_test.py`; no CI workflow runs it.[^s20][^s21] It runs a real server and the real client on two sealed rooms and judges the pixels.[^s20] Every task of the light field passed review with all tests green while the feature did nothing, because no test covered the pieces joined together.[^s20][^s22]
+After changing the light field, build `vox-server` and `vox-client` in release mode and run `tools/test/light_test.py`; no CI workflow runs it.[^s20][^s21] It runs a real server and the real client on two sealed rooms and judges the pixels.[^s20] Every task of the light field passed review with all tests green while the feature did nothing, because no test covered the pieces joined together.[^s6][^s20][^s22]
 
 # Measured
 

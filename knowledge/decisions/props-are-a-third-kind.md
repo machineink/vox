@@ -27,6 +27,9 @@ sources:
   - id: s5
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/lib.rs#L107"
     title: A block is 0.25 m
+  - id: s6
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/body.rs#L342-L347"
+    title: Prop occupancy, beside the blocks
 links:
   - rel: relates-to
     to: props
@@ -65,7 +68,7 @@ Making props from blocks would force every mug and lamp to the size of a block, 
 
 # Today
 
-A placed prop is its own entity component: the version hash, a position in 5 cm units, a facing in 15 degree steps, a variant, a state, an optional channel, optional text and the account that placed it.[^s3] A colliding prop adds cells to an occupancy layer read beside the blocks.[^s4] See [Props](../game/props.md).
+A placed prop is its own entity component: the version hash, a position in 5 cm units, a facing in 15 degree steps, a variant, a state, an optional channel, optional text and the account that placed it.[^s3] A colliding prop adds cells to an occupancy layer read beside the blocks.[^s4][^s6] See [Props](../game/props.md).
 
 The design table and older notes give the block as 0.5 m. A block is now 0.25 m; a prop's footprint cell stays 0.5 m.[^s1][^s4][^s5]
 
@@ -74,6 +77,7 @@ The design table and older notes give the block as 0.5 m. A block is now 0.25 m;
 [^s3]: [The Prop component](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/entity.rs#L180-L205)
 [^s4]: [Which cells a prop blocks](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/body.rs#L391-L400)
 [^s5]: [A block is 0.25 m](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/lib.rs#L107)
+[^s6]: [Prop occupancy, beside the blocks](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/body.rs#L342-L347)
 
 ## Related
 

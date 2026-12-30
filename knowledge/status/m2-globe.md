@@ -81,7 +81,7 @@ A planet is a rectangle of 256 m tiles that wraps east to west, capped at 100,00
 
 # The globe
 
-The owner chose a true globe. Six faces, each a grid of 256 m flat tiles addressed `(face, i, j)`; generation samples noise and plates in 3D so faces join; crossing a face edge rotates directions; three tiles meet at each of the eight corners. Planets already made as cylinders stay supported.[^s3]
+The owner chose a true globe. Six faces, each a grid of 256 m flat tiles addressed `(face, i, j)`; generation samples noise and plates in 3D so faces join; crossing a face edge rotates directions; three tiles meet at each of the eight corners. Planets already made as cylinders stay supported.[^s3][^s5]
 
 # Measure first
 

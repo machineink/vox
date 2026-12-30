@@ -54,7 +54,7 @@ x-vox-state: built
 
 Asked for on 2026-12-01: at least 24 different cats with outfits, shared props and special emotes such as eating tuna.[^s3]
 
-- One model per cat, grouped as family `cat`, so the character picker shows the family once. The grey tabby keeps the id `cat`; the other 24 keep `cat_<outfit>` ids.[^s2]
+- One model per cat, grouped as family `cat`, so the character picker shows the family once. The grey tabby keeps the id `cat`; the other 24 keep `cat_<outfit>` ids.[^s2][^s3]
 - Six emotes are clips baked into every cat, with their props: Tuna snack, Catch a fish, Yarn ball, If I fits, Laser chase and Catnip.[^s1]
 - Each cat has two more emotes from its first outfit, eight in all.[^s1]
 - The tuna, fish, yarn and catnip mouse are also hand items any character can hold.[^s4]
@@ -65,7 +65,7 @@ Emotes are a model's own clips, so putting them in each model needed no engine c
 
 # Today
 
-On 2026-12-19 the outfits were cut out as [wearable outfits](wearable-outfits.md). Each cat is now a bare coat with a `coat` name such as "Orange tabby"; model ids did not change, and each cat kept its two outfit emotes.[^s1][^s2] The directory gives accounts that were a cat in an outfit that outfit and its hat, once.[^s7]
+On 2026-12-19 the outfits were cut out as [wearable outfits](wearable-outfits.md). Each cat is now a bare coat with a `coat` name such as "Orange tabby"; model ids did not change, and each cat kept its two outfit emotes.[^s1][^s2][^s3] The directory gives accounts that were a cat in an outfit that outfit and its hat, once.[^s7]
 
 Each model is about 4 MB, because it carries its own copy of the shared clips, so the family is about 100 MB.[^s3][^s6]
 

@@ -70,8 +70,8 @@ x-vox-state: built
 | --- | --- |
 | Hello first, per socket | On a fresh socket only a `View` may go out before `Hello` or `Watch`. Anything else is dropped[^s3] |
 | Statuses are not held | While packs load, only data and `Closed` wait[^s4] |
-| Retry or stop | `say hello first` and `the world is closing` are retried. Every other goodbye is final and shown[^s2] |
-| Backoff | 1, 2, 4, 8, 16 s, then `Lost the world`. `Ready` resets the count[^s2] |
+| Retry or stop | `say hello first` and `the world is closing` are retried. Every other goodbye is final and shown[^s2][^s6] |
+| Backoff | 1, 2, 4, 8, 16 s, then `Lost the world`. `Ready` resets the count[^s2][^s6] |
 | No frozen join | 30 s connected with no `Ready` leads to a rejoin, or back through the portal[^s2][^s6] |
 | Explain corrections | A move the server refuses shows a notice, at most every 5 s[^s2][^s6] |
 

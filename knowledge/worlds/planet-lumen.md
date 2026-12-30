@@ -33,6 +33,18 @@ sources:
   - id: s7
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L45-L46"
     title: Lumen runs on port 7785
+  - id: s8
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L40-L44"
+    title: Ports of Home and Ember
+  - id: s9
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L52-L55"
+    title: Ports of the sea and Orbit
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/ember/world.ron#L201-L204"
+    title: The Islands are a place on Ember
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/sea/world.ron#L1-L2"
+    title: The Dark Sea
 links:
   - rel: relates-to
     to: orbit-station
@@ -96,11 +108,11 @@ The Circle's doorways lead to:[^s5]
 
 | Doorway | Leads to |
 | --- | --- |
-| North | [Home](planet-home.md)'s yard (`:7781`) |
-| West | the Islands on [Ember](planet-ember.md) (`:7782`) |
-| East | [the Dark Sea](dark-sea.md) (`:7783`) |
+| North | [Home](planet-home.md)'s yard (`:7781`)[^s8] |
+| West | the Islands on [Ember](planet-ember.md) (`:7782`)[^s8][^s10] |
+| East | [the Dark Sea](dark-sea.md) (`:7783`)[^s9][^s11] |
 | South | a party's copy of the [hand-built Crypt](crypt.md) |
-| Up the stair | [Orbit](orbit-station.md) (`:7784`) |
+| Up the stair | [Orbit](orbit-station.md) (`:7784`)[^s9] |
 
 # Getting there
 
@@ -113,6 +125,10 @@ The Circle's doorways lead to:[^s5]
 [^s5]: [The Circle's doorways](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/void/world.ron#L231-L301)
 [^s6]: [Orbit's gate to the Circle](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/orbit/world.ron#L281-L293)
 [^s7]: [Lumen runs on port 7785](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L45-L46)
+[^s8]: [Ports of Home and Ember](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L40-L44)
+[^s9]: [Ports of the sea and Orbit](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L52-L55)
+[^s10]: [The Islands are a place on Ember](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/ember/world.ron#L201-L204)
+[^s11]: [The Dark Sea](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/sea/world.ron#L1-L2)
 
 ## Related
 

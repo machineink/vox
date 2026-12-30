@@ -20,7 +20,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/menu/scenes.rs#L314"
     title: The title screen's line
   - id: s3
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0009-vox-directory.md#L10-L27"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0009-vox-directory.md#L3-L27"
     title: Machine Ink's other apps and staff
   - id: s4
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/SECURITY.md
@@ -34,6 +34,9 @@ sources:
   - id: s7
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml
     title: Workspace manifest, which names no licence
+  - id: s8
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/intro/mod.rs#L1-L7"
+    title: The game plays the intro at start
 links:
   - rel: relates-to
     to: vox
@@ -51,7 +54,7 @@ links:
 
 # What the repository says
 
-Machine Ink is the studio name. The desktop game shows it in a short intro at start, and the title screen reads "Machine Ink · vox.fail".[^s1][^s2]
+Machine Ink is the studio name. The desktop game shows it in a short intro at start, and the title screen reads "Machine Ink · vox.fail".[^s1][^s2][^s8]
 
 It also appears as:
 
@@ -70,11 +73,12 @@ The launcher's publisher field says `vox.fail`, not Machine Ink.[^s5]
 
 [^s1]: [The studio name in the game's intro](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/studio-intro.md#L1-L6)
 [^s2]: [The title screen's line](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/menu/scenes.rs#L314)
-[^s3]: [Machine Ink's other apps and staff](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0009-vox-directory.md#L10-L27)
+[^s3]: [Machine Ink's other apps and staff](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0009-vox-directory.md#L3-L27)
 [^s4]: [Security policy of the machineink organization](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/SECURITY.md)
 [^s5]: [The launcher's publisher field](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/tauri.conf.json)
 [^s6]: [The repository's address](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/README.md#L73-L79)
 [^s7]: [Workspace manifest, which names no licence](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml)
+[^s8]: [The game plays the intro at start](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/intro/mod.rs#L1-L7)
 
 ## Related
 

@@ -25,7 +25,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/Dockerfile#L96-L103"
     title: The release tag flag
   - id: s5
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/container_env.ts#L5-L26"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/container_env.ts#L5-L57"
     title: Environment variables
   - id: s6
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L80-L90"
@@ -36,6 +36,9 @@ sources:
   - id: s8
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/main.rs#L1-L12"
     title: Default dungeon copies per hour
+  - id: s9
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/start.sh#L4-L5"
+    title: The signing key must not change
 links:
   - rel: depends-on
     to: vox-directory
@@ -94,7 +97,7 @@ links:
 
 # Secrets and environment
 
-`start.sh` writes the signing key from `VOX_DIRECTORY_KEY` and removes it from the environment. It must be the same at every start, or every sign-in token stops working.[^s3] The container also gets the world secret, the Discord, Steam, GitHub, OAuth, mail and passkey variables when the Worker has them.[^s5] Which of the optional ones are set on the live site is not in the repository.
+`start.sh` writes the signing key from `VOX_DIRECTORY_KEY` and removes it from the environment. It must be the same at every start, or every sign-in token stops working.[^s3][^s9] The container also gets the world secret, the Discord, Steam, GitHub, OAuth, mail and passkey variables when the Worker has them.[^s5] Which of the optional ones are set on the live site is not in the repository.
 
 # Exposure
 
@@ -108,10 +111,11 @@ The issuer is to move to `vox.directory` in a release that carries nothing else.
 [^s2]: [Start order and stopping](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/vox-supervise#L51-L116)
 [^s3]: [Signing key](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/start.sh#L45-L60)
 [^s4]: [The release tag flag](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/Dockerfile#L96-L103)
-[^s5]: [Environment variables](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/container_env.ts#L5-L26)
+[^s5]: [Environment variables](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/container_env.ts#L5-L57)
 [^s6]: [Refused paths](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L80-L90)
 [^s7]: [Moving the issuer](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L94-L133)
 [^s8]: [Default dungeon copies per hour](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/main.rs#L1-L12)
+[^s9]: [The signing key must not change](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/start.sh#L4-L5)
 
 ## Related
 

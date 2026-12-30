@@ -2,7 +2,7 @@
 type: Status Report
 id: risk-register
 title: Risk register
-description: "As of 2026-12-30: every item of the old risk, hygiene and documentation-drift lists with today's verdict, and links to the current Risk notes."
+description: "As of 2026-12-30: the old risk, hygiene and documentation-drift lists looked at again, with a verdict for most items, a list of what was not re-checked, and links to the current Risk notes."
 tags:
   - status
   - risks
@@ -225,7 +225,7 @@ Still true:
 
 Changed by design: a slow frame now slows the stream simulation instead of clamping silently (100 ms catch-up).[^s10]
 
-Not re-checked: ADPCM's size, JPEG re-encoding in short export, ALSA mic names, wasm size, sky-only reflections, what a relay guest receives back.[^s1]
+Not re-checked: name tags, tests that write into the project, the missing git identity, the hygiene list's secrets and large-history rows, the drift list's own unchecked rows (help pages, ADR statuses, deploy figures) and its `PROJECT.md` size and deployment rows, ADPCM's size, JPEG re-encoding in short export, ALSA mic names, wasm size, sky-only reflections, what a relay guest receives back.[^s1][^s2][^s3]
 
 # Hygiene and drift
 

@@ -68,6 +68,9 @@ sources:
   - id: s18
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/waypoints.md#L75-L76"
     title: Travel after an arrival
+  - id: s19
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/combat_hud.rs#L23-L24"
+    title: Ability bar keys
 links:
   - rel: part-of
     to: vox-world
@@ -105,7 +108,7 @@ x-vox-state: built
 | Hotbar, bottom centre | nine quick blocks, button hints, the voice corner[^s1] |
 | Hearts, above it | ten hearts with the number[^s2] |
 | Strip, right edge | weapon, ammo, healing potions, coins; only in worlds with damage[^s3] |
-| Combat bar and target | abilities on keys 1 to 6, stamina, target; only in combat mode[^s4] |
+| Combat bar and target | abilities on keys 1 to 6, stamina, target; only in combat mode[^s4][^s19] |
 | Minimap, bottom left | ground from loaded chunks, players, characters, waypoints, quest markers[^s5] |
 | Sky glyphs, over the minimap | time, wind, weather and temperature[^s6] |
 | Quest tracker | the first unfinished quest and its step; J opens the journal[^s7] |
@@ -151,6 +154,7 @@ The game's chat has no text field, and Steam's on-screen keyboard is not wired i
 [^s16]: [Steam Deck notes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/help/controls.md#L140-L147)
 [^s17]: [Chat has no text field](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/input/bindings.rs#L112-L118)
 [^s18]: [Travel after an arrival](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/waypoints.md#L75-L76)
+[^s19]: [Ability bar keys](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/combat_hud.rs#L23-L24)
 
 ## Related
 

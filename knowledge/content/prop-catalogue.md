@@ -33,6 +33,9 @@ sources:
   - id: s7
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-props/src/lib.rs#L36-L136"
     title: The builder leaves behaviours empty
+  - id: s8
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/project/prop-catalogue.md#L13-L13"
+    title: The older note saying proposed, not built
 links:
   - rel: relates-to
     to: props
@@ -79,7 +82,7 @@ The folder is generated, not edited: `cargo run -p vox-props -- --source source/
 
 Placing, collision, and the `light` and `motion` behaviours are built. The `use` behaviours (seat, door, switch, readable, sound, marker) are not.[^s3]
 
-An older note called the whole catalogue "proposed, not built". The pipeline and these five props are built.[^s1][^s3]
+An older note called the whole catalogue "proposed, not built". The pipeline and these five props are built.[^s1][^s3][^s8]
 
 This is not the same set as the avatar app's `.glb` props in `assets/props/`.[^s6]
 
@@ -90,6 +93,7 @@ This is not the same set as the avatar app's `.glb` props in `assets/props/`.[^s
 [^s5]: [The prop recipes](https://github.com/machineink/vox/tree/790d02c0d2bc08ca76983663abfefeadf74a093d/source/props)
 [^s6]: [The avatar app's props](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/props.md#L31-L36)
 [^s7]: [The builder leaves behaviours empty](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-props/src/lib.rs#L36-L136)
+[^s8]: [The older note saying proposed, not built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/project/prop-catalogue.md#L13-L13)
 
 ## Related
 

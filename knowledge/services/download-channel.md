@@ -46,6 +46,9 @@ sources:
   - id: s11
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/content-packs.md#L258-L261"
     title: The p/ keys are not filled
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L354-L357"
+    title: The launcher release's signed files
 links:
   - rel: depends-on
     to: download-index
@@ -87,7 +90,7 @@ links:
 | `/dl/index.json`, `.sig`, `/dl/v/`, `/dl/o/` | game builds for the launcher | `steam.yml` on a `v*` tag[^s3] |
 | `/dl/launcher/` | the launcher's own updates | `launcher.yml` on a `launcher-v*` tag[^s4] |
 | `/download/<platform>` | redirect to the launcher installer on GitHub | `launcher/latest.json`[^s7] |
-| GitHub releases | signed archives of the game, servers, launcher and stream | the tag's workflows[^s9] |
+| GitHub releases | signed archives of the game, servers, launcher and stream | the tag's workflows[^s9][^s12] |
 
 The R2 upload jobs run only when `VOX_DL_BUCKET` is set.[^s3][^s4][^s5] The 0.4.1 release notes say the launcher's downloads are live.[^s8]
 
@@ -116,6 +119,7 @@ The Worker answers GET and HEAD only, for a fixed list of key shapes. `index.jso
 [^s9]: [Signed release archives](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L283-L305)
 [^s10]: [The stream's base path](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-dist/src/lib.rs#L143-L160)
 [^s11]: [The p/ keys are not filled](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/content-packs.md#L258-L261)
+[^s12]: [The launcher release's signed files](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L354-L357)
 
 ## Related
 

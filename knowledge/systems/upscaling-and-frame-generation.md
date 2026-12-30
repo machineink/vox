@@ -26,8 +26,8 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/upscale/dlss.rs#L1-L10"
     title: DLSS integration
   - id: s5
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/steam.yml
-    title: Release builds with the dlss feature
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/steam.yml#L80-L84"
+    title: Windows release build with the dlss feature
   - id: s6
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/framegen/mod.rs#L1-L31"
     title: Frame generation
@@ -37,6 +37,9 @@ sources:
   - id: s8
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/aa.rs#L1-L86"
     title: Anti-aliasing rules
+  - id: s9
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/steam.yml#L142-L150"
+    title: Linux release build with the dlss feature
 links:
   - rel: part-of
     to: vox-world
@@ -70,7 +73,7 @@ The 3D view can be drawn smaller and brought back to window size. The HUD is dra
 | `dlss` | NVIDIA DLSS through Bevy, only in builds with the `dlss` feature |
 | `bilinear` | plain filter, for comparison |
 
-[^s1][^s3][^s4] The Steam Deck preset starts with FSR 1; other presets start with it off.[^s2] When DLSS is not available, the game runs FSR 2 and logs why.[^s2] Release builds for Windows and Linux are built with the feature.[^s5]
+[^s1][^s3][^s4] The Steam Deck preset starts with FSR 1; other presets start with it off.[^s2] When DLSS is not available, the game runs FSR 2 and logs why.[^s2] Release builds for Windows and Linux are built with the feature.[^s5][^s9]
 
 # Frame generation
 
@@ -92,10 +95,11 @@ The world is drawn on every second update, and the update between shows an inter
 [^s2]: [Fallback and defaults](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/upscale/mod.rs#L160-L224)
 [^s3]: [Design and measurements](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/upscaling.md)
 [^s4]: [DLSS integration](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/upscale/dlss.rs#L1-L10)
-[^s5]: [Release builds with the dlss feature](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/steam.yml)
+[^s5]: [Windows release build with the dlss feature](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/steam.yml#L80-L84)
 [^s6]: [Frame generation](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/framegen/mod.rs#L1-L31)
 [^s7]: [When frame generation switches off](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/framegen/governor.rs#L1-L31)
 [^s8]: [Anti-aliasing rules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/aa.rs#L1-L86)
+[^s9]: [Linux release build with the dlss feature](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/steam.yml#L142-L150)
 
 ## Related
 

@@ -55,6 +55,15 @@ sources:
   - id: s14
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/snow.rs#L93-L111"
     title: Which plants hold snow
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/world.rs#L390-L403"
+    title: A change of block clears the cell's states
+  - id: s16
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/block-state.md#L3-L7"
+    title: Who made the design decision
+  - id: s17
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/flags.rs#L130-L137"
+    title: The server walk is on unless turned off
 links:
   - rel: derived-from
     to: adr-0001-simulation-in-the-voxel-octree
@@ -78,7 +87,7 @@ x-vox-state: built
 
 # Decision
 
-Per-block state is sparse and held at world level, beside the chunks, so chunk storage did not change. A block change clears the cell's states.[^s1][^s2][^s3] The kinds are `Burning`, `Char`, `Snow`, `PlantChar`, `Wet` and `Charged`.[^s3] A chunk holds at most 4096 states.[^s2]
+Per-block state is sparse and held at world level, beside the chunks, so chunk storage did not change. A block change clears the cell's states.[^s1][^s2][^s3][^s15] The kinds are `Burning`, `Char`, `Snow`, `PlantChar`, `Wet` and `Charged`.[^s3] A chunk holds at most 4096 states.[^s2]
 
 The main choices:
 
@@ -90,11 +99,11 @@ The main choices:
 
 # Why
 
-Per-block snow would not scale: every exposed top in a snowfall would be a state. The design says this choice was made by the lead and a review model, not the owner, and the owner may reverse it.[^s1]
+Per-block snow would not scale: every exposed top in a snowfall would be a state. The design says this choice was made by the lead and a review model, not the owner, and the owner may reverse it.[^s1][^s16]
 
 # Today
 
-The design said the server needed no collision change, because it only checked how far a player moved. That is out of date: the server now steps each walk itself and reads the same trunk cells.[^s2][^s11][^s12]
+The design said the server needed no collision change, because it only checked how far a player moved. That is out of date: the server now steps each walk itself and reads the same trunk cells.[^s2][^s11][^s12][^s17]
 
 The work shipped in 0.2.0.[^s10] Wetness came in 0.2.1: rain wets soil and wet ground resists fire.[^s9] In 0.5.0 plant char began to fade and plants regrow, fire began to scorch grass to dirt, and far tiles began to show char. Charred logs and planks do not fade.[^s8] At most 16,384 cells burn at once in a world.[^s6] Fire, snow, wetness, decay, circuits and reactions can each be turned off with a server flag.[^s7]
 
@@ -112,6 +121,9 @@ The work shipped in 0.2.0.[^s10] Wetness came in 0.2.1: rain wets soil and wet g
 [^s12]: [The server reads plant trunks](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/walk.rs#L260-L270)
 [^s13]: [Where a plant's state sits](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/block-state.md#L88-L89)
 [^s14]: [Which plants hold snow](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/snow.rs#L93-L111)
+[^s15]: [A change of block clears the cell's states](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/world.rs#L390-L403)
+[^s16]: [Who made the design decision](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/block-state.md#L3-L7)
+[^s17]: [The server walk is on unless turned off](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/flags.rs#L130-L137)
 
 ## Related
 

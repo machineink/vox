@@ -47,7 +47,7 @@ sources:
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/loot.json
     title: Loot tables
   - id: s12
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/templates/crypt_vault/template.ron#L25-L33"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/templates/crypt_vault/template.ron#L11-L30"
     title: The goal room's one Spawn anchor
   - id: s13
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/generator/dungeon/plan.rs#L809-L863"
@@ -55,6 +55,12 @@ sources:
   - id: s14
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L35-L40"
     title: Unverified on vox.fail
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/generator/dungeon/plan.rs#L303-L358"
+    title: Rooms are placed at random; the last one is the goal
+  - id: s16
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L62"
+    title: A raid, and so a copy, lasts 3600 s
 links:
   - rel: depends-on
     to: dungeons-and-instances
@@ -85,7 +91,7 @@ links:
 
 # What it is
 
-A dungeon made from a seed: rooms and corridors cut from solid rock, an entrance and an altar at the far end. The template asks for 9 rooms in a box 160 blocks (40 m) square. The roof is open so the top-down camera sees in. Damage is on.[^s1]
+A dungeon made from a seed: rooms and corridors cut from solid rock, an entrance room and a goal room with an altar. The goal is the last room placed, not always the farthest one.[^s15] The template asks for 9 rooms in a box 160 blocks (40 m) square. The roof is open so the top-down camera sees in. Damage is on.[^s1]
 
 Each party gets its own copy. The layout's seed is mixed from the instance id, so a copy keeps its layout while it lives.[^s4]
 
@@ -93,11 +99,11 @@ Each party gets its own copy. The layout's seed is mixed from the instance id, s
 
 On [Home](planet-home.md)'s landing tile, a doorway 10 m south of the [hand-built Crypt](crypt.md)'s gate leads here. A party starts at the generated entrance, whatever arrival point the doorway names.[^s2][^s3] The way out goes back to the gate on Home.[^s1]
 
-Production's flags give a player with no party a party of one (`--solo-dungeons`).[^s10] Nobody has yet tested this signed in on the live site.[^s14]
+Production's flags give a player with no party a party of one (`--solo-dungeons`).[^s10] There is no record of a signed-in test on the live site.[^s14]
 
 | Limit | Value |
 | --- | --- |
-| Copy lasts | at most 1 hour[^s8] |
+| Copy lasts | at most 1 hour[^s8][^s16] |
 | Empty copy thrown away | after 5 minutes[^s9] |
 | Copies a party may open | 3 an hour[^s8] |
 | Players | 8[^s9] |
@@ -105,7 +111,7 @@ Production's flags give a player with no party a party of one (`--solo-dungeons`
 # Monsters and loot
 
 - A room wakes when a player comes within 24 m, not before 5 s after the first arrival. It wakes once.[^s5][^s7]
-- Rooms get skeletons and archers (3 to 1), more for larger parties, at most 6 a room. The entrance stays empty; one instance gets at most 200.[^s5][^s6][^s7]
+- Rooms get skeletons and archers (3 to 1), more for larger parties, at most 6 a room. The entrance stays empty; one instance gets at most 200.[^s5][^s6][^s7][^s13]
 - The goal room has the [Crypt Lord](../content/crypt-lord.md). A party of two or more also gets one skeleton per spare monster spot there. The shipped goal template `crypt_vault` has no spare spot, so a room built from it has none.[^s5][^s6][^s12][^s13]
 - Loot markers are chests that open once. Monsters drop coins, arrows or potions.[^s7][^s11]
 
@@ -122,9 +128,11 @@ A player who joins after a room woke finds it planned for the smaller party.[^s7
 [^s9]: [Empty-instance time, instance cap and party size](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/main.rs#L325-L336)
 [^s10]: [Solo dungeons on in production](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/directory.args#L49-L52)
 [^s11]: [Loot tables](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/loot.json)
-[^s12]: [The goal room's one Spawn anchor](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/templates/crypt_vault/template.ron#L25-L33)
+[^s12]: [The goal room's one Spawn anchor](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/templates/crypt_vault/template.ron#L11-L30)
 [^s13]: [Where mob markers come from](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/generator/dungeon/plan.rs#L809-L863)
 [^s14]: [Unverified on vox.fail](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L35-L40)
+[^s15]: [Rooms are placed at random; the last one is the goal](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/generator/dungeon/plan.rs#L303-L358)
+[^s16]: [A raid, and so a copy, lasts 3600 s](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L62)
 
 ## Related
 

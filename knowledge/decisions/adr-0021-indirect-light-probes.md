@@ -40,6 +40,9 @@ sources:
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/probes.rs#L508-L515"
     title: The layouts fit their caps
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/probes.rs#L18-L21"
+    title: "The probe caps: 32 MB desktop, 8 MB browser"
 links:
   - rel: relates-to
     to: adr-0024-planet-scale
@@ -81,7 +84,7 @@ A per-pixel cone trace (cost follows resolution), a voxel clipmap (memory and le
 - ADR 0024 says to tag the code and move it to a research area outside the workspace. That has not happened: the module is still in `vox-core`, and the workspace members are `bins/*` and `crates/*`.[^s4][^s7][^s6]
 - The far march is still in the engine too, off by default.[^s8]
 
-A unit test holds the starting layouts' computed sizes under the record's GPU budgets (32 MB desktop, 8 MB browser).[^s9] Nothing draws the probes, so real GPU memory and the frame-time gate have not been measured.[^s1][^s3]
+A unit test holds the starting layouts' computed sizes under the record's GPU budgets (32 MB desktop, 8 MB browser).[^s9][^s10] Nothing draws the probes, so real GPU memory and the frame-time gate have not been measured.[^s1][^s3]
 
 [^s1]: [ADR 0021](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0021-indirect-light-probes-through-the-64-tree.md)
 [^s2]: [The probe groundwork](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/probes.rs#L1-L15)
@@ -92,6 +95,7 @@ A unit test holds the starting layouts' computed sizes under the record's GPU bu
 [^s7]: [The probes module is still exported](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/lib.rs#L80)
 [^s8]: [The far march is off by default](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/detail.rs#L112-L121)
 [^s9]: [The layouts fit their caps](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/probes.rs#L508-L515)
+[^s10]: [The probe caps: 32 MB desktop, 8 MB browser](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/probes.rs#L18-L21)
 
 ## Related
 

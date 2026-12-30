@@ -23,7 +23,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/foliage/mod.rs#L1-L18"
     title: Foliage module
   - id: s4
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/foliage/lod.rs#L77-L101"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/foliage/lod.rs#L58-L91"
     title: Distances per level, and the browser cap
   - id: s5
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/foliage/cards.rs#L1-L12"
@@ -98,7 +98,7 @@ On an AMD Radeon 890M with the Deck profile, the change to three sizes cut the f
 [^s1]: [Grown vegetation in the client](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/plants.rs#L1-L22)
 [^s2]: [Placement and block cells shared with the server](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/plants.rs#L1-L26)
 [^s3]: [Foliage module](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/foliage/mod.rs#L1-L18)
-[^s4]: [Distances per level, and the browser cap](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/foliage/lod.rs#L77-L101)
+[^s4]: [Distances per level, and the browser cap](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/foliage/lod.rs#L58-L91)
 [^s5]: [Leaf cards](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/foliage/cards.rs#L1-L12)
 [^s6]: [Wind in the shader](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/foliage/wind.rs#L1-L15)
 [^s7]: [Cards cast no shadow](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/foliage/mod.rs#L68-L86)

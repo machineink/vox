@@ -30,6 +30,12 @@ sources:
   - id: s6
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/ci.yml#L156-L157"
     title: CI runs the link check
+  - id: s7
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/help/HelpPage.tsx#L16-L22"
+    title: The URL hash picks the page
+  - id: s8
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/help/HelpPage.tsx#L60-L70"
+    title: The page follows the hash
 links:
   - rel: relates-to
     to: site
@@ -57,7 +63,7 @@ With one source, the repository and the website cannot drift apart. Pages were k
 # Today
 
 - To change help, edit the Markdown. A new page also needs an import and an entry in `pages.ts`.[^s2]
-- The page shown is chosen by the URL hash, for example `#controls`.[^s3]
+- The page shown is chosen by the URL hash, for example `#controls`.[^s7][^s8]
 - A link between help pages becomes a hash. Another relative link goes to the file on GitHub. Only http, https and mailto links survive otherwise.[^s3]
 - CI checks that relative links in the help, the README and `AGENTS.md` point at files that exist.[^s5][^s6]
 - There are more pages than the older note's nine.[^s1][^s4]
@@ -69,6 +75,8 @@ With one source, the repository and the website cannot drift apart. Pages were k
 [^s4]: [The contents page](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/help/README.md)
 [^s5]: [The link check](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/dev/check_links.sh#L1-L13)
 [^s6]: [CI runs the link check](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/ci.yml#L156-L157)
+[^s7]: [The URL hash picks the page](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/help/HelpPage.tsx#L16-L22)
+[^s8]: [The page follows the hash](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/help/HelpPage.tsx#L60-L70)
 
 ## Related
 

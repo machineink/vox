@@ -22,7 +22,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/main.rs#L34-L54"
     title: Tiles as worlds, atlases and planets
   - id: s4
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/octree.rs#L18-L20"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/octree.rs#L1-L20"
     title: Far-field tiles
   - id: s5
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet.md#L36-L45"
@@ -74,7 +74,7 @@ An atlas is a plain grid of tiles from a seed. A [planet](term-planet.md) is an 
 [^s1]: [Atlas tiles and their size](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/terrain.rs#L1-L33)
 [^s2]: [Tile ids](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/terrain.rs#L143-L147)
 [^s3]: [Tiles as worlds, atlases and planets](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/main.rs#L34-L54)
-[^s4]: [Far-field tiles](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/octree.rs#L18-L20)
+[^s4]: [Far-field tiles](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/octree.rs#L1-L20)
 [^s5]: [Map coordinates and wrapping](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet.md#L36-L45)
 [^s6]: [Landing tiles](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/shards.json)
 [^s7]: [What a tile stores](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/open.rs#L151-L161)

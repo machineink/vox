@@ -56,7 +56,7 @@ x-vox-state: built
 
 # Decision
 
-The studio intro, about four seconds showing **Machine Ink**, is drawn by the engine and runs on desktop only. Six candidates were built as `vox-client` examples on one shared harness.[^s1]
+The studio intro, about four seconds showing **Machine Ink**, is drawn by the engine and runs on desktop only. Six candidates were built as `vox-client` examples on one shared harness.[^s1][^s4]
 
 # Why
 

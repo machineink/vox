@@ -40,6 +40,12 @@ sources:
   - id: s9
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/modularization-rules.md
     title: Old note
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/lib.rs#L28-L28"
+    title: vox-host's lint denials
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/lib.rs#L33-L33"
+    title: vox-directory's lint denials
 links:
   - rel: relates-to
     to: rust
@@ -81,7 +87,7 @@ The audit of 2026-12-05 found a world server file of about 13,000 lines and bare
 # Today
 
 - The check and clippy run in CI. The check skips test files and `bins/vox-launcher`.[^s2][^s3]
-- The deny attribute is at the server crates' roots.[^s4]
+- The deny attribute is at the server crates' roots.[^s4][^s10][^s11]
 - Rust is pinned to 1.100.[^s5]
 - The list of oversized files has shrunk from 36 but is not empty. `client/mod.rs` is still on it.[^s1][^s6]
 - `world.rs` was cut from 17,731 lines to 446. At 0.9.3 it is about 600, so rule 4 has not held exactly.[^s1][^s7]
@@ -96,6 +102,8 @@ The audit of 2026-12-05 found a world server file of about 13,000 lines and bare
 [^s7]: [The world thread's root file](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world.rs)
 [^s8]: [The client split and what is left](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/modularization.md#L82-L101)
 [^s9]: [Old note](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/modularization-rules.md)
+[^s10]: [vox-host's lint denials](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/lib.rs#L28-L28)
+[^s11]: [vox-directory's lint denials](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/lib.rs#L33-L33)
 
 ## Related
 

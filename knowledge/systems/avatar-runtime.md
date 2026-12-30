@@ -32,7 +32,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/sound/audio.rs#L75-L173"
     title: Microphone and WAV threads
   - id: s7
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/main.rs
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/main.rs#L338-L385"
     title: Entry point and modules
   - id: s8
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/character/jiggle.rs#L1-L12"
@@ -49,6 +49,15 @@ sources:
   - id: s12
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/questions/audio.rs#L60-L68"
     title: Transcription thread
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L129-L133"
+    title: Main loop and worker threads
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/main.rs#L23"
+    title: Header comment naming Bevy 0.19.1
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml#L35"
+    title: Workspace Bevy version
 links:
   - rel: part-of
     to: vox-stream
@@ -104,7 +113,7 @@ Plugins follow pipelines, not folders, because chains run systems from several f
 
 # Threads
 
-The ECS main loop owns the state. Blocking work runs on separate threads: the microphone, the WAV feeder, the control page, the ask page, chat feeds, transcription, webcam, clips and hotkeys.[^s5][^s6][^s10][^s11][^s12] The mic thread analyses audio as blocks arrive and publishes frames that the main loop reads.[^s6] The app shares code with the game through `vox-world`, `vox-core`, `vox-voice`, `vox-link`, `vox-art` and `vox-settings`. Whisper is an optional feature.[^s9]
+The ECS main loop owns the state. Blocking work runs on separate threads: the microphone, the WAV feeder, the control page, the ask page, chat feeds, transcription, webcam, clips and hotkeys.[^s5][^s6][^s10][^s11][^s12][^s13] The mic thread analyses audio as blocks arrive and publishes frames that the main loop reads.[^s6] The app shares code with the game through `vox-world`, `vox-core`, `vox-voice`, `vox-link`, `vox-art` and `vox-settings`. Whisper is an optional feature.[^s9]
 
 # The 120 Hz step
 
@@ -112,7 +121,7 @@ Particles, the crowd, hit puffs and chat splats move in `FixedUpdate` at 120 Hz.
 
 # Note
 
-The header comment in `main.rs` still says Bevy 0.19.1. The workspace is on 0.20.1; older notes are right about that.[^s7]
+The header comment in `main.rs` still says Bevy 0.19.1. The workspace is on 0.20.1; older notes are right about that.[^s14][^s15]
 
 [^s1]: [Plugins and startup chain](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/app/plugins.rs#L1-L60)
 [^s2]: [Per-frame chains](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/app/plugins.rs#L60-L133)
@@ -120,12 +129,15 @@ The header comment in `main.rs` still says Bevy 0.19.1. The workspace is on 0.20
 [^s4]: [The fixed step](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/app/sim.rs#L1-L40)
 [^s5]: [Building resources](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/app/configure.rs#L1-L22)
 [^s6]: [Microphone and WAV threads](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/sound/audio.rs#L75-L173)
-[^s7]: [Entry point and modules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/main.rs)
+[^s7]: [Entry point and modules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/main.rs#L338-L385)
 [^s8]: [Spring substeps](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/character/jiggle.rs#L1-L12)
 [^s9]: [Dependencies and features](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/Cargo.toml)
 [^s10]: [Webcam thread](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/output/webcam.rs#L140-L150)
 [^s11]: [Hotkey thread](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/controls/hotkeys.rs#L370-L380)
 [^s12]: [Transcription thread](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/questions/audio.rs#L60-L68)
+[^s13]: [Main loop and worker threads](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L129-L133)
+[^s14]: [Header comment naming Bevy 0.19.1](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/main.rs#L23)
+[^s15]: [Workspace Bevy version](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml#L35)
 
 ## Related
 

@@ -84,7 +84,7 @@ x-vox-state: built
 
 # What it does
 
-A crossing is a doorway to another world, a planet tile's edge, or the way down. The world you leave works out a `Frame` (how the two worlds' coordinates meet) and your motion. The directory signs the motion into a [ticket](../protocols/launch-tokens-and-tickets.md), so you arrive still moving.[^s2]
+A crossing is a doorway to another world, a planet tile's edge, or the way down. The world you leave works out a `Frame` (how the two worlds' coordinates meet) and your motion. The directory signs the motion into a [ticket](../protocols/launch-tokens-and-tickets.md), so you arrive still moving.[^s2][^s3]
 
 1. **Prepare.** When a crossing is about 3 s away, the world sends `Prepare`. The client watches the far world on a second socket.[^s1][^s3]
 2. **Warm.** Within 64 m of a tile edge, the tile across it is started and leased for 2 minutes; near a corner, the diagonal too. The doorway shows "waking" until it runs.[^s1][^s4][^s5]
@@ -93,7 +93,7 @@ A crossing is a doorway to another world, a planet tile's edge, or the way down.
 
 # Host budget
 
-`--warm-max` (default 3) caps running worlds with nobody in them. A world with people, a live lease or use in the last 30 s is not stopped for it. It works only with `--idle-stop`; production sets 10 minutes and 3.[^s5][^s6]
+`--warm-max` (default 3) caps running worlds with nobody in them. A world with people, a live lease or use in the last 30 s is not stopped for it. It works only with `--idle-stop`; production sets 10 minutes and 3.[^s1][^s5][^s6]
 
 # Resume
 

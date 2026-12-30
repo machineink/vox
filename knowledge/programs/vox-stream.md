@@ -47,11 +47,17 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md#L1100-L1104"
     title: Windows camera writer not run
   - id: s12
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L481-L494"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L481-L497"
     title: The /dl/ allow-list
   - id: s13
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/app/applog.rs#L42-L91"
     title: Which folder it uses
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-dist/src/lib.rs#L145-L156"
+    title: The launcher's /dl/stream/ paths
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/cli.rs#L40-L41"
+    title: What --world does
 links:
   - rel: depends-on
     to: vox-art
@@ -118,7 +124,7 @@ Vox Stream (crate `vox_stream`, `bins/vox-stream`) turns your microphone into a 
 | Control | keys, a control page on `127.0.0.1:7777`, Windows global hotkeys | `controls` |
 | Network | host, watch or guest a show through [vox-relay](vox-relay.md); enter a Vox world with `--world` | `network` |
 
-[^s1][^s2][^s4][^s5][^s9]
+[^s1][^s2][^s4][^s5][^s9][^s15]
 
 The voice analysis itself is the `vox-voice` crate. It also depends on `vox-world`, `vox-core`, `vox-link`, `vox-art` and `vox-settings`. Speech-to-text is the optional `whisper` feature.[^s1][^s7]
 
@@ -128,7 +134,7 @@ The virtual camera writes to the OBS Virtual Camera driver on Windows and to a v
 
 # Files and release
 
-An installed copy keeps settings and clips in the `Stream` folder of the Vox folder. A portable copy, or one run from source, keeps them in the program's folder if that is writable and `VOX_HOME` is not set. `VOX_STREAM_HOME` overrides the choice.[^s13] The manual still calls the folder `Avatar`.[^s3] It releases on its own `stream-v*` tags, apart from the game.[^s10] The edge Worker does not yet serve the `/dl/stream/` paths the launcher asks for; see [download channel](../services/download-channel.md).[^s12]
+An installed copy keeps settings and clips in the `Stream` folder of the Vox folder. A portable copy, or one run from source, keeps them in the program's folder if that is writable and `VOX_HOME` is not set. `VOX_STREAM_HOME` overrides the choice.[^s13] The manual still calls the folder `Avatar`.[^s3] It releases on its own `stream-v*` tags, apart from the game.[^s10] The edge Worker does not yet serve the `/dl/stream/` paths the launcher asks for; see [download channel](../services/download-channel.md).[^s12][^s14]
 
 [^s1]: [Module doc and module groups](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/main.rs#L4-L60)
 [^s2]: [Features](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md#L9-L52)
@@ -141,8 +147,10 @@ An installed copy keeps settings and clips in the `Stream` folder of the Vox fol
 [^s9]: [World and show flags](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/cli.rs#L85-L96)
 [^s10]: [Release workflow](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/stream.yml)
 [^s11]: [Windows camera writer not run](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md#L1100-L1104)
-[^s12]: [The /dl/ allow-list](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L481-L494)
+[^s12]: [The /dl/ allow-list](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L481-L497)
 [^s13]: [Which folder it uses](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/app/applog.rs#L42-L91)
+[^s14]: [The launcher's /dl/stream/ paths](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-dist/src/lib.rs#L145-L156)
+[^s15]: [What --world does](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/cli.rs#L40-L41)
 
 ## Related
 

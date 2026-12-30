@@ -22,7 +22,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/health.rs#L62-L160"
     title: Sending to Limbo, the automatic respawn, death, no damage in Limbo
   - id: s4
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/message.rs#L202-L218"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/message.rs#L202-L232"
     title: The Respawn message
   - id: s5
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/message.rs#L345-L353"
@@ -48,6 +48,12 @@ sources:
   - id: s12
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/walk.rs#L1007-L1011"
     title: The server's fall test needs a Limbo
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L38-L39"
+    title: Limbo is the world on port 7780
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/main.rs#L12-L15"
+    title: Idle stop and --keep
 links:
   - rel: relates-to
     to: planet-home
@@ -73,7 +79,7 @@ links:
 
 Limbo is an endless white space. Floor and sky are the same white and nothing stands in it: it has no doorways and no other entities. It spans 102,400 blocks (25.6 km) each way. Building is off.[^s1][^s2]
 
-The desktop client joins it when no `--world` is given (`wss://vox.fail/w/7780/ws`).[^s8]
+The desktop client joins it when no `--world` is given (`wss://vox.fail/w/7780/ws`).[^s8][^s13]
 
 # Who arrives
 
@@ -93,14 +99,14 @@ Respawn points are not built: everyone goes to the address in Limbo's settings.[
 
 # Running
 
-vox-host keeps `limbo` running (`--keep limbo`) while other worlds stop when idle.[^s6] It also answers to the old id `void`, a name kept "for one release" in the code and still there.[^s7] Limbo never hurts, whatever its settings say.[^s3]
+vox-host keeps `limbo` running (`--keep limbo`) while other worlds stop when idle.[^s6][^s14] It also answers to the old id `void`, a name kept "for one release" in the code and still there.[^s7] Limbo never hurts, whatever its settings say.[^s3]
 
 The old Void scene is a different thing: it is now the first place on [Lumen](planet-lumen.md). See [Side and test worlds](test-and-side-worlds.md).[^s9]
 
 [^s1]: [Limbo's name, description and bounds](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/limbo/world.ron#L1-L7)
 [^s2]: [Limbo's settings: no building, respawn target and timers](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/limbo/world.ron#L183-L207)
 [^s3]: [Sending to Limbo, the automatic respawn, death, no damage in Limbo](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/health.rs#L62-L160)
-[^s4]: [The Respawn message](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/message.rs#L202-L218)
+[^s4]: [The Respawn message](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/message.rs#L202-L232)
 [^s5]: [A fall out of the world goes to Limbo](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/message.rs#L345-L353)
 [^s6]: [Limbo is kept running and named as the Limbo address](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L19-L31)
 [^s7]: [Limbo still answers to the old id void](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/main.rs#L396-L404)
@@ -109,6 +115,8 @@ The old Void scene is a different thing: it is now the first place on [Lumen](pl
 [^s10]: [Limbo as designed and as built, with respawn points a stub](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet.md#L393-L411)
 [^s11]: [The client's own return to the start after a fall](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/client/controls.rs#L687-L696)
 [^s12]: [The server's fall test needs a Limbo](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/walk.rs#L1007-L1011)
+[^s13]: [Limbo is the world on port 7780](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L38-L39)
+[^s14]: [Idle stop and --keep](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/main.rs#L12-L15)
 
 ## Related
 

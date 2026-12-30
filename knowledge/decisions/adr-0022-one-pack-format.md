@@ -37,6 +37,9 @@ sources:
   - id: s8
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/README.md#L30"
     title: The decisions index
+  - id: s9
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-dist/src/look.rs#L1-L16"
+    title: The checks on look files
 links:
   - rel: relates-to
     to: content-pack-format
@@ -81,7 +84,7 @@ A third `cosmetic` kind (a themed pack with one block would split in two), foldi
 
 Built:
 
-- Schema 2 reading and look checks.[^s2]
+- Schema 2 reading and look checks.[^s2][^s9]
 - From protocol 21 the world sends a look made from the verified sign-in or ticket. A guest gets only the model they asked for.[^s3][^s4]
 - The directory records look parts, lists approved ones at `/api/collections` and strips a rejected pack's items from accounts.[^s5]
 - Collections in the launcher.[^s6]
@@ -101,6 +104,7 @@ The decisions index still calls this record "proposed"; the record itself says a
 [^s6]: [Collections in the launcher](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/collections.rs#L1-L10)
 [^s7]: [The first schema 2 pack](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/source/packs/vox-christmas/pack.json)
 [^s8]: [The decisions index](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/README.md#L30)
+[^s9]: [The checks on look files](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-dist/src/look.rs#L1-L16)
 
 ## Related
 

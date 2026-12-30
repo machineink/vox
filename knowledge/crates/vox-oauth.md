@@ -23,7 +23,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-oauth/src/lib.rs#L179-L272"
     title: Header rules and the check
   - id: s4
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-mcp/src/auth.rs
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-mcp/src/auth.rs#L55-L71"
     title: The MCP server's use
   - id: s5
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/oauth/introspect.rs#L85-L125"
@@ -75,7 +75,7 @@ It is not the game's sign-in: launch tokens and tickets are a separate format in
 [^s1]: [Acceptance rules and limits](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-oauth/src/lib.rs#L1-L31)
 [^s2]: [Reading the JWKS](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-oauth/src/lib.rs#L95-L137)
 [^s3]: [Header rules and the check](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-oauth/src/lib.rs#L179-L272)
-[^s4]: [The MCP server's use](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-mcp/src/auth.rs)
+[^s4]: [The MCP server's use](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-mcp/src/auth.rs#L55-L71)
 [^s5]: [The directory's introspection](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/oauth/introspect.rs#L85-L125)
 [^s6]: [Dependencies](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-oauth/Cargo.toml)
 [^s7]: [The game's tokens and tickets](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/auth.rs#L1-L18)

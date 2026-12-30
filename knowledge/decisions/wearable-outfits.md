@@ -74,7 +74,7 @@ The owner approved a prototype on 2026-12-19.[^s1]
 
 # Why
 
-Outfits were painted into the cat models, so they could not come off and no other character could wear them. The request was outfits for any character, one redesigned page and an inventory.[^s1][^s2]
+Outfits were painted into the cat models, so they could not come off and no other character could wear them. The request was outfits for any character, one redesigned page and an inventory.[^s1][^s2][^s6]
 
 No protocol change was needed: a body item is one more worn id in the look the server already sends.[^s5]
 

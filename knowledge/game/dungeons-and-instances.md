@@ -90,13 +90,13 @@ x-vox-state: built
 
 A portal whose url is `dungeon:<name>` leads to your party's own copy. The directory looks for a live instance of that dungeon for your party, or asks `vox-host` to make one. Its id is the name plus 12 hex digits. Only that party gets tickets for it.[^s1][^s7]
 
-You need a party. With `--solo-dungeons` (off by default) a signed-in player with no party gets a party of one.[^s4] vox.fail runs with it.[^s8][^s9] No source records a signed-in solo entry on the live site; the crypt there is listed as unverified.[^s11]
+You need a party. With `--solo-dungeons` (off by default) a signed-in player with no party gets a party of one.[^s4][^s9] vox.fail runs with it.[^s8][^s9] No source records a signed-in solo entry on the live site; the crypt there is listed as unverified.[^s11]
 
 # Limits
 
 | Rule | Default |
 | --- | --- |
-| Lifetime | 3,600 s[^s1] |
+| Lifetime | 3,600 s[^s1][^s12] |
 | Thrown away when empty | 5 minutes[^s3] |
 | New copies a party may make | 3 an hour (`--instances-per-hour`)[^s1] |
 | Instances a host holds | 50 (`--instances-most`)[^s3] |
@@ -110,7 +110,7 @@ The same machinery runs sessions of released worlds.[^s2]
 
 A dungeon may name an objective, a place to reach, which a script can also complete.[^s7][^s10] When it is reached, the world tells the directory who was there.[^s7][^s5] If the party has a running raid on that dungeon, the members present win it.[^s5]
 
-A raid costs 10 Authority and lasts an hour. Each win gives a trophy, and 15 Authority at most twice a day per account.[^s6][^s12] A raid on an ordinary world is won by two or more members spending 10 minutes there together.[^s6] A solo party made for entry has no raid target, so it wins nothing.[^s4]
+A raid costs 10 Authority and lasts an hour. Each win gives a trophy, and 15 Authority at most twice a day per account.[^s6][^s12] A raid on an ordinary world is won by two or more members spending 10 minutes there together.[^s6][^s12] A solo party made for entry has no raid target, so it wins nothing.[^s4]
 
 [^s1]: [How a party gets an instance](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L1641-L1742)
 [^s2]: [Instance settings on the host](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/lib.rs#L293-L319)

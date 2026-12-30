@@ -55,6 +55,9 @@ sources:
   - id: s14
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L497-L503"
     title: Caps and program defaults
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/architecture/cloudflare-hosting-design.md#L17"
+    title: The tunnel deploy is retired
 links:
   - rel: derived-from
     to: host-on-cloudflare-containers
@@ -100,7 +103,7 @@ links:
 | Durable Object `VoxServers` | starts and watches the container[^s2] |
 | Container | the [directory](directory-service.md), the [world host](world-host-service.md), [MCP](mcp-service.md) if its secret is set, and [Litestream](litestream-backup.md)[^s1][^s8][^s13] |
 
-Older notes describe one Linux machine behind a Cloudflare Tunnel. That path is retired.[^s11][^s1]
+Older notes describe one Linux machine behind a Cloudflare Tunnel. That path is retired.[^s11][^s1][^s15]
 
 # Worlds and caps
 
@@ -142,6 +145,7 @@ Also not checked live: that the cached world list keeps the container asleep.[^s
 [^s12]: [Paths that go to the container](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L789)
 [^s13]: [When MCP starts](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/vox-supervise#L98-L116)
 [^s14]: [Caps and program defaults](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L497-L503)
+[^s15]: [The tunnel deploy is retired](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/architecture/cloudflare-hosting-design.md#L17)
 
 ## Related
 

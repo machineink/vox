@@ -40,6 +40,9 @@ sources:
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_animals.py#L1682-L1698"
     title: The list of avatars built
+  - id: s10
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.agents/skills/new-avatar/SKILL.md
+    title: The whole skill, which has no signing step
 links:
   - rel: relates-to
     to: avatar-model
@@ -87,7 +90,7 @@ The model is under 8 MB with the 124 shared clips plus 1 to 25 of its own, and t
 
 # Watch out
 
-`data/characters.json` and other `data/*.json` files are in the signed official pack, and a test compares them with the tree. Expect that test to fail until the owner signs the pack again ([publish the pack](publish-the-official-pack.md)). The skill does not mention this.[^s7][^s8][^s1]
+`data/characters.json` and other `data/*.json` files are in the signed official pack, and a test compares them with the tree. Expect that test to fail until the owner signs the pack again ([publish the pack](publish-the-official-pack.md)). The skill does not mention this.[^s7][^s8][^s10]
 
 [^s1]: [Design and build](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.agents/skills/new-avatar/SKILL.md#L11-L58)
 [^s2]: [Rest of the pipeline](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.agents/skills/new-avatar/SKILL.md#L59-L75)
@@ -98,6 +101,7 @@ The model is under 8 MB with the 124 shared clips plus 1 to 25 of its own, and t
 [^s7]: [data JSON is in the official pack](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/pack_official.sh#L86-L95)
 [^s8]: [Test that the pack matches the tree](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/lib.rs#L1768-L1788)
 [^s9]: [The list of avatars built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_animals.py#L1682-L1698)
+[^s10]: [The whole skill, which has no signing step](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.agents/skills/new-avatar/SKILL.md)
 
 ## Related
 

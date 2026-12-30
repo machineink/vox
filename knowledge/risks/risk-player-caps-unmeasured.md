@@ -28,6 +28,9 @@ sources:
   - id: s5
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/cloudflare-hosting.md#L253-L262"
     title: Memory measured in production and what happens to a hung container
+  - id: s6
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/load-test-2026-12-20.md#L105-L106"
+    title: Bots and server share one process
 links:
   - rel: relates-to
     to: world-host-service
@@ -53,7 +56,7 @@ The caps may be too high: a busy world could slow the tick, run the container ou
 # Evidence
 
 - The host runs with `--max-players 24` and `--max-watchers 20`. The file says they are an estimate from the code, and that a load test should replace them.[^s1]
-- Load tests were run later with bots: see [player capacity](../measurements/player-capacity.md). They ran on one 24-thread machine with bots and server in one process. They did not cover more than one world or a real network.[^s2][^s3]
+- Load tests were run later with bots: see [player capacity](../measurements/player-capacity.md). They ran on one 24-thread machine with bots and server in one process. They did not cover more than one world or a real network.[^s2][^s3][^s6]
 - Production is a Cloudflare `standard-1` container with 4 GiB and half a vCPU.[^s4][^s5] One planet tile holds about 1 GB with a player on it.[^s1]
 
 # What limits it
@@ -70,6 +73,7 @@ Run the bot load test against the production container size, or a test container
 [^s3]: [What the later test did not measure](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/load-test-2026-12-20.md#L208-L211)
 [^s4]: [The container's size](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/container.ts#L30-L35)
 [^s5]: [Memory measured in production and what happens to a hung container](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/cloudflare-hosting.md#L253-L262)
+[^s6]: [Bots and server share one process](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/load-test-2026-12-20.md#L105-L106)
 
 ## Related
 

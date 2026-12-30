@@ -39,6 +39,9 @@ sources:
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/flags.rs#L100-L107"
     title: The voice radius flag takes blocks
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/lib.rs#L105-L112"
+    title: A block is 0.25 m; metres to blocks
 links:
   - rel: relates-to
     to: world-voice
@@ -74,7 +77,7 @@ The server decides who hears, from state it knows itself:[^s2]
 | Channel | Who hears |
 | --- | --- |
 | Nearby | Other players within the voice radius, 16 m by default[^s2][^s4] |
-| Party | Other players in this world in the sender's raid party, at any distance. Guests are in no party[^s2] |
+| Party | Other players in this world in the sender's raid party, at any distance. Guests are in no party[^s2][^s3] |
 
 Watchers neither send nor receive. The sender never hears their own packet.[^s1][^s2]
 
@@ -89,7 +92,7 @@ ADPCM keeps a talker at about 8 KB/s and was already proven. Working out the aud
 - Voice is relayed, not recorded or logged. The microphone is off until the player turns it on.[^s3][^s8]
 - There is no voice in the browser.[^s8]
 
-An old note records one test on real speakers and a microphone on 2026-11-27. It led to a DC blocker and a gate that follows the room's noise. The speaker-to-microphone loop was not tried.[^s1] Older notes said the default radius was 32 blocks; it is now 64 blocks (16 m). `--voice-radius` takes blocks, not metres.[^s1][^s4][^s9]
+An old note records one test on real speakers and a microphone on 2026-11-27. It led to a DC blocker and a gate that follows the room's noise. The speaker-to-microphone loop was not tried.[^s1] Older notes said the default radius was 32 blocks; it is now 64 blocks (16 m). `--voice-radius` takes blocks, not metres.[^s1][^s4][^s9][^s10]
 
 [^s1]: [Old note: decision, limits and device test](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/world-voice-chat.md)
 [^s2]: [Who hears a packet](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/voice.rs#L13-L44)
@@ -100,6 +103,7 @@ An old note records one test on real speakers and a microphone on 2026-11-27. It
 [^s7]: [The voice packet](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L372-L387)
 [^s8]: [Player help: privacy and the browser](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/help/voice.md#L40-L58)
 [^s9]: [The voice radius flag takes blocks](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/flags.rs#L100-L107)
+[^s10]: [A block is 0.25 m; metres to blocks](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/lib.rs#L105-L112)
 
 ## Related
 

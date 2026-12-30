@@ -30,6 +30,9 @@ sources:
   - id: s6
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/lib.rs#L909-L936"
     title: What a dungeon's copy starts from
+  - id: s7
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L62-L62"
+    title: RAID_LENGTH is 3600 s
 links:
   - rel: relates-to
     to: dungeons-and-instances
@@ -60,7 +63,7 @@ An **instance** is a world started from a template and locked to one party. The 
 | Players | 8 |
 | Instances per host | 50 |
 
-[^s1][^s3]
+[^s1][^s3][^s7]
 
 - Only the party that owns it can get a ticket in.[^s4]
 - A party comes back to the same copy while the host still has it. After that it gets a fresh one, which counts against the hourly limit.[^s1]
@@ -80,6 +83,7 @@ A [world](term-world.md) that is kept, or a [tile](term-tile.md), which is perma
 [^s4]: [Templates, entry and lockout](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-network.md#L156-L197)
 [^s5]: [Instances of released worlds](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/main.rs#L23-L31)
 [^s6]: [What a dungeon's copy starts from](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/lib.rs#L909-L936)
+[^s7]: [RAID_LENGTH is 3600 s](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L62-L62)
 
 ## Related
 

@@ -16,8 +16,8 @@ sources:
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/gear.json
     title: The gear list
   - id: s2
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/gear.rs#L1-L6"
-    title: Gear damage is advisory
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/combat.rs#L661-L672"
+    title: Damage comes from the ability
   - id: s3
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/combat.rs#L277-L350"
     title: Combat accepts an ability without looking at gear or ammo
@@ -39,6 +39,9 @@ sources:
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/inventory.rs#L142-L145"
     title: Class from weapon
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/gear.rs#L46-L50"
+    title: Equip slots
 links:
   - rel: relates-to
     to: combat
@@ -77,7 +80,7 @@ x-vox-state: partly-built
 
 [^s1]
 
-Weapon numbers do not change a fight. Combat takes damage and range from the ability, and does not ask for a weapon or spend arrows.[^s2][^s3] The item's class is advice: anyone may wield any weapon.[^s4][^s9] A potion is used only when you are hurt.[^s4] Armour does not exist: the only slots are weapon and ammo.[^s1]
+Weapon numbers do not change a fight. Combat takes damage and range from the ability, and does not ask for a weapon or spend arrows.[^s2][^s3] The item's class is advice: anyone may wield any weapon.[^s4][^s9] A potion is used only when you are hurt.[^s4] Armour does not exist: the only slots are weapon and ammo.[^s1][^s10]
 
 # Wardrobe
 
@@ -86,7 +89,7 @@ Wearables are a separate list, `data/wardrobe.json`, in the slots hat, face, bod
 Outfits are built and were seen on a cat, a dog, a person and the capybara. Vox Stream skips body items.[^s8][^s7]
 
 [^s1]: [The gear list](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/gear.json)
-[^s2]: [Gear damage is advisory](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/gear.rs#L1-L6)
+[^s2]: [Damage comes from the ability](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/combat.rs#L661-L672)
 [^s3]: [Combat accepts an ability without looking at gear or ammo](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/combat.rs#L277-L350)
 [^s4]: [Equip and use-to-heal rules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/inventory.rs#L148-L175)
 [^s5]: [Wearable items](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/wardrobe.json)
@@ -94,6 +97,7 @@ Outfits are built and were seen on a cat, a dog, a person and the capybara. Vox 
 [^s7]: [Outfit data and fits](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/wearable-outfits.md#L105-L181)
 [^s8]: [Outfits as built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/wearable-outfits.md#L309-L342)
 [^s9]: [Class from weapon](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/inventory.rs#L142-L145)
+[^s10]: [Equip slots](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/gear.rs#L46-L50)
 
 ## Related
 

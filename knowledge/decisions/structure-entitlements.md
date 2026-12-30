@@ -88,7 +88,7 @@ A structure is made in the maker's personal workspace unless they name another w
 
 Limits: 200 structures an account, 500 versions each, 256 accounts shared with.[^s4][^s2]
 
-`GET /api/world/structures/{id}` answers whether an account may place a version. Only editors get older versions.[^s5] Placing structures in worlds is not built, so nothing enforces this in play yet.[^s6] The older note says a world server checks on every placement and a revoke takes effect at once. That describes the plan.[^s1][^s6]
+`GET /api/world/structures/{id}` answers whether an account may place a version. Only editors get older versions.[^s3][^s5] Placing structures in worlds is not built, so nothing enforces this in play yet.[^s6] The older note says a world server checks on every placement and a revoke takes effect at once. That describes the plan.[^s1][^s6]
 
 When plots become structures, a plot's builders are to get edit rights on its structure for as long as they remain builders. This is not built.[^s8]
 

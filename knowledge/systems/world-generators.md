@@ -43,6 +43,21 @@ sources:
   - id: s10
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args
     title: Production host flags
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/home/world.ron#L182-L183"
+    title: Home uses the planet generator
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/ember/world.ron#L196-L197"
+    title: Ember uses the planet generator
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/lumen/world.ron#L197-L198"
+    title: Lumen uses the planet generator
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/moon/world.ron#L197-L198"
+    title: The Moon uses the planet generator
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/tempest/world.ron#L192-L193"
+    title: Tempest uses the planet generator
 links:
   - rel: part-of
     to: vox-core
@@ -102,7 +117,7 @@ Every layer first claims its footprint and how the ground meets it (pad, terrace
 | `flat`, `void` | a plain, or nothing | tests and builders |
 | `place` | one template on a plain | the shrine sample |
 
-[^s3][^s5][^s6][^s7][^s4] A party's copy of a generated dungeon gets its own seed, so each party gets its own layout.[^s5]
+[^s3][^s5][^s6][^s7][^s4][^s11][^s12][^s13][^s14][^s15] A party's copy of a generated dungeon gets its own seed, so each party gets its own layout.[^s5]
 
 # Templates
 
@@ -126,6 +141,11 @@ Its top status line says only steps 1 and 2 are built. The dungeon and city gene
 [^s8]: [Drawn templates](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-generators.md#L296-L330)
 [^s9]: [Preview, town listing and template reload](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-generators.md#L552-L600)
 [^s10]: [Production host flags](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args)
+[^s11]: [Home uses the planet generator](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/home/world.ron#L182-L183)
+[^s12]: [Ember uses the planet generator](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/ember/world.ron#L196-L197)
+[^s13]: [Lumen uses the planet generator](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/lumen/world.ron#L197-L198)
+[^s14]: [The Moon uses the planet generator](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/moon/world.ron#L197-L198)
+[^s15]: [Tempest uses the planet generator](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/tempest/world.ron#L192-L193)
 
 ## Related
 

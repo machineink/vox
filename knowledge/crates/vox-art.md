@@ -24,10 +24,10 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/scale.rs#L1-L36"
     title: The three scales and the grid limit
   - id: s4
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/palette.rs
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/palette.rs#L3-L19"
     title: Palette caps
   - id: s5
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/grid.rs
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/grid.rs#L1-L4"
     title: The sparse grid
   - id: s6
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/recipe/mod.rs#L1-L11"
@@ -56,6 +56,27 @@ sources:
   - id: s14
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/Cargo.toml#L13-L13"
     title: Vox Stream uses it
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/export/mod.rs#L1-L6"
+    title: Export into level cells
+  - id: s16
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/vox.rs#L1-L2"
+    title: Reading .vox files
+  - id: s17
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/import.rs#L1-L4"
+    title: Snapping colours to the palette
+  - id: s18
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/check.rs#L1-L2"
+    title: Prop checks
+  - id: s19
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/prop.rs#L1-L26"
+    title: Prop blobs use vox-art types
+  - id: s20
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-graph/src/expand.rs#L1-L7"
+    title: vox-graph builds recipes with vox-art
+  - id: s21
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/plants.rs#L1-L3"
+    title: vox-world draws the grown plants
 links:
   - rel: part-of
     to: vox
@@ -80,7 +101,7 @@ links:
 | `vox`, `import` | Reading MagicaVoxel files and snapping their colours to the palette |
 | `render` | Flat pictures of a grid for review, without a GPU |
 
-[^s1][^s6][^s9][^s11]
+[^s1][^s6][^s9][^s11][^s15][^s16][^s17][^s18]
 
 ## Rules and numbers
 
@@ -93,13 +114,13 @@ links:
 
 ## Who uses it
 
-[vox-core](vox-core.md) uses it for the grown plants' shapes, [vox-format](vox-format.md) for prop blobs, [vox-graph](vox-graph.md) for recipes and [vox-world](vox-world.md) for drawing. The server and several tools use it too.[^s10][^s12][^s13][^s14]
+[vox-core](vox-core.md) uses it for the grown plants' shapes, [vox-format](vox-format.md) for prop blobs, [vox-graph](vox-graph.md) for recipes and [vox-world](vox-world.md) for drawing. The server and several tools use it too.[^s10][^s12][^s13][^s14][^s19][^s20][^s21]
 
 [^s1]: [Module list and public types](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/lib.rs#L1-L31)
 [^s2]: [Dependencies](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/Cargo.toml)
 [^s3]: [The three scales and the grid limit](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/scale.rs#L1-L36)
-[^s4]: [Palette caps](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/palette.rs)
-[^s5]: [The sparse grid](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/grid.rs)
+[^s4]: [Palette caps](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/palette.rs#L3-L19)
+[^s5]: [The sparse grid](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/grid.rs#L1-L4)
 [^s6]: [Recipes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/recipe/mod.rs#L1-L11)
 [^s7]: [Plants](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/grow.rs#L1-L20)
 [^s8]: [Wildlife shapes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/creature.rs#L1-L11)
@@ -109,6 +130,13 @@ links:
 [^s12]: [The prop builder uses it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-props/Cargo.toml#L7-L9)
 [^s13]: [The bots use it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-bots/Cargo.toml#L12-L12)
 [^s14]: [Vox Stream uses it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/Cargo.toml#L13-L13)
+[^s15]: [Export into level cells](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/export/mod.rs#L1-L6)
+[^s16]: [Reading .vox files](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/vox.rs#L1-L2)
+[^s17]: [Snapping colours to the palette](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/import.rs#L1-L4)
+[^s18]: [Prop checks](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/check.rs#L1-L2)
+[^s19]: [Prop blobs use vox-art types](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/prop.rs#L1-L26)
+[^s20]: [vox-graph builds recipes with vox-art](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-graph/src/expand.rs#L1-L7)
+[^s21]: [vox-world draws the grown plants](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/plants.rs#L1-L3)
 
 ## Related
 

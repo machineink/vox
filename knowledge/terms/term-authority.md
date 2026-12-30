@@ -22,17 +22,20 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L131-L133"
     title: The server is authoritative
   - id: s4
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.0.md#L38-L42"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.0.md#L33-L34"
     title: Server-decided movement
   - id: s5
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/items.json
     title: Coins are items
   - id: s6
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/m1-outcome-2026-12-24.md
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/m1-outcome-2026-12-24.md#L22-L22"
     title: The acceptance run is scripted
   - id: s7
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L35-L36"
     title: What is unverified
+  - id: s8
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/loot.json#L4-L10"
+    title: Monsters drop coins
 links:
   - rel: relates-to
     to: economy-and-authority
@@ -69,7 +72,7 @@ links:
 
 [^s1][^s2]
 
-World currencies (a world's own coin) can be sent between players.[^s1] The coins that drop from monsters are items, not Authority.[^s5]
+World currencies (a world's own coin) can be sent between players.[^s1] The coins that drop from monsters are items, not Authority.[^s5][^s8]
 
 # Server authority
 
@@ -78,10 +81,11 @@ World currencies (a world's own coin) can be sent between players.[^s1] The coin
 [^s1]: [Currencies and the ledger](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L1-L33)
 [^s2]: [Amounts](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L42-L68)
 [^s3]: [The server is authoritative](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L131-L133)
-[^s4]: [Server-decided movement](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.0.md#L38-L42)
+[^s4]: [Server-decided movement](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.0.md#L33-L34)
 [^s5]: [Coins are items](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/items.json)
-[^s6]: [The acceptance run is scripted](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/m1-outcome-2026-12-24.md)
+[^s6]: [The acceptance run is scripted](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/m1-outcome-2026-12-24.md#L22-L22)
 [^s7]: [What is unverified](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L35-L36)
+[^s8]: [Monsters drop coins](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/loot.json#L4-L10)
 
 ## Related
 

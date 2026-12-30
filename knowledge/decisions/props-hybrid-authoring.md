@@ -57,7 +57,7 @@ x-vox-state: partly-built
 
 # Decision
 
-The owner chose "hybrid" on 2026-11-26.[^s2] Most props are recipes: data that Rust code in `vox-art` turns into voxels, the same on native and wasm. What a recipe cannot express comes in as a MagicaVoxel `.vox` file. Both routes end as a voxel grid plus a definition and pass the same checks.[^s1]
+The owner chose "hybrid" on 2026-11-26.[^s2] Most props are recipes: data that Rust code in `vox-art` turns into voxels, the same on native and wasm. What a recipe cannot express comes in as a MagicaVoxel `.vox` file. Both routes end as a voxel grid plus a definition and pass the same checks.[^s1][^s2]
 
 # Why
 

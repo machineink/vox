@@ -37,6 +37,12 @@ sources:
   - id: s8
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-props/Cargo.toml#L7-L9"
     title: The prop builder uses it
+  - id: s9
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/region.rs#L1-L18"
+    title: A region blob lists zone hashes
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/template.rs#L1-L5"
+    title: Template folders
 links:
   - rel: depends-on
     to: vox-core
@@ -78,7 +84,7 @@ links:
 
 | Module | Holds |
 | --- | --- |
-| `zone`, `region` | Compressed, content-addressed blobs of blocks, entities and light |
+| `zone`, `region` | Content-addressed blobs: a zone's blocks, entities and light, compressed; a region's list of zone hashes |
 | `store` | The blob store and snapshot manifests |
 | `oxen` | An Oxen repository as the store (native only) |
 | `level` | A world as a folder (`world.ron` plus zone blobs) |
@@ -87,7 +93,7 @@ links:
 | `script` | A script's source as a checked, content-addressed blob |
 | `pack` | A pack zip, unpacked only if it passes every rule (native only) |
 
-[^s1][^s3]
+[^s1][^s3][^s4][^s9][^s10]
 
 ## Rules
 
@@ -109,6 +115,8 @@ See [snapshots](../formats/world-snapshot.md), [world folders](../formats/world-
 [^s6]: [Who uses it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L89-L96)
 [^s7]: [The converter uses it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-convert/Cargo.toml#L7-L9)
 [^s8]: [The prop builder uses it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-props/Cargo.toml#L7-L9)
+[^s9]: [A region blob lists zone hashes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/region.rs#L1-L18)
+[^s10]: [Template folders](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/template.rs#L1-L5)
 
 ## Related
 

@@ -40,6 +40,9 @@ sources:
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/main.rs#L209-L211"
     title: The token and repository variables
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/reports.rs#L283-L283"
+    title: The two labels on an issue
 links:
   - rel: part-of
     to: site
@@ -71,12 +74,12 @@ Friends and family who test mostly have no GitHub account. The directory already
 # Today
 
 - One constant, `ALPHA`, holds the wording and the switch. A dismissed banner returns in the next browser session.[^s2]
-- `POST /api/report` needs `VOX_GITHUB_TOKEN`. Without it the answer is 503. `VOX_GITHUB_REPO` changes the repository from `machineink/vox`.[^s6][^s9]
+- `POST /api/report` needs `VOX_GITHUB_TOKEN`. Without it the answer is 503. `VOX_GITHUB_REPO` changes the repository from `machineink/vox`.[^s4][^s6][^s9]
 - Kinds and fields come from fixed lists. The title is at most 120 characters, the description 4,000, each field 2,000 and the whole 8,000. Control and reordering characters are removed, and the reporter's text goes inside code fences.[^s4]
-- Issues get the labels `alpha` and the kind. If GitHub refuses the labels, the issue is filed without them.[^s6]
+- Issues get the labels `alpha` and the kind. If GitHub refuses the labels, the issue is filed without them.[^s6][^s10]
 - A hidden field catches simple bots: nothing is filed.[^s6]
 - The page adds its address (secret-looking values removed), browser, screen, time, build, world, position and recent errors.[^s7]
-- No account id or address is written. The name is added only if the reporter agrees. The older note calls this opt-in, but the form has it ticked by default.[^s4][^s8]
+- No account id or address is written. The name is added only if the reporter agrees. The older note calls this opt-in, but the form has it ticked by default.[^s1][^s4][^s8]
 - Browser diagnostics are attached only when ticked. A report can name a [private support bundle](support-bundles-stay-private.md) by its id.[^s8]
 
 The limits are kept in memory by the directory.[^s5]
@@ -97,6 +100,7 @@ The limits are kept in memory by the directory.[^s5]
 [^s7]: [Context sent, secrets removed](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/report/context.ts#L89-L233)
 [^s8]: [The form's defaults and attachments](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/components/ReportDialog.tsx#L75-L162)
 [^s9]: [The token and repository variables](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/main.rs#L209-L211)
+[^s10]: [The two labels on an issue](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/reports.rs#L283-L283)
 
 ## Related
 

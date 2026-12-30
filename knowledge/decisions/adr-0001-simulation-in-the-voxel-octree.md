@@ -73,7 +73,7 @@ x-vox-state: partly-built
 
 # Decision
 
-The sparse voxel octree planned for far terrain was to be simulation's index, not the place where the arithmetic happens. Dated 2026-11-28, the record is accepted only in part.[^s1]
+The sparse voxel octree planned for far terrain was to be simulation's index, not the place where the arithmetic happens. Dated 2026-11-28, the record is accepted only in part.[^s1][^s2]
 
 - Fields such as air temperature live in small 8 × 8 × 8 bricks that the tree indexes.[^s2]
 - The tree also picks where simulation touches blocks: coupling points, weighted random ticks and ray queries.[^s2]
@@ -97,7 +97,7 @@ Rejected: one simulation cell per octree node (every neighbour read walks the tr
 | Per-block state | Built: burning, char, snow, plant char, wet and charged, at most 4,096 per chunk.[^s5] |
 | Scheduler | Built as a server sim tick every 500 ms.[^s7] It steps lightning, fire, snow, wetness, decay, water, circuits and reactions; the governor can skip the optional ones.[^s6] |
 | Storage | State sits at world level, outside chunks,[^s4] in a `chunk_state` table of the world database.[^s8] The zone format has no state section, which differs from the record.[^s9] |
-| Octree summaries, sampling index, bricks | Deferred. A plain awake list is used.[^s4] |
+| Octree summaries, sampling index, bricks | Deferred. A plain awake list is used.[^s4][^s2] |
 | Far field | Far tiles carry char only. Snow and wetness stay near the player.[^s10] |
 | Gravity | Built as the per-world `falling` setting.[^s11] |
 | Voxel objects, structural collapse | Deferred to their own records.[^s4] |

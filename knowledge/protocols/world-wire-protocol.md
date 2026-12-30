@@ -23,7 +23,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L595-L780"
     title: ToClient messages
   - id: s4
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L364-L399"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L361-L398"
     title: Frame size cap and voice packets
   - id: s5
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L806-L821"
@@ -55,6 +55,9 @@ sources:
   - id: s14
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/message.rs#L319-L344"
     title: The server reads the pose blob
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/connection.rs#L234-L235"
+    title: Views per second
 links:
   - rel: part-of
     to: vox-core
@@ -90,7 +93,7 @@ A connection starts with `Hello` (play) or `Watch` (look only). One `View` may c
 
 # Limits
 
-A client frame to the server is at most 64 KiB. A voice packet is 320 samples (20 ms at 16 kHz) in 160 bytes of ADPCM.[^s4] Per connection and second, the server passes on at most 60 poses, 40 `Input` messages, 10 views and 120 voice packets (the world thread has its own limit of 60 voice packets).[^s8][^s12]
+A client frame to the server is at most 64 KiB. A voice packet is 320 samples (20 ms at 16 kHz) in 160 bytes of ADPCM.[^s4] Per connection and second, the server passes on at most 60 poses, 40 `Input` messages, 10 views and 120 voice packets (the world thread has its own limit of 60 voice packets).[^s8][^s12][^s15]
 
 # Version history
 
@@ -110,14 +113,14 @@ A client frame to the server is at most 64 KiB. A voice packet is 320 samples (2
 
 # Changing it
 
-Bump `PROTOCOL` when old players cannot read the change. Add new messages last, so older ones keep their numbers; tests pin the first byte of the older ones.[^s2][^s9] Some messages were added within a version without a bump; clients then have to update.[^s10] A pose blob has the format in `vox_core::pose`. The server decodes it. It takes off and reads the push the client felt, which rides behind the pose. For a player whose body it moves, it drops a pose that is not whole or not newer than the last.[^s13][^s14] The module comment in `wire.rs` still says the server reads only where the player is.[^s1] See [authoritative movement](../systems/authoritative-movement.md) and [launch tokens and tickets](launch-tokens-and-tickets.md).
+Bump `PROTOCOL` when old players cannot read the change. Add new messages last, so older ones keep their numbers; tests pin the first byte of the older ones.[^s1][^s2][^s9] Some messages were added within a version without a bump; clients then have to update.[^s10] A pose blob has the format in `vox_core::pose`. The server decodes it. It takes off and reads the push the client felt, which rides behind the pose. For a player whose body it moves, it drops a pose that is not whole or not newer than the last.[^s13][^s14] The module comment in `wire.rs` still says the server reads only where the player is.[^s1] See [authoritative movement](../systems/authoritative-movement.md) and [launch tokens and tickets](launch-tokens-and-tickets.md).
 
 Shows use a different protocol, the [show relay protocol](show-relay-protocol.md).[^s11]
 
 [^s1]: [Module comment, version history and PROTOCOL](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L1-L81)
 [^s2]: [ToServer messages](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L401-L592)
 [^s3]: [ToClient messages](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L595-L780)
-[^s4]: [Frame size cap and voice packets](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L364-L399)
+[^s4]: [Frame size cap and voice packets](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L361-L398)
 [^s5]: [Droppable messages, encode and decode](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L806-L821)
 [^s6]: [Join refuses a wrong version](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/join.rs#L228-L236)
 [^s7]: [First message of a connection](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/connection.rs#L331-L391)
@@ -128,6 +131,7 @@ Shows use a different protocol, the [show relay protocol](show-relay-protocol.md
 [^s12]: [Pose and voice caps, hello time limit](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/lib.rs#L129-L139)
 [^s13]: [What a pose blob holds](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/pose.rs#L1-L4)
 [^s14]: [The server reads the pose blob](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/message.rs#L319-L344)
+[^s15]: [Views per second](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/connection.rs#L234-L235)
 
 ## Related
 

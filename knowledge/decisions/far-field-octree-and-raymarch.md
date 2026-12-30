@@ -40,6 +40,9 @@ sources:
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/client/camera_modes.rs#L81-L98"
     title: The view from above is the default camera
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0024-planet-scale.md#L82-L84"
+    title: "ADR 0024: a coarse height mesh replaces the far rings"
 links:
   - rel: relates-to
     to: far-field
@@ -64,7 +67,7 @@ x-vox-state: built
 
 Far ground is kept as an octree for each cube of 1,024 blocks (256 m), down to cells of 0.5 m. The server builds and sends these far tiles; the client meshes them into rings, coarser with distance.[^s1][^s7]
 
-A second renderer was built too: a pass that ray-marches a 64-tree on the GPU. The rings are the default and the march is off in every profile.[^s2][^s3]
+A second renderer was built too: a pass that ray-marches a 64-tree on the GPU. The rings are the default and the march is off in every profile.[^s2][^s3][^s7]
 
 # Why
 
@@ -78,10 +81,10 @@ The march itself. The benchmark says it could pay off beyond the reach rings can
 
 - The march code is still in the tree and the client still adds its plugin.[^s5]
 - [ADR 0024](adr-0024-planet-scale.md) (2026-12-19) records the owner's decision to move the ray march and the 64-tree's GPU use out of the engine into a research area. That has not been done: the code is still there.[^s4][^s5] The ADR's status line says "proposed".[^s8]
-- The same ADR plans to replace the far-ring entities with a coarse height mesh made by the client's own generator. It is a plan.[^s4]
+- The same ADR plans to replace the far-ring entities with a coarse height mesh made by the client's own generator. It is a plan.[^s10]
 - The view from above, the default view, draws no far rings.[^s6][^s9]
 
-The old note's build order had the client building far tiles itself. As built, the server builds them.[^s7]
+The old note's review changes had the client building far tiles itself. As built, the server builds them.[^s7]
 
 [^s1]: [The far-field octree](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/far-field-octree.md#L1-L60)
 [^s2]: [Rings against the ray march, measured](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/far-bench-2026-11-28.md#L1-L84)
@@ -92,6 +95,7 @@ The old note's build order had the client building far tiles itself. As built, t
 [^s7]: [Old note: build order and review](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/far-field-svo-and-raymarch.md)
 [^s8]: [ADR 0024 status](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0024-planet-scale.md#L1-L6)
 [^s9]: [The view from above is the default camera](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/client/camera_modes.rs#L81-L98)
+[^s10]: [ADR 0024: a coarse height mesh replaces the far rings](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0024-planet-scale.md#L82-L84)
 
 ## Related
 

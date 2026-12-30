@@ -67,6 +67,9 @@ sources:
   - id: s20
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/outdoors.rs#L2220-L2221"
     title: The sky map is drawn only where enabled
+  - id: s21
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/outdoors.rs#L76-L76"
+    title: The number of point lights
 links:
   - rel: part-of
     to: vox-world
@@ -94,8 +97,8 @@ x-vox-state: built
 
 # Lights
 
-- **Key light:** one directional sun or moon. Its colour and strength come from the world's sky.[^s1] On a planet, the brightest moon that is up takes over when it gives more than the sun.[^s2]
-- **Point lights:** a pool of 12, with no shadows, for the nearest fires, lamps and prop lights within 40 m. It is re-picked every 0.4 s.[^s3][^s14]
+- **Key light:** one directional sun or moon. Its colour and strength come from the world's sky.[^s1][^s9] On a planet, the brightest moon that is up takes over when it gives more than the sun.[^s2]
+- **Point lights:** a pool of 12, with no shadows, for the nearest fires, lamps and prop lights within 40 m. It is re-picked every 0.4 s.[^s3][^s14][^s21]
 - **Sky fill:** the same sky is drawn into an environment map, so the whole sky lights glass, metal and water.[^s1] The browser has no sky environment map. It uses flat ambient light instead, so glass, metal and water do not reflect the sky there.[^s18][^s19][^s20]
 
 # Shadows
@@ -145,6 +148,7 @@ No measurement of the light field's memory with several players on a live planet
 [^s18]: [No environment map in the browser](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/lib.rs#L482-L482)
 [^s19]: [Flat ambient light in its place](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/outdoors.rs#L2075-L2082)
 [^s20]: [The sky map is drawn only where enabled](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/outdoors.rs#L2220-L2221)
+[^s21]: [The number of point lights](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/outdoors.rs#L76-L76)
 
 ## Related
 

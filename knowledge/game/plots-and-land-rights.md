@@ -26,7 +26,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/rules/mod.rs#L1-L18"
     title: Laws, zones and dials
   - id: s5
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/rules/dials.rs#L110-L160"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/rules/dials.rs#L74-L160"
     title: Presets
   - id: s6
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/laws.rs#L1-L14"
@@ -38,8 +38,14 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/rules/mod.rs#L62-L67"
     title: A stale list of enforced verbs
   - id: s9
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/plot.rs#L1-L3"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/plot.rs#L1-L5"
     title: The plot check in the server
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/rules/mod.rs#L11-L34"
+    title: The verbs
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/laws.rs#L204-L209"
+    title: Flight is asked of the laws
 links:
   - rel: relates-to
     to: building
@@ -70,7 +76,7 @@ x-vox-state: built
 
 # Plots
 
-A plot is bought in the directory and enforced by the world server: inside it, only the builders' accounts may change blocks, at any height.[^s9]
+A plot is bought in the directory and enforced by the world server: inside it, only the builders' accounts may change blocks, at any height.[^s9][^s1]
 
 | Rule | Value |
 | --- | --- |
@@ -83,7 +89,7 @@ A plot is bought in the directory and enforced by the world server: inside it, o
 
 # Laws of a place
 
-A second system, in `vox-core`, names verbs (harm, cast, summon, trade, build, break, take, enter, fly, speak). A law says what happens when someone does one, with exceptions by who they are. A zone is an area with its own laws.[^s4] Five dials (lethality, magic, economy, lawfulness, building) expand into laws, and named presets set them.[^s4]
+A second system, in `vox-core`, names verbs (harm, cast, summon, trade, build, break, take, enter, fly, speak). A law says what happens when someone does one, with exceptions by who they are. A zone is an area with its own laws.[^s4][^s10] Five dials (lethality, magic, economy, lawfulness, building) expand into laws, and named presets set them.[^s4][^s5]
 
 | Preset | Meaning |
 | --- | --- |
@@ -95,7 +101,7 @@ A second system, in `vox-core`, names verbs (harm, cast, summon, trade, build, b
 
 [^s5]
 
-Laws come from the world file and, on a planet, from the generator: villages and towns are zones.[^s7] The server asks the laws about edits, fills, pastes, stamps, doorways, voice, talk, damage and flight. A refusal or eject stops the action; a flag or fine is recorded, and a flagged player is wanted by guards.[^s6]
+Laws come from the world file and, on a planet, from the generator: villages and towns are zones.[^s7] The server asks the laws about edits, fills, pastes, stamps, doorways, voice, talk, damage and flight. A refusal or eject stops the action; a flag or fine is recorded, and a flagged player is wanted by guards.[^s6][^s11]
 
 A comment in `rules/mod.rs` says only build and break are checked. That is out of date.[^s8][^s6] Cast, summon, trade and take have no player message yet,.[^s6]
 
@@ -103,11 +109,13 @@ A comment in `rules/mod.rs` says only build and break are checked. That is out o
 [^s2]: [Costs and plot limits](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L45-L75)
 [^s3]: [Sharing a plot with a group](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L495-L525)
 [^s4]: [Laws, zones and dials](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/rules/mod.rs#L1-L18)
-[^s5]: [Presets](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/rules/dials.rs#L110-L160)
+[^s5]: [Presets](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/rules/dials.rs#L74-L160)
 [^s6]: [How laws are enforced](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/laws.rs#L1-L14)
 [^s7]: [Where laws come from](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/open.rs#L172-L184)
 [^s8]: [A stale list of enforced verbs](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/rules/mod.rs#L62-L67)
-[^s9]: [The plot check in the server](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/plot.rs#L1-L3)
+[^s9]: [The plot check in the server](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/plot.rs#L1-L5)
+[^s10]: [The verbs](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/rules/mod.rs#L11-L34)
+[^s11]: [Flight is asked of the laws](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/laws.rs#L204-L209)
 
 ## Related
 

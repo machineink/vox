@@ -43,6 +43,9 @@ sources:
   - id: s10
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/ai-navigation.md#L56-L64"
     title: Owner decisions of 2026-12-05
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/signed_pack.rs#L739-L750"
+    title: "A world's signed pack entry: no scripts, may_damage or live key"
 links:
   - rel: relates-to
     to: agents
@@ -91,7 +94,7 @@ The record still says "not built". That is out of date.[^s1][^s4] An older note 
 | Long routes, `say` and animation, dialogue with per-player memory | Built[^s5] |
 | Attacks by agents | Built; dropped where the world has damage off[^s7] |
 | `script` nodes and Luau brains | Not built: there is no such node kind[^s2] |
-| `script` kind in signed packs, its opt-in, damage opt-in, live reload | Not built: the pack kinds have no `script`[^s6][^s9] |
+| `script` kind in signed packs, its opt-in, damage opt-in, live reload | Not built: the pack kinds have no `script`[^s6][^s9][^s11] |
 
 The node list has since grown by code, with kinds such as `sell`, `strike`, `ability` and `place`, not through the "two packs fake it with `script`" rule, which cannot apply yet.[^s2][^s1] The blackboard holds 32 keys, not the design's 4 KiB.[^s3] How agents behave now is in [Agents](../game/agents.md).
 
@@ -105,6 +108,7 @@ The node list has since grown by code, with kinds such as `sell`, `strike`, `abi
 [^s8]: [Earlier note on this decision](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/agent-brains-as-data.md)
 [^s9]: [Packs, script opt-in and live reload as designed](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/ai-navigation.md#L443-L527)
 [^s10]: [Owner decisions of 2026-12-05](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/ai-navigation.md#L56-L64)
+[^s11]: [A world's signed pack entry: no scripts, may_damage or live key](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/signed_pack.rs#L739-L750)
 
 ## Related
 

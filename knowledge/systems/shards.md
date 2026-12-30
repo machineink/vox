@@ -43,6 +43,9 @@ sources:
   - id: s10
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L34-L40"
     title: Unverified list
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/crossings-and-shards.md#L25-L26"
+    title: One container cannot hold the tiles
 links:
   - rel: derived-from
     to: crossings-and-shards
@@ -70,7 +73,7 @@ x-vox-state: built
 
 # What it is
 
-One container cannot hold many planet tiles, so tiles can be split across several `vox-host` processes. It is built and off: `VOX_SHARDS` is `1` in production.[^s6][^s8]
+One container cannot hold many planet tiles, so tiles can be split across several `vox-host` processes. It is built and off: `VOX_SHARDS` is `1` in production.[^s6][^s8][^s11]
 
 # Which shard holds a world
 
@@ -84,7 +87,7 @@ One container cannot hold many planet tiles, so tiles can be split across severa
 | Any other tile | FNV-1a of `"<name>:<ri>:<rj>"` modulo the count |
 | `region` 0 | FNV-1a of the planet's name, the whole planet |
 
-A region is `VOX_SHARD_REGION` tiles on a side, 16 by default. A planet's port and name (`7781`, `home`) go where its landing tile goes.[^s1][^s2]
+A region is `VOX_SHARD_REGION` tiles on a side, 16 by default. A planet's port and name (`7781`, `home`) go where its landing tile goes.[^s1][^s2][^s8]
 
 # Parity
 
@@ -112,6 +115,7 @@ The Worker has the same rule in TypeScript. Both are tested against `data/shard_
 [^s8]: [Design of shards](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/crossings-and-shards.md#L119-L156)
 [^s9]: [Links across shards](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/crossings-and-shards.md#L157-L183)
 [^s10]: [Unverified list](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L34-L40)
+[^s11]: [One container cannot hold the tiles](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/crossings-and-shards.md#L25-L26)
 
 ## Related
 

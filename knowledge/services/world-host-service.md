@@ -26,10 +26,10 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/wrangler.jsonc#L57-L66"
     title: Shard count
   - id: s5
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/flags.rs#L36-L54"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/flags.rs#L35-L53"
     title: Movement defaults
   - id: s6
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/container.ts#L33-L39"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/container.ts#L30-L35"
     title: Container size
   - id: s7
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L497-L502"
@@ -40,6 +40,9 @@ sources:
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L35-L40"
     title: Unverified on the live site
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/vox-supervise#L83-L99"
+    title: The host starts after the directory
 links:
   - rel: depends-on
     to: vox-host
@@ -75,7 +78,7 @@ links:
 
 # What runs
 
-[vox-host](../programs/vox-host.md) holds every world in one process, after the [directory](directory-service.md) is up.[^s1]
+[vox-host](../programs/vox-host.md) holds every world in one process, after the [directory](directory-service.md) is up.[^s1][^s10]
 
 | Setting | Value |
 | --- | --- |
@@ -108,11 +111,12 @@ The container is `standard-1` (4 GiB). A planet tile with a player takes about 1
 [^s2]: [Flags on later shards](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.shard.args)
 [^s3]: [Memory setting](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/vox-supervise#L12-L20)
 [^s4]: [Shard count](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/wrangler.jsonc#L57-L66)
-[^s5]: [Movement defaults](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/flags.rs#L36-L54)
-[^s6]: [Container size](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/container.ts#L33-L39)
+[^s5]: [Movement defaults](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/flags.rs#L35-L53)
+[^s6]: [Container size](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/container.ts#L30-L35)
 [^s7]: [Caps are estimates](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L497-L502)
 [^s8]: [Sessions wait on pins](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.6.0.md#L105-L112)
 [^s9]: [Unverified on the live site](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L35-L40)
+[^s10]: [The host starts after the directory](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/vox-supervise#L83-L99)
 
 ## Related
 

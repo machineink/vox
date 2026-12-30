@@ -40,11 +40,14 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/health.rs#L5-L12"
     title: Health is counted in half-hearts
   - id: s10
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/templates/crypt_vault/template.ron#L25-L33"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/templates/crypt_vault/template.ron#L11-L30"
     title: The goal room's one Spawn anchor
   - id: s11
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/generator/dungeon/plan.rs#L809-L863"
     title: Where mob markers come from
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/encounters.rs#L12-L14"
+    title: The party is counted when a room wakes
 links:
   - rel: part-of
     to: generated-crypt
@@ -77,7 +80,7 @@ links:
 
 [^s1][^s4][^s5][^s9]
 
-Health grows by half for each player past the first, up to 4 times (80 half-hearts). The party is counted when the room wakes.[^s4][^s5][^s6]
+Health grows by half for each player past the first, up to 4 times (80 half-hearts). The party is counted when the room wakes.[^s4][^s5][^s6][^s12]
 
 # Attacks
 
@@ -103,8 +106,9 @@ With two or more players it gets one skeleton minion for each other monster spot
 [^s7]: [The boss's loot table](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/loot.json#L24-L44)
 [^s8]: [Each nearby party member gets a copy](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/loot.rs#L61-L88)
 [^s9]: [Health is counted in half-hearts](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/health.rs#L5-L12)
-[^s10]: [The goal room's one Spawn anchor](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/templates/crypt_vault/template.ron#L25-L33)
+[^s10]: [The goal room's one Spawn anchor](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/templates/crypt_vault/template.ron#L11-L30)
 [^s11]: [Where mob markers come from](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/generator/dungeon/plan.rs#L809-L863)
+[^s12]: [The party is counted when a room wakes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/encounters.rs#L12-L14)
 
 ## Related
 

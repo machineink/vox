@@ -65,7 +65,7 @@ x-vox-state: partly-built
 
 # Decision
 
-A prop's behaviours come from a closed set: `light`, `seat`, `door`, `switch`, `readable`, `sound`, `motion` and `marker`. Each is data with parameters. A prop has no scripts.[^s1][^s3] `container` and `pickup` are named as later additions.[^s1]
+A prop's behaviours come from a closed set: `light`, `seat`, `door`, `switch`, `readable`, `sound`, `motion` and `marker`. Each is data with parameters. A prop has no scripts.[^s1][^s2][^s3] `container` and `pickup` are named as later additions.[^s1]
 
 Unknown behaviours and unknown fields are rejected when a definition is read.[^s7]
 

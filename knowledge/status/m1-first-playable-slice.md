@@ -112,7 +112,7 @@ The acceptance script runs with `--trust-moves`, so it does not test server-deci
 
 # Not verified, not built
 
-Nobody has checked the quest, solo crypt entry or server-decided movement signed in on the live site.[^s9] No PvP, no turn-based combat, no realm split, no lag compensation.[^s3]
+There is no record of a signed-in check of the quest, solo crypt entry or server-decided movement on the live site.[^s9] No PvP, no turn-based combat, no realm split, no lag compensation.[^s3]
 
 # Lessons recorded
 

@@ -61,7 +61,7 @@ No webcam, rig or VTuber toolchain should be needed to stream with it.[^s2]
 
 # Today
 
-Problems go to `stream.log` and to the control page. The principles text and older notes call the file `avatar.log`.[^s3][^s1] The control server listens on 127.0.0.1 only.[^s4]
+Problems go to `stream.log` and to the control page. The principles text and older notes call the file `avatar.log`.[^s3][^s1][^s2] The control server listens on 127.0.0.1 only.[^s4]
 
 Network features (a world, watching or joining a show) are optional and chosen by flag.[^s5] The online Vox game, with its accounts and servers, is the exception to "no account", not part of the app's core.[^s2]
 

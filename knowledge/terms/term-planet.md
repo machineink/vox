@@ -19,7 +19,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/terrain.rs#L22-L33"
     title: A tile may belong to a planet
   - id: s3
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/main.rs#L51-L54"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/main.rs#L50-L54"
     title: A world folder with a generator is a planet
   - id: s4
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/shards.json
@@ -28,8 +28,14 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/home/planet.ron#L1-L20"
     title: Numbers in planet.ron
   - id: s6
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/m1-plan-2026-12-20.md
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/m1-plan-2026-12-20.md#L18-L18"
     title: The planet generator today is the cylinder; the cube-sphere is M2
+  - id: s7
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/open.rs#L151-L157"
+    title: A planet tile stores only changed chunks
+  - id: s8
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L40-L48"
+    title: The planets production runs
 links:
   - rel: relates-to
     to: term-tile
@@ -56,12 +62,12 @@ A **planet** is a world folder whose generator is the planet generator. vox-host
 
 - The ground is made from a seed and the numbers in the folder's `planet.ron`.[^s5]
 - It wraps east to west. The north and south edges of the map are closed; Home has ice caps there.[^s1]
-- Only edits are stored.[^s1][^s2]
-- Hand-made scenes are set into it as **places**; the first place's tile is the [landing tile](term-landing-tile.md).[^s3]
+- Only edits are stored.[^s7]
+- Hand-made scenes are set into it as **places**; the first place's tile is the [landing tile](term-landing-tile.md).[^s1][^s3]
 
 # Production's planets
 
-[Home](../worlds/planet-home.md), [Ember](../worlds/planet-ember.md), [Lumen](../worlds/planet-lumen.md) and [the Moon](../worlds/planet-moon.md).[^s4]
+[Home](../worlds/planet-home.md), [Ember](../worlds/planet-ember.md), [Lumen](../worlds/planet-lumen.md) and [the Moon](../worlds/planet-moon.md).[^s4][^s8]
 
 # Not the same as
 
@@ -69,10 +75,12 @@ An **atlas** (`--atlas`) is also a grid of generated tiles, without the planet g
 
 [^s1]: [Decisions and coordinates](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet.md#L21-L54)
 [^s2]: [A tile may belong to a planet](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/terrain.rs#L22-L33)
-[^s3]: [A world folder with a generator is a planet](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/main.rs#L51-L54)
+[^s3]: [A world folder with a generator is a planet](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/main.rs#L50-L54)
 [^s4]: [The planets production has](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/shards.json)
 [^s5]: [Numbers in planet.ron](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/home/planet.ron#L1-L20)
-[^s6]: [The planet generator today is the cylinder; the cube-sphere is M2](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/m1-plan-2026-12-20.md)
+[^s6]: [The planet generator today is the cylinder; the cube-sphere is M2](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/m1-plan-2026-12-20.md#L18-L18)
+[^s7]: [A planet tile stores only changed chunks](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/open.rs#L151-L157)
+[^s8]: [The planets production runs](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L40-L48)
 
 ## Related
 

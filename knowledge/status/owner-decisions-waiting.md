@@ -54,7 +54,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/roadmap.md#L31-L32"
     title: Capitol world's open questions
   - id: s13
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L528-L538"
     title: Which pull requests the owner merges
   - id: s14
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml
@@ -98,6 +98,21 @@ sources:
   - id: s65
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L536"
     title: Open product questions
+  - id: s66
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/realms-and-identity.md#L1-L5"
+    title: "Realm design: proposed, nothing built"
+  - id: s67
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet-scale.md#L1-L4"
+    title: "Planet scale: proposed, nothing built"
+  - id: s68
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/vox-directory-beads.jsonl#L9"
+    title: Moving the issuer needs the owner's go-ahead
+  - id: s69
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/audit-2026-12-19-engine-rendering.md#L62-L64"
+    title: "39 to 44 meshes a character"
+  - id: s70
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-graph-and-art.md#L3-L5"
+    title: The authoring tool is not built
 links:
   - rel: part-of
     to: vox
@@ -133,7 +148,7 @@ links:
 
 | ADR | State |
 | --- | --- |
-| 0023 engine, realms and identity; 0024 planet scale | Proposed, not built. The owner has answered 0023's design questions; the record still waits for acceptance[^s1][^s2] |
+| 0023 engine, realms and identity; 0024 planet scale | Proposed, not built. The owner has answered 0023's design questions; the record still waits for acceptance[^s1][^s2][^s66][^s67] |
 | 0009 to 0017 (vox.directory), 0019 | Marked proposed although much is built[^s1][^s3] |
 | 0002, 0005, 0006, 0020; part of 0001 | Proposed[^s1] |
 | 0022 one pack format | The index says proposed; the record says accepted and built, except its "Not built" list[^s1][^s18] |
@@ -142,7 +157,7 @@ links:
 # Choices and keys
 
 - Which comes first, the globe or the realm split: the last status note lists the globe (M2) as next and does not mention the realm split. No owner decision on the order is recorded.[^s24]
-- vox.directory: Google and Apple developer accounts, the passkey relying-party id, the mail domain and secrets, when to move the issuer, retiring passwords, how to read ADR 0011's rename-wait sentence, the EU consent ages, who may issue alpha codes, and the content review agent's provider, data agreement and checklists.[^s3]
+- vox.directory: Google and Apple developer accounts, the passkey relying-party id, the mail domain and secrets, when to move the issuer, retiring passwords, how to read ADR 0011's rename-wait sentence, the EU consent ages, who may issue alpha codes, and the content review agent's provider, data agreement and checklists.[^s3][^s68]
 - A security review before third-party apps.[^s3]
 - The frame-time target (16.7 ms is a proposal).[^s4]
 - Agents: may plot builders place them, may pack agents edit blocks, when may players hurt them.[^s5]
@@ -150,8 +165,8 @@ links:
 - What vox.haus is.[^s11]
 - Whether to model a January 6 world, after platform rules are settled.[^s12]
 - Listed as open long ago and still listed: the slogan cap on a public store page, viewer questions beyond Twitch, a hosted relay.[^s17][^s65] Until the question about that material is settled, political props stay out of the shared library ([Author a prop](../playbooks/author-a-prop.md)).[^s64]
-- From the 2026-12-19 audit: (a) the character file format, one rigid-skinned mesh per character with clips stored once per rig instead of 39 to 44 separate meshes, which changes the model builders, the avatar workflow and the review bot; (b) a column-shaped `View` message, which needs a protocol bump.[^s61][^s62]
-- Who may run the generated-art tool on a public world (the tool is not built), and whether player builds may enter the shared library, which needs consent and moderation.[^s63]
+- From the 2026-12-19 audit: (a) the character file format, one rigid-skinned mesh per character with clips stored once per rig instead of 39 to 44 separate meshes, which changes the model builders, the avatar workflow and the review bot; (b) a column-shaped `View` message, which needs a protocol bump.[^s61][^s62][^s69]
+- Who may run the generated-art tool on a public world (the tool is not built), and whether player builds may enter the shared library, which needs consent and moderation.[^s63][^s70]
 
 # Open design questions
 
@@ -185,7 +200,7 @@ Pull requests that touch sign-in, secrets or tokens, CI workflows or releases ar
 [^s10]: [The security contact](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/SECURITY.md)
 [^s11]: [vox.haus undefined](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/project/product-family.md)
 [^s12]: [Capitol world's open questions](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/roadmap.md#L31-L32)
-[^s13]: [Which pull requests the owner merges](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md)
+[^s13]: [Which pull requests the owner merges](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L528-L538)
 [^s14]: [No licence named](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml)
 [^s15]: [Agents partly built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/ai-navigation.md#L1-L5)
 [^s16]: [The stream release the Steam upload needs](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/steam/stream-release.txt)
@@ -200,6 +215,11 @@ Pull requests that touch sign-in, secrets or tokens, CI workflows or releases ar
 [^s63]: [Open questions on the authoring tool and library](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-graph-and-art.md#L263-L268)
 [^s64]: [Political props and the product question](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/props.md#L187-L193)
 [^s65]: [Open product questions](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L536)
+[^s66]: [Realm design: proposed, nothing built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/realms-and-identity.md#L1-L5)
+[^s67]: [Planet scale: proposed, nothing built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet-scale.md#L1-L4)
+[^s68]: [Moving the issuer needs the owner's go-ahead](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/vox-directory-beads.jsonl#L9)
+[^s69]: [39 to 44 meshes a character](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/audit-2026-12-19-engine-rendering.md#L62-L64)
+[^s70]: [The authoring tool is not built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-graph-and-art.md#L3-L5)
 
 ## Related
 

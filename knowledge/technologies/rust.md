@@ -40,6 +40,18 @@ sources:
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/Cargo.toml#L36-L40"
     title: The console feature
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/Cargo.toml#L17-L21"
+    title: Crates referenced by path
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/Cargo.toml#L23-L27"
+    title: The host's console feature
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/Cargo.toml#L33-L41"
+    title: The server's console feature
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/technologies/rust-workspace.md#L13-L13"
+    title: The older note saying no pinned file
 links:
   - rel: derived-from
     to: crates-bins-apps-layout
@@ -65,7 +77,7 @@ links:
 
 All of Vox's programs and libraries are Rust, edition 2024, with one shared version number. The root `Cargo.toml` is a virtual workspace: no package of its own, members `bins/*` (programs) and `crates/*` (libraries), resolver 3. `cargo build` builds everything; `-p <name>` builds one.[^s1][^s8]
 
-Shared dependency versions live once in `[workspace.dependencies]`; members write `name.workspace = true`. Some crates, such as `vox-art`, `vox-dist` and `vox-graph`, are still referenced by path instead.[^s1][^s6]
+Shared dependency versions live once in `[workspace.dependencies]`; members write `name.workspace = true`. Some crates, such as `vox-art`, `vox-dist` and `vox-graph`, are still referenced by path instead.[^s1][^s10]
 
 The launcher (`bins/vox-launcher`) is excluded. It is a Tauri app with its own workspace and its own version, so root commands skip it.[^s1][^s4]
 
@@ -96,9 +108,9 @@ Members that opt in get `unused_must_use = "deny"`, and clippy `dbg_macro` and `
 | `vox_stream` | `whisper` | Built-in speech to text |
 | `vox-directory`, `vox-host`, `vox-server` | `console` | tokio-console, needs `--cfg tokio_unstable` |
 
-All are off by default.[^s5][^s6][^s9] Vox Stream also allows a `winchk` cfg so Windows code can be type-checked on Linux.[^s6]
+All are off by default.[^s5][^s6][^s9][^s11][^s12] Vox Stream also allows a `winchk` cfg so Windows code can be type-checked on Linux.[^s6]
 
-Older notes said there was no pinned toolchain file. There is one now.[^s3]
+Older notes said there was no pinned toolchain file. There is one now.[^s3][^s13]
 
 [^s1]: [Workspace members, lints, shared dependencies](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml#L1-L61)
 [^s2]: [Build profiles](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml#L63-L83)
@@ -109,6 +121,10 @@ Older notes said there was no pinned toolchain file. There is one now.[^s3]
 [^s7]: [Rust version and server build in the image](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/Dockerfile#L12-L32)
 [^s8]: [Workspace commands](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L98-L102)
 [^s9]: [The console feature](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/Cargo.toml#L36-L40)
+[^s10]: [Crates referenced by path](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/Cargo.toml#L17-L21)
+[^s11]: [The host's console feature](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/Cargo.toml#L23-L27)
+[^s12]: [The server's console feature](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/Cargo.toml#L33-L41)
+[^s13]: [The older note saying no pinned file](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/technologies/rust-workspace.md#L13-L13)
 
 ## Related
 

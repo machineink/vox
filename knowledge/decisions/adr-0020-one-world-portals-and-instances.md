@@ -41,6 +41,15 @@ sources:
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/sessions.rs#L1-L48"
     title: Sessions of released worlds
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/orbit/world.ron#L185-L189"
+    title: Orbit's one destination for the way down
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L41-L41"
+    title: The port Home runs on
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/gateway.md#L1-L7"
+    title: The gateway is not built
 links:
   - rel: relates-to
     to: world-crossings
@@ -95,8 +104,8 @@ Separate mechanisms, one huge world, going straight to the gateway, instances on
 - **The main part of step 1 is built.** At a crossing the client moves its prepared watcher connection into a player instead of opening a new one. It shipped in 0.8.0 under the [crossings and shards](crossings-and-shards.md) work, and it did raise the protocol version (to 20), against point 8.[^s3][^s4][^s5]
 - Doorway destinations are here, another world, a paired doorway, a party dungeon or a URL. There is no instance-by-scope or return destination.[^s6]
 - Dungeon instances are still copies per party, with a fixed length and a limit of new copies per hour.[^s7] Sessions, built since under [ADR 0013](adr-0013-entitlements-and-sessions.md), are private copies of a released world, open by invite, to friends or to a crew.[^s9] Neither is the record's policy on a template.
-- Falling from orbit still leads to one fixed place (the landing tile). There is no choice of target.[^s8]
-- The world graph, host-free addresses, instance persistence and the gateway are not built.[^s1][^s6][^s7]
+- Falling from orbit still leads to one fixed place (the landing tile). There is no choice of target.[^s8][^s10][^s11]
+- The world graph, host-free addresses, instance persistence and the gateway are not built.[^s1][^s6][^s7][^s12]
 
 The record's status line still says it awaits the owner's choice of first slice.[^s1] How crossings work now is in [world crossings](../systems/world-crossings.md).
 
@@ -109,6 +118,9 @@ The record's status line still says it awaits the owner's choice of first slice.
 [^s7]: [Party instances](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L1640-L1690)
 [^s8]: [The way down from orbit](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/crossing.rs#L378-L399)
 [^s9]: [Sessions of released worlds](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/sessions.rs#L1-L48)
+[^s10]: [Orbit's one destination for the way down](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/orbit/world.ron#L185-L189)
+[^s11]: [The port Home runs on](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L41-L41)
+[^s12]: [The gateway is not built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/gateway.md#L1-L7)
 
 ## Related
 

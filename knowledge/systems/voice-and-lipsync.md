@@ -81,7 +81,7 @@ x-vox-state: built
 
 The analysis is pure Rust in [vox-voice](../crates/vox-voice.md), so it runs offline and in tests.[^s1][^s2] For each 10 ms window it takes the level, the energy share in low, bright and high bands, zero crossings and syllable starts.[^s2]
 
-Pitch uses YIN on a 40 ms window (70 to 400 Hz). The first two formants use Burg LPC on 25 ms: F1 tracks jaw opening, F2 lip spread. A speaker can calibrate "ah", "ee" and "oo".[^s4] Pitch and stress also drive nods, a head tilt on a rising ending and raised brows.[^s4]
+Pitch uses YIN on a 40 ms window (70 to 400 Hz). The first two formants use Burg LPC on 25 ms: F1 tracks jaw opening, F2 lip spread. A speaker can calibrate "ah", "ee" and "oo".[^s4] Pitch and stress also drive nods, a head tilt on a rising ending and raised brows.[^s4][^s6]
 
 | style | mouth |
 | --- | --- |

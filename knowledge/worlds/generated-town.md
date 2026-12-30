@@ -78,7 +78,7 @@ A town made from a seed: streets, a plaza, lots and buildings on a flat plain. C
 | Parameter | Value |
 | --- | --- |
 | Seed | 1 |
-| Layout | `Grid` (also possible: `Radial`, `Organic`) |
+| Layout | `Grid` (also possible: `Radial`, `Organic`)[^s1] |
 | Size | 256 x 256 blocks (64 x 64 m) |
 | Street spacing, road width | 32 blocks, 5 blocks |
 | Template pool, rules zone | `town`, `city` |

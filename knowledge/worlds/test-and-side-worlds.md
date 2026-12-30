@@ -37,7 +37,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/blocks/world.ron#L1-L4"
     title: The block showcase
   - id: s9
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/scene-planets.md
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/scene-planets.md#L69-L70"
     title: The Void is kept for benchmarks only
   - id: s10
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_waypoint_shrines.py#L1-L10"
@@ -88,7 +88,7 @@ links:
 
 # What production runs
 
-Production's host names eight worlds: `limbo`, `home`, `ember`, `lumen`, `moon`, `town`, `sea` and `orbit`. Dungeons are run as instances.[^s13][^s14]
+Production's host names eight worlds: `limbo`, `home`, `ember`, `lumen`, `moon`, `town`, `sea` and `orbit`. Dungeons are run as instances.[^s1][^s13][^s14]
 
 # The other folders in `data/worlds`
 
@@ -99,7 +99,7 @@ Production's host names eight worlds: `limbo`, `home`, `ember`, `lumen`, `moon`,
 | `islands`, `way_ember_*` | places on [Ember](planet-ember.md)[^s3] | as part of Ember |
 | `void`, `way_lumen_*` | places on [Lumen](planet-lumen.md)[^s4] | as part of Lumen |
 | `moon_base`, `way_moon_*` | places on [the Moon](planet-moon.md)[^s5] | as part of the Moon |
-| `tempest` | ocean planet, 256 x 128 tiles of 512 m, 0.5 m blocks[^s6] | no[^s1] |
+| `tempest` | ocean planet, 256 x 128 tiles of 512 m, 0.5 m blocks[^s6][^s7] | no[^s1] |
 | `sea-half` | the Dark Sea halved to 0.5 m blocks, Tempest's first place[^s6][^s7] | no |
 | `blocks` | a wall of block panels, to look at blocks[^s8] | no |
 | `dungeons/crypt`, `dungeons/generated` | the [Crypt](crypt.md) and [Generated Crypt](generated-crypt.md) | as instances[^s13][^s14] |
@@ -120,7 +120,7 @@ The `way_*` folders are small outdoor shrine pads, not rooms.[^s10]
 [^s6]: [Tempest and its sea place](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/tempest/world.ron#L192-L213)
 [^s7]: [Half-metre blocks and Tempest](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-block-size.md#L67-L96)
 [^s8]: [The block showcase](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/blocks/world.ron#L1-L4)
-[^s9]: [The Void is kept for benchmarks only](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/scene-planets.md)
+[^s9]: [The Void is kept for benchmarks only](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/scene-planets.md#L69-L70)
 [^s10]: [The shrine builder](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_waypoint_shrines.py#L1-L10)
 [^s11]: [Limbo answers to void](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/main.rs#L396-L404)
 [^s12]: [Limbo has no entities](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/limbo/world.ron#L207)

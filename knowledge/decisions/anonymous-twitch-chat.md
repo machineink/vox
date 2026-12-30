@@ -23,10 +23,10 @@ sources:
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/anonymous-twitch-irc.md
     title: "Old note: context and consequences"
   - id: s4
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/ask/login.rs#L165-L215"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/ask/login.rs#L168-L225"
     title: "Viewer sign-in: read the name, revoke the token"
   - id: s5
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L490"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L484-L490"
     title: Live Twitch is untested
   - id: s6
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/streamchat.rs#L1-L12"
@@ -63,7 +63,7 @@ The cost: the app cannot send chat messages or use channel point redemptions.[^s
 
 # Today
 
-The one Twitch sign-in is for viewer questions. It uses the device code flow with a public client id and no secret. The app reads the username, then revokes the token.[^s4]
+The one Twitch sign-in is for viewer questions. It uses the device code flow with a public client id and no secret. The app reads the username, then revokes the token.[^s3][^s4]
 
 Other platforms work differently. YouTube needs the streamer's own API key. Kick uses an unofficial route that may change without notice.[^s6] A chat bot can also send commands to the local control server.[^s1]
 
@@ -72,8 +72,8 @@ Live Twitch chat and sign-in had not been tested when the project document was w
 [^s1]: [The chat module](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/chat/mod.rs#L1-L7)
 [^s2]: [The anonymous login](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/chat/twitch.rs#L25-L30)
 [^s3]: [Old note: context and consequences](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/anonymous-twitch-irc.md)
-[^s4]: [Viewer sign-in: read the name, revoke the token](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/ask/login.rs#L165-L215)
-[^s5]: [Live Twitch is untested](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L490)
+[^s4]: [Viewer sign-in: read the name, revoke the token](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/ask/login.rs#L168-L225)
+[^s5]: [Live Twitch is untested](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L484-L490)
 [^s6]: [YouTube and Kick](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/streamchat.rs#L1-L12)
 
 ## Related

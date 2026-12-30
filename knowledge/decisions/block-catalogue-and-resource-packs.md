@@ -20,7 +20,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L1-L61"
     title: "Signed packs design: rules and owner decisions"
   - id: s3
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/signed_pack.rs#L75-L93"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/signed_pack.rs#L75-L94"
     title: The closed list of signed pack file kinds
   - id: s4
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/signed_pack.rs#L405-L421"
@@ -49,6 +49,9 @@ sources:
   - id: s12
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L28-L28"
     title: The official pack on R2
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_materials.py#L850-L851"
+    title: The sizes and formats built by default
 links:
   - rel: relates-to
     to: signed-pack
@@ -91,7 +94,7 @@ The old note records that Basis Universal was rejected because it did not build 
 
 - The official public key is built in. The private key stays with the owner, outside the repository and CI.[^s2][^s4]
 - Names `vox` and `vox-*` are reserved for official packs.[^s4]
-- Pack formats are BC, ASTC and raw (uncompressed). The build script makes all three at 128, 256, 512 and 1024 px by default.[^s10] The signed official textures pack in the repository holds BC and ASTC only.[^s11] The client draws raw at 256 px at most, and at 128 in a browser.[^s5] Default size is 512 on desktop, 256 in a browser and 128 on mobile. A browser without compressed texture support draws 128.[^s5][^s6]
+- Pack formats are BC, ASTC and raw (uncompressed). The build script makes all three at 128, 256, 512 and 1024 px by default.[^s10][^s13] The signed official textures pack in the repository holds BC and ASTC only.[^s11] The client draws raw at 256 px at most, and at 128 in a browser.[^s5] Default size is 512 on desktop, 256 in a browser and 128 on mobile. A browser without compressed texture support draws 128.[^s5][^s6]
 - The official pack is committed to the repository. A test fails when data, fonts or block art differ from the signed file.[^s7]
 - Uploading packs to R2 is the owner's step.[^s8] A status note from late December 2026 records `vox` 13 on R2 with the head pointer naming it; no record was found for `vox-textures`. The bucket itself was not checked.[^s12]
 
@@ -99,7 +102,7 @@ The owner later allowed Luau scripts as a new signed pack kind for world servers
 
 [^s1]: [Block catalogue design: status and owner decisions](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/block-catalogue.md#L1-L77)
 [^s2]: [Signed packs design: rules and owner decisions](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L1-L61)
-[^s3]: [The closed list of signed pack file kinds](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/signed_pack.rs#L75-L93)
+[^s3]: [The closed list of signed pack file kinds](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/signed_pack.rs#L75-L94)
 [^s4]: [The official publisher key and prefix](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/signed_pack.rs#L405-L421)
 [^s5]: [Texture formats and sizes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/materials.rs#L205-L269)
 [^s6]: [Texture size per device profile](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/detail.rs#L973-L979)
@@ -109,6 +112,7 @@ The owner later allowed Luau scripts as a new signed pack kind for world servers
 [^s10]: [The pack build makes every size in every format](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_materials.py#L991-L1023)
 [^s11]: [The signed official textures pack](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/packs/vox-textures.signed)
 [^s12]: [The official pack on R2](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L28-L28)
+[^s13]: [The sizes and formats built by default](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_materials.py#L850-L851)
 
 ## Related
 

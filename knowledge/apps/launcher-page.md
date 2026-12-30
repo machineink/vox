@@ -25,7 +25,7 @@ sources:
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/tauri.conf.json
     title: Content security policy and frontend folder
   - id: s5
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/launcher/build.ts#L1-L27"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/launcher/build.ts#L1-L57"
     title: What the build does
   - id: s6
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/launcher/package.json
@@ -39,6 +39,9 @@ sources:
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/lib.rs#L1840-L1900"
     title: The command handlers
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/launcher/src/Diagnostics.tsx#L1-L5"
+    title: The Diagnostics page
 links:
   - rel: part-of
     to: vox-launcher
@@ -62,7 +65,7 @@ links:
 
 # What it is for
 
-The page the [launcher](../programs/vox-launcher.md) shows. It is built with Bun, React 19 and Mantine 9, and uses three.js for the character preview.[^s1][^s6]
+The page the [launcher](../programs/vox-launcher.md) shows. It is built with Bun, React 19 and Mantine 9, and uses three.js for the character preview.[^s1][^s6][^s5]
 
 # Pages
 
@@ -76,7 +79,7 @@ The page the [launcher](../programs/vox-launcher.md) shows. It is built with Bun
 | Diagnostics | crash records and reports |
 | Settings | graphics, controls, voice, packs, account, launcher updates and storage |
 
-[^s2][^s1]
+[^s2][^s1][^s10]
 
 Pages stay mounted, so a running game keeps its output.[^s2]
 
@@ -102,11 +105,12 @@ Build the page before the Rust app, which reads `dist/` at compile time.[^s1][^s
 [^s2]: [Pages of the window](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/launcher/src/App.tsx#L1-L8)
 [^s3]: [The only calls into Rust](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/launcher/src/api.ts#L1-L6)
 [^s4]: [Content security policy and frontend folder](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/tauri.conf.json)
-[^s5]: [What the build does](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/launcher/build.ts#L1-L27)
+[^s5]: [What the build does](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/launcher/build.ts#L1-L57)
 [^s6]: [Libraries and scripts](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/launcher/package.json)
 [^s7]: [Allowed commands](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/capabilities/default.json)
 [^s8]: [Commands that get a permission](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/build.rs#L1-L69)
 [^s9]: [The command handlers](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/lib.rs#L1840-L1900)
+[^s10]: [The Diagnostics page](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/launcher/src/Diagnostics.tsx#L1-L5)
 
 ## Related
 

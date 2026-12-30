@@ -20,7 +20,7 @@ sources:
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.gitignore
     title: Ignored files
   - id: s3
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/cloudflare-setup.sh#L199-L243"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/cloudflare-setup.sh#L186-L243"
     title: How production secrets are set
   - id: s4
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L220-L226"
@@ -43,6 +43,12 @@ sources:
   - id: s10
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/edge-worker-offline-page.md#L26"
     title: "Old note: why CI's token is limited"
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/main.rs#L20-L21"
+    title: What the world secret is for
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/main.rs#L49-L55"
+    title: What the sign-in and report secrets are for
 links:
   - rel: relates-to
     to: vox-fail
@@ -85,9 +91,9 @@ Do not commit `*.db`, `directory.key*` or anything like the files under `/etc/vo
 | Variable | For |
 | --- | --- |
 | `VOX_DIRECTORY_KEY` | Signing sign-in tokens[^s3] |
-| `VOX_WORLD_SECRET` | Worlds talking to the directory[^s1][^s3] |
-| `VOX_DISCORD_CLIENT_SECRET`, `VOX_STEAM_KEY` | Sign-in providers[^s1] |
-| `VOX_GITHUB_TOKEN` | Filing reports as issues[^s1] |
+| `VOX_WORLD_SECRET` | Worlds talking to the directory[^s1][^s3][^s11] |
+| `VOX_DISCORD_CLIENT_SECRET`, `VOX_STEAM_KEY` | Sign-in providers[^s1][^s12] |
+| `VOX_GITHUB_TOKEN` | Filing reports as issues[^s1][^s12] |
 | `VOX_OAUTH_KEYS`, `VOX_MCP_SECRET`, `VOX_MAIL_TOKEN` | OAuth, the MCP server, mail[^s3] |
 | `LITESTREAM_ACCESS_KEY_ID`, `LITESTREAM_SECRET_ACCESS_KEY` | Database replication to R2[^s3] |
 
@@ -97,7 +103,7 @@ That token can edit the Worker and its routes, so whoever holds it could redirec
 
 # What guards it
 
-- `.gitignore` covers databases, `directory.key`, logs and `apps/edge/.env*`.[^s2] It does not cover `deploy/directory.env`, the template in the repository: copy it to `/etc/vox/directory.env` and fill in the copy, never the original.[^s9]
+- `.gitignore` covers databases, `directory.key`, logs and `apps/edge/.env*`.[^s2] It does not cover `deploy/directory.env`, the template in the repository: copy it to `/etc/vox/directory.env` and fill in the copy, never the original.[^s2][^s9]
 - A change to how secrets or tokens are made, stored, checked or passed must be merged by the owner, not by an agent.[^s5]
 - Support bundles are scrubbed of tokens and `name=value` secrets on the player's machine before they are written.[^s6]
 
@@ -109,7 +115,7 @@ That token can edit the Worker and its routes, so whoever holds it could redirec
 
 [^s1]: [The rule in the agent instructions](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L520-L522)
 [^s2]: [Ignored files](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.gitignore)
-[^s3]: [How production secrets are set](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/cloudflare-setup.sh#L199-L243)
+[^s3]: [How production secrets are set](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/cloudflare-setup.sh#L186-L243)
 [^s4]: [Secrets for GitHub Actions](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L220-L226)
 [^s5]: [Pull requests the owner must merge](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L526-L537)
 [^s6]: [Scrubbing of support bundles](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-support/src/scrub.rs#L1-L19)
@@ -117,6 +123,8 @@ That token can edit the Worker and its routes, so whoever holds it could redirec
 [^s8]: [A placeholder in a real command](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L180)
 [^s9]: [Where the filled-in secrets file goes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L482-L485)
 [^s10]: [Old note: why CI's token is limited](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/edge-worker-offline-page.md#L26)
+[^s11]: [What the world secret is for](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/main.rs#L20-L21)
+[^s12]: [What the sign-in and report secrets are for](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/main.rs#L49-L55)
 
 ## Related
 

@@ -47,6 +47,12 @@ sources:
   - id: s11
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L150-L170"
     title: Pack limits on the wire
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/packs.rs#L72-L72"
+    title: Most packs waiting for review
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L129-L131"
+    title: The manifest signature
 links:
   - rel: derived-from
     to: adr-0022-one-pack-format
@@ -80,7 +86,7 @@ x-vox-state: built
 
 # Content packs (uploaded)
 
-1. **Publish.** A signed-in account uploads a zip with `POST /api/packs`. The directory runs the pack rules and refuses a bad file at once. An account may have 20 waiting for review.[^s1]
+1. **Publish.** A signed-in account uploads a zip with `POST /api/packs`. The directory runs the pack rules and refuses a bad file at once. An account may have 20 waiting for review.[^s1][^s12]
 2. **Approve.** A moderator, never the uploader, marks it approved or rejected, per hash (BLAKE3 of `pack.json`).[^s1]
 3. **Require.** A world names packs in its settings and reports them. A listed (public) world may require approved packs only. A refused list leaves the old one in place and the report still counts.[^s1]
 4. **Fetch.** A host gets missing packs from `/api/world/pack/<blake3>` before the world starts; failure stops that world only.[^s3] The world refuses to start on a missing or bad pack.[^s2]
@@ -90,7 +96,7 @@ The directory keeps each zip in its database, because the container disk is wipe
 
 # Signed packs (official and approved publishers)
 
-The official packs `vox` and `vox-textures` are Ed25519-signed manifests with files named by hash.[^s6] They are served at `https://vox.fail/packs/` from the `vox-packs` R2 bucket.[^s8][^s9] Heads are cached for a minute, files for a year.[^s8] Uploading is the owner's step.[^s9]
+The official packs `vox` and `vox-textures` are Ed25519-signed manifests with files named by hash.[^s5][^s6][^s13] They are served at `https://vox.fail/packs/` from the `vox-packs` R2 bucket.[^s8][^s9] Heads are cached for a minute, files for a year.[^s8] Uploading is the owner's step.[^s9]
 
 - A world with no `signed_packs` setting uses `vox` and `vox-textures`, skipping any it cannot verify.[^s7]
 - A world that lists packs must get each one, or it does not open.[^s7]
@@ -114,6 +120,8 @@ A world cannot mix content packs and signed packs that add blocks.[^s6]
 [^s9]: [R2 buckets and upload](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L325-L338)
 [^s10]: [ADR 0022](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0022-one-pack-format-world-and-look-parts.md)
 [^s11]: [Pack limits on the wire](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L150-L170)
+[^s12]: [Most packs waiting for review](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/packs.rs#L72-L72)
+[^s13]: [The manifest signature](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L129-L131)
 
 ## Related
 

@@ -32,11 +32,20 @@ sources:
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args
     title: The production host flags
   - id: s7
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.3.md#L22-L26"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.3.md#L26-L30"
     title: Open issues in 0.9.3
   - id: s8
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L35-L40"
     title: Movement on vox.fail is listed as unverified
+  - id: s9
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/m1-plan.md#L52"
+    title: Built off by default, on since 2026-12-25
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/load-test-2026-12-20.md#L241-L243"
+    title: The walk gate readings
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/main.rs#L1-L5"
+    title: vox-host takes the same world flags
 links:
   - rel: relates-to
     to: authoritative-movement
@@ -63,7 +72,7 @@ x-vox-state: built
 
 # Decision
 
-`vox-server` and `vox-host` run with `--authoritative-moves` on unless told otherwise. The server steps each player's body from their input, and corrects a client that disagrees.[^s1][^s2]
+`vox-server` and `vox-host` run with `--authoritative-moves` on unless told otherwise. The server steps each player's body from their input, and corrects a client that disagrees.[^s1][^s2][^s11]
 
 `--authoritative-moves off` is the fallback: it goes back to trusting checked positions.[^s1]
 
@@ -71,14 +80,14 @@ Not affected: `--trust-moves` worlds, witnesses, and guests in worlds with no si
 
 # Why
 
-Where a player is decides what they may do with plots and portals, so the server should say it, not the client.[^s2] It was built off by default and turned on 2026-12-25. The walk gate (server and client within 5 cm) had passed 14 runs of 18, the rest reading 5.4 cm, and the owner accepted that reading.[^s4]
+Where a player is decides what they may do with plots and portals, so the server should say it, not the client.[^s2] It was built off by default and turned on 2026-12-25.[^s4][^s9] The walk gate (server and client within 5 cm) had passed 14 runs of 18, the rest reading 5.3 to 5.4 cm, and the owner accepted that reading.[^s4][^s10]
 
 # Today
 
 - Since 0.9.2 the gate passed 10 runs in a row on Home, walked by a script.[^s5][^s4]
 - A player moves only while their game sends whole, new poses.[^s5]
 - Open: a step or two can be lost on arriving, players on the next planet tile can push you out of step, and a changed client can walk with a character of no size.[^s7]
-- The production host flags do not turn it off.[^s6] Nobody has yet played signed in on the live site, so it has not been checked there.[^s8]
+- The production host flags do not turn it off.[^s6] There is no record of a check with a signed-in player on the live site.[^s8]
 
 The M1 quest acceptance run uses `--trust-moves`, so it does not test this.[^s4]
 
@@ -88,8 +97,11 @@ The M1 quest acceptance run uses `--trust-moves`, so it does not test this.[^s4]
 [^s4]: [The gate reading the owner accepted](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/m1-plan.md#L408-L412)
 [^s5]: [0.9.2: seen to move, and the walk gate](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.2.md#L20-L29)
 [^s6]: [The production host flags](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args)
-[^s7]: [Open issues in 0.9.3](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.3.md#L22-L26)
+[^s7]: [Open issues in 0.9.3](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.3.md#L26-L30)
 [^s8]: [Movement on vox.fail is listed as unverified](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L35-L40)
+[^s9]: [Built off by default, on since 2026-12-25](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/m1-plan.md#L52)
+[^s10]: [The walk gate readings](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/load-test-2026-12-20.md#L241-L243)
+[^s11]: [vox-host takes the same world flags](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/main.rs#L1-L5)
 
 ## Related
 

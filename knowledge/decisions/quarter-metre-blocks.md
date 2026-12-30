@@ -40,6 +40,9 @@ sources:
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/sea-half/world.ron#L240"
     title: sea-half says block_m 0.5
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/block-scale.md#L94-L102"
+    title: "Quarter-metre blocks design: the risk of eight times the blocks"
 links:
   - rel: relates-to
     to: term-block
@@ -78,7 +81,7 @@ The owner asked for smaller blocks, a Void 100 times wider, less fog there and m
 | Authority | One per 200 blocks placed (was 50)[^s3][^s8] |
 | Not converted | World-graph node sizes and recipes, and structure blobs[^s3] |
 
-The same space holds eight times the blocks. The design named that as the main risk for join size, memory and meshing.[^s2]
+The same space holds eight times the blocks. The design named that as the main risk for join size, memory and meshing.[^s10]
 
 # Today
 
@@ -93,6 +96,7 @@ The same space holds eight times the blocks. The design named that as the main r
 [^s7]: [The wire protocol number](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L81-L81)
 [^s8]: [Blocks per Authority, plot size and plots each](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L50-L75)
 [^s9]: [sea-half says block_m 0.5](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/sea-half/world.ron#L240)
+[^s10]: [Quarter-metre blocks design: the risk of eight times the blocks](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/block-scale.md#L94-L102)
 
 ## Related
 

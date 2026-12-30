@@ -72,7 +72,7 @@ The same secret also reads and writes quest progress.[^s6] It also gets a signed
 | Raid reward | 15, at most 2 per account per day[^s4] |
 | Reports | one per world per interval ("one report a minute")[^s2] |
 
-Raid rewards need a raid the players themselves started.[^s3] Authority cannot be sent to another account.[^s4] So the holder can inflate balances but cannot move them into one pocket. The report limit is per world, so it does not slow a holder who names many worlds; the daily caps per account still apply.[^s2]
+Raid rewards need a raid the players themselves started.[^s3][^s4] Authority cannot be sent to another account.[^s4] So the holder can inflate balances but cannot move them into one pocket. The report limit is per world, so it does not slow a holder who names many worlds; the daily caps per account still apply.[^s2]
 
 With one shard the edge Worker answers `/api/world/` with a 404 from outside, so a leaked secret alone does not reach production. With more than one shard the route is open to a caller that holds the secret.[^s5]
 

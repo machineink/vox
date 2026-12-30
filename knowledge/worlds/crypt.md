@@ -13,8 +13,8 @@ generated:
 status: stable
 sources:
   - id: s1
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/levels/dungeons/crypt.json#L1-L70"
-    title: The hall, its way out and the altar trigger
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/levels/dungeons/crypt.json#L1-L84"
+    title: The hall and its floor, its way out and the altar trigger
   - id: s2
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/levels/dungeons/crypt.scripts/altar.luau#L1-L14"
     title: The altar's script
@@ -84,7 +84,7 @@ If the party has a raid running on the Crypt, reaching the objective wins it for
 
 The M1 quest uses the [Generated Crypt](generated-crypt.md), not this one.[^s10]
 
-[^s1]: [The hall, its way out and the altar trigger](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/levels/dungeons/crypt.json#L1-L70)
+[^s1]: [The hall and its floor, its way out and the altar trigger](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/levels/dungeons/crypt.json#L1-L84)
 [^s2]: [The altar's script](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/levels/dungeons/crypt.scripts/altar.luau#L1-L14)
 [^s3]: [The gate's blocks and doorway](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/levels/crypt_gate.json)
 [^s4]: [The gate is a place on Home](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/home/world.ron#L199-L209)

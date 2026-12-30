@@ -50,7 +50,7 @@ x-vox-state: built
 
 # What there is
 
-Two kits of three abilities each. Damage is in half-hearts and rolled between the two numbers.[^s1][^s3]
+Two kits of three abilities each. Damage is in half-hearts and rolled between the two numbers.[^s1][^s3][^s5]
 
 | Kit | Ability (id) | Stamina | Cast / recover / cooldown (s) | Shape | Effect |
 | --- | --- | --- | --- | --- | --- |

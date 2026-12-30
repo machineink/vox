@@ -67,7 +67,7 @@ links:
 
 [^s3][^s4][^s6]
 
-The launcher's sign-in normally returns to a listener on 127.0.0.1. The `vox://login/cb` link is a second way for the same one-time code to arrive, traded with a PKCE verifier.[^s2] There are no links for joining a world or anything else today.[^s3]
+The launcher's sign-in normally returns to a listener on 127.0.0.1. The `vox://login/cb` link is a second way for the same one-time code to arrive, traded with a PKCE verifier.[^s2] There are no links for joining a world or anything else today.[^s3][^s6]
 
 # Safety
 

@@ -16,7 +16,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/repo-structure.md#L1-L33"
     title: The problem and status
   - id: s2
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/repo-structure.md#L34-L53"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/repo-structure.md#L30-L53"
     title: The six principles
   - id: s3
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml#L1-L8"
@@ -75,7 +75,7 @@ The design's text is partly history: the `avatar-voice` crate it planned was lat
 See [the repository layout](../project/repository-layout.md).[^s6]
 
 [^s1]: [The problem and status](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/repo-structure.md#L1-L33)
-[^s2]: [The six principles](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/repo-structure.md#L34-L53)
+[^s2]: [The six principles](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/repo-structure.md#L30-L53)
 [^s3]: [The workspace](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml#L1-L8)
 [^s4]: [The Bun workspace](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/package.json)
 [^s5]: [Crate and Bun workspace rules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/repo-structure.md#L97-L109)

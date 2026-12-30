@@ -36,7 +36,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/client/predict_move.rs#L1-L8"
     title: The fixed step
   - id: s8
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/lib.rs#L531-L537"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/lib.rs#L530-L537"
     title: The editor is added in the browser only
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/consts.rs#L172-L175"
@@ -45,7 +45,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/join.rs#L55-L66"
     title: Streaming clients get the nearest first
   - id: s10
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/architecture/vox-world.md
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/architecture/vox-world.md#L59-L59"
     title: The older note
   - id: s11
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L89-L96"
@@ -115,7 +115,7 @@ The host app supplies a camera marked `WorldCamera`, a `LocalAvatar` for the pla
 - Device profiles (`desktop`, `browser`, `mobile`, `high`, `deck`) set draw distance and budgets. `high` is used only when asked for; `deck` is picked on a Steam Deck.[^s6]
 - The player's body advances in fixed 1/60 s steps made from commands; the frame only draws between the last two.[^s7]
 - The editor needs a web page to talk to, so the client adds it only in the browser.[^s8]
-- `files` reads from disk on the desktop. In the browser, files are fetched first.[^s2][^s4]
+- `files` reads from disk on the desktop. In the browser, files are fetched first.[^s1][^s2][^s4]
 - DLSS is an optional cargo feature, off by default.[^s3]
 
 Older notes said the server sends every chunk on join. A client that streams now gets the nearest 400 first and the rest paced.[^s10][^s9][^s12]
@@ -131,10 +131,10 @@ Older notes said the server sends every chunk on join. A client that streams now
 [^s5]: [The client state and its child modules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/client/mod.rs#L1-L18)
 [^s6]: [Device profiles](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/detail.rs#L1-L60)
 [^s7]: [The fixed step](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/client/predict_move.rs#L1-L8)
-[^s8]: [The editor is added in the browser only](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/lib.rs#L531-L537)
+[^s8]: [The editor is added in the browser only](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/lib.rs#L530-L537)
 [^s9]: [Chunks sent at join](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/consts.rs#L172-L175)
 [^s12]: [Streaming clients get the nearest first](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/join.rs#L55-L66)
-[^s10]: [The older note](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/architecture/vox-world.md)
+[^s10]: [The older note](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/architecture/vox-world.md#L59-L59)
 [^s11]: [Dependency direction](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L89-L96)
 
 ## Related

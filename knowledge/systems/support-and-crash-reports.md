@@ -46,6 +46,15 @@ sources:
   - id: s11
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/support.rs#L104-L135"
     title: An account's caps
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-support/src/crash.rs#L79-L96"
+    title: Crash record fields
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/wrangler.jsonc#L43"
+    title: Support bucket binding
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/menu.rs#L317-L319"
+    title: No report from the browser
 links:
   - rel: part-of
     to: product-family
@@ -83,12 +92,12 @@ x-vox-state: built
 
 # From crash to bucket
 
-1. A panic in the desktop client writes a crash record with the message and backtrace. A run that dies with no panic is found at the next start by its leftover `run.json`.[^s1]
+1. A panic in the desktop client writes a crash record with the message and backtrace. A run that dies with no panic is found at the next start by its leftover `run.json`.[^s1][^s12]
 2. The launcher builds one zip: manifest, log tails, up to three crash records and performance files, at most 2 MiB. Names, folders, tokens and addresses are scrubbed first.[^s2][^s3]
 3. It is sent only if the player turned on automatic reports or capture, or pressed Send. The game itself sends nothing. Save a copy first to read it.[^s3]
 4. `POST /api/support` reaches the edge Worker, which checks the zip against fixed entry names and caps.[^s5][^s10]
 5. The directory admits it, gives an id like `S-ABCDEFGH` and limits how many a sender may post.[^s4]
-6. The Worker keeps it in the private `vox-support` bucket, which expires objects after 30 days. A signed-in account keeps at most 20 bundles and 24 MiB; the oldest are dropped first.[^s4][^s6][^s11]
+6. The Worker keeps it in the private `vox-support` bucket, which expires objects after 30 days. A signed-in account keeps at most 20 bundles and 24 MiB; the oldest are dropped first.[^s4][^s6][^s11][^s13]
 
 | sender | per hour | per day |
 | --- | --- | --- |
@@ -100,7 +109,7 @@ x-vox-state: built
 
 # Who can read it
 
-Pack moderators and maintainers can. A bundle sent while signed in is tied to the account, and that player's AI can list, read and delete it through the MCP server with a one-use grant.[^s4][^s9] It is never put in a public issue; only the id is.[^s3] Automatic reports are sent without showing the content first.[^s3]
+Pack moderators and maintainers can.[^s3][^s4] A bundle sent while signed in is tied to the account, and that player's AI can list, read and delete it through the MCP server with a one-use grant.[^s4][^s9] It is never put in a public issue; only the id is.[^s3] Automatic reports are sent without showing the content first.[^s3]
 
 # Servers and symbols
 
@@ -108,7 +117,7 @@ The servers write crash records too and build a bundle with `--support-bundle`, 
 
 # Notes and limits
 
-- The browser client makes no bundle. The site's Report form can attach diagnostics, and those are public.[^s3]
+- The browser client makes no bundle. The site's Report form can attach diagnostics, and those are public.[^s3][^s14]
 - `docs/support-bundle.md` still lists MCP reading as not built. The MCP code has it.[^s2][^s9]
 - A tagged build's symbol upload had not been run when the design was written.[^s8]
 - Whether an end-to-end report has worked on vox.fail was not checked.
@@ -124,6 +133,9 @@ The servers write crash records too and build a bundle with `--support-bundle`, 
 [^s9]: [Reading and deleting through MCP](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-mcp/src/bundles.rs#L40-L85)
 [^s10]: [The support routes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L605-L615)
 [^s11]: [An account's caps](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/support.rs#L104-L135)
+[^s12]: [Crash record fields](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-support/src/crash.rs#L79-L96)
+[^s13]: [Support bucket binding](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/wrangler.jsonc#L43)
+[^s14]: [No report from the browser](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/menu.rs#L317-L319)
 
 ## Related
 

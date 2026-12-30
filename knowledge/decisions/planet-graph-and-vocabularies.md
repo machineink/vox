@@ -26,7 +26,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/planet/mod.rs#L192-L210"
     title: Planet settings for generator and vocabulary
   - id: s5
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/generator/request.rs#L1-L12"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/generator/request.rs#L1-L26"
     title: Template requests for a model to draw
   - id: s6
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-generators.md#L316-L319"
@@ -84,7 +84,7 @@ The design says nothing is built. That is out of date for the first row.[^s1][^s
 [^s2]: [Old note: decisions with the owner](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/planet-graph-and-vocabularies.md)
 [^s3]: [Generator 5: roles as data, villages](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-generators.md#L325-L390)
 [^s4]: [Planet settings for generator and vocabulary](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/planet/mod.rs#L192-L210)
-[^s5]: [Template requests for a model to draw](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/generator/request.rs#L1-L12)
+[^s5]: [Template requests for a model to draw](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/generator/request.rs#L1-L26)
 [^s6]: [Step 7: what is not built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-generators.md#L316-L319)
 [^s7]: [The world server weather code](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/weather.rs)
 

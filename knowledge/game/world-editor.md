@@ -25,7 +25,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/editor/mod.rs#L1-L14"
     title: The client's editor module
   - id: s5
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-editor-workshops.md#L1-L10"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-editor-workshops.md#L1-L22"
     title: Workshops are proposed
   - id: s6
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/message.rs#L451-L471"
@@ -42,6 +42,21 @@ sources:
   - id: s10
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-generators.md#L247-L254"
     title: Save as template
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/edit/hand.rs#L8-L28"
+    title: "The hand rule: thickness and twice the reach"
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/edit.rs#L36-L39"
+    title: Reach is 8 m
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/edit.rs#L278-L291"
+    title: Which portal addresses are refused
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-editor-workshops.md#L267-L272"
+    title: Shipped worlds change through review
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-editor-workshops.md#L80-L81"
+    title: What a workshop is
 links:
   - rel: derived-from
     to: edit-worlds-live
@@ -99,15 +114,15 @@ x-vox-state: built
 
 # Rules worth knowing
 
-- For blocks the server is looser than the Basic row says. A plot builder's single blocks are refused only in other people's plots, not on unclaimed ground, and a solid row or plane one block thick within 16 m may be filled there too.[^s6][^s7]
+- For blocks the server is looser than the Basic row says. A plot builder's single blocks are refused only in other people's plots, not on unclaimed ground, and a solid row or plane one block thick within 16 m may be filled there too.[^s6][^s7][^s11][^s12]
 - A portal costs 30 Authority. Undo refunds it only within a minute.[^s3]
 - A prop needs a surface; if its support goes, the prop goes.[^s2]
-- The server never accepts an arbitrary `wss://` address as a destination.[^s1]
+- The server never accepts an arbitrary `wss://` address as a destination.[^s1][^s13]
 - `--editors-all` lets guests edit a world with no directory. It is refused with a directory and must never be on a production host.[^s2]
 
 # Not built
 
-Workshops (worlds you own for building), saving as a level or structure from the editor, and review of changes to shipped worlds are a separate, proposed design.[^s5]
+Workshops (worlds you own for building), saving as a level or structure from the editor, and review of changes to shipped worlds are a separate, proposed design.[^s5][^s14][^s15]
 
 One kind of saving is built: an editor can save a copied box as a generator template, if the host runs with `--templates-out`.[^s10]
 
@@ -115,12 +130,17 @@ One kind of saving is built: an editor can save a copied box as a generator temp
 [^s2]: [As built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-editor.md#L464-L506)
 [^s3]: [Editor guide](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/help/editor.md)
 [^s4]: [The client's editor module](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/editor/mod.rs#L1-L14)
-[^s5]: [Workshops are proposed](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-editor-workshops.md#L1-L10)
+[^s5]: [Workshops are proposed](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-editor-workshops.md#L1-L22)
 [^s6]: [Single block edits: only others' plots are closed](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/message.rs#L451-L471)
 [^s7]: [Who may fill what](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/edit.rs#L595-L632)
 [^s8]: [Scripts panel and trigger form](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/scripting.md#L805-L807)
 [^s9]: [Paint, script and trigger panels are Advanced](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/editor/EditorPage.tsx#L563-L566)
 [^s10]: [Save as template](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-generators.md#L247-L254)
+[^s11]: [The hand rule: thickness and twice the reach](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/edit/hand.rs#L8-L28)
+[^s12]: [Reach is 8 m](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/edit.rs#L36-L39)
+[^s13]: [Which portal addresses are refused](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/edit.rs#L278-L291)
+[^s14]: [Shipped worlds change through review](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-editor-workshops.md#L267-L272)
+[^s15]: [What a workshop is](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-editor-workshops.md#L80-L81)
 
 ## Related
 

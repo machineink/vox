@@ -17,7 +17,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/ask/mod.rs#L1-L11"
     title: The ask page
   - id: s2
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/ask/mod.rs#L131-L165"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/ask/mod.rs#L118-L122"
     title: Listening address and workers
   - id: s3
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/app/configure.rs#L165-L215"
@@ -44,7 +44,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/ask/routes.rs#L14-L24"
     title: Request rate limit
   - id: s11
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/ask/routes.rs#L160-L185"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/ask/routes.rs#L160-L200"
     title: Upload checks
   - id: s12
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/ask/login.rs#L1-L45"
@@ -61,6 +61,12 @@ sources:
   - id: s16
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/ask/mod.rs#L40-L41"
     title: Session header and cap
+  - id: s17
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/questions/mod.rs#L31"
+    title: Hard ceiling on length
+  - id: s18
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md#L420-L422"
+    title: Voice is not changed or synthesised
 links:
   - rel: part-of
     to: vox-stream
@@ -99,7 +105,7 @@ The queue is closed until opened (`ask_open`).[^s3]
 
 | limit | default |
 | --- | --- |
-| length | 1 to 30 s (hard ceiling 60 s) |
+| length | 1 to 30 s (hard ceiling 60 s)[^s17] |
 | waiting per viewer | 1 |
 | per viewer per stream (12 h window) | 3 |
 | gap between sends | 60 s |
@@ -113,7 +119,7 @@ The queue is closed until opened (`ask_open`).[^s3]
 - Per address: 120 requests a minute, 6 uploads and 5 typed-name tries per 10 minutes. Uploads are size-checked before reading.[^s10][^s11][^s12]
 - Bans cover the account, and the address for typed names. Twitch chat bans carry over. Blocked words flag transcripts and hide matching names.[^s4][^s6]
 - A recording is deleted when done, skipped or banned. Entries older than 24 h are dropped when the app starts.[^s6][^s7]
-- The voice is never changed or synthesised.[^s4]
+- The voice is never changed or synthesised.[^s4][^s18]
 - Text supplied by viewers must be put on a page with `textContent`, never `innerHTML`.[^s14] The control page's question rows do so today, but the project's review list still has this check open.[^s15][^s14]
 
 # Known weaknesses
@@ -124,7 +130,7 @@ The queue is closed until opened (`ask_open`).[^s3]
 An older note said everything is dropped after 24 h. That check runs only at start.[^s7]
 
 [^s1]: [The ask page](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/ask/mod.rs#L1-L11)
-[^s2]: [Listening address and workers](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/ask/mod.rs#L131-L165)
+[^s2]: [Listening address and workers](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/ask/mod.rs#L118-L122)
 [^s3]: [Settings and defaults](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/app/configure.rs#L165-L215)
 [^s4]: [Queue and moderation](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/questions/mod.rs#L1-L18)
 [^s5]: [Limits](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/questions/mod.rs#L94-L118)
@@ -133,12 +139,14 @@ An older note said everything is dropped after 24 h. That check runs only at sta
 [^s8]: [The guest on stage](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/guest/mod.rs#L1-L14)
 [^s9]: [Headers and client address](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/ask/http.rs#L11-L57)
 [^s10]: [Request rate limit](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/ask/routes.rs#L14-L24)
-[^s11]: [Upload checks](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/ask/routes.rs#L160-L185)
+[^s11]: [Upload checks](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/ask/routes.rs#L160-L200)
 [^s12]: [Typed-name sign-in](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/ask/login.rs#L1-L45)
 [^s13]: [Installer firewall section](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/installer/vox-stream.nsi#L115-L118)
 [^s14]: [Review check on viewer text](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L556)
 [^s15]: [The control page's question rows](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/controls/control.rs#L362-L395)
 [^s16]: [Session header and cap](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/ask/mod.rs#L40-L41)
+[^s17]: [Hard ceiling on length](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/questions/mod.rs#L31)
+[^s18]: [Voice is not changed or synthesised](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md#L420-L422)
 
 ## Related
 

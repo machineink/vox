@@ -39,6 +39,12 @@ sources:
   - id: s7
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_animals.py#L93-L93"
     title: Finer parts
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L22"
+    title: Vox Stream shows these characters
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/lib.rs#L9-L11"
+    title: The game takes its characters from the file
 links:
   - rel: relates-to
     to: avatar-model
@@ -68,7 +74,7 @@ links:
 
 # What it is
 
-`data/characters.json` lists 67 characters. The game and Vox Stream use them. Each entry has a model (`assets/models/*.glb`) and a portrait.[^s1][^s3]
+`data/characters.json` lists 67 characters. The game and Vox Stream use them. Each entry has a model (`assets/models/*.glb`) and a portrait.[^s1][^s3][^s10][^s11]
 
 | Group | Count | Holds |
 | --- | --- | --- |
@@ -110,6 +116,8 @@ The avatar project document still gives older counts (37 character models).[^s3]
 [^s9]: [Cats are coats; their outfits are wearables](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_cats.py#L1-L6)
 [^s8]: [Built-in wearables, the outfits among them](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/wardrobe.json)
 [^s7]: [Finer parts](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_animals.py#L93-L93)
+[^s10]: [Vox Stream shows these characters](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L22)
+[^s11]: [The game takes its characters from the file](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/lib.rs#L9-L11)
 
 ## Related
 

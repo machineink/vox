@@ -50,11 +50,11 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L423-L447"
     title: The /packs/ route
   - id: s13
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/packs/vox.signed
-    title: The committed official base pack
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/packs/vox.signed#L1-L1"
+    title: "First bytes of the official base pack: format 1, name vox, version byte 0x0d (13)"
   - id: s14
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/packs/vox-textures.signed
-    title: The committed official texture pack
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/packs/vox-textures.signed#L1-L1"
+    title: "First bytes of the official texture pack: format 1, name vox-textures, version byte 0x02"
   - id: s15
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/sign_official.sh#L1-L13"
     title: Owner-run signing
@@ -67,6 +67,12 @@ sources:
   - id: s18
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L28-L28"
     title: The official pack on R2
+  - id: s19
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/signed_pack.rs#L637-L642"
+    title: A revoked key is not trusted
+  - id: s20
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L3-L4"
+    title: Date of the status note
 links:
   - rel: relates-to
     to: content-pack-format
@@ -93,7 +99,7 @@ A signed pack is a set of data files (block definitions, textures, models, sound
 
 ## Layout
 
-The signed file is the manifest's postcard bytes followed by a 64-byte Ed25519 signature over `vox-pack-v1\0` and the body.[^s2][^s5] Its pack id is BLAKE3 over the whole signed file.[^s5]
+The signed file is the manifest's postcard bytes followed by a 64-byte Ed25519 signature over `vox-pack-v1\0` and the body.[^s1][^s2][^s5] Its pack id is BLAKE3 over the whole signed file.[^s5]
 
 | Manifest field | Meaning |
 | --- | --- |
@@ -104,7 +110,7 @@ The signed file is the manifest's postcard bytes followed by a 64-byte Ed25519 s
 | `entries` | `path`, `kind`, `format` tag, `px`, `len`, BLAKE3 `hash`; sorted by path |
 | `mirrors` | Hints for where to fetch |
 
-[^s3]
+[^s2][^s3]
 
 Kinds are a closed list: blocks, shapes, reactions, materials, texture, prop, model, sound, font, image, data, circuits.[^s3] A decoder accepts only the bytes the encoder would write.[^s4]
 
@@ -113,7 +119,7 @@ Kinds are a closed list: blocks, shapes, reactions, materials, texture, prop, mo
 - Data only: no shaders, WASM or anything that runs. The owner later allowed a `script` kind for server-only Luau; the design says it is not built, and the kind list has none.[^s9][^s3]
 - Caps: body 1 MiB, 4,096 entries, one file 256 MiB (128 MiB on wasm), 4 GiB a pack.[^s2]
 - `vox` and `vox-*` names belong to the official key, whose public half is compiled in.[^s6]
-- A world accepts a newer version at or above its minimum, or only a pinned pack id. A revoked key is refused.[^s7]
+- A world accepts a newer version at or above its minimum, or only a pinned pack id. A revoked key is refused.[^s7][^s19]
 - The server and desktop client remember the highest version accepted, so a host cannot roll them back. The browser relies on the server's list.[^s10]
 - A world with no `signed_packs` setting uses `vox` and `vox-textures` when it has them.[^s11]
 
@@ -121,7 +127,7 @@ Kinds are a closed list: blocks, shapes, reactions, materials, texture, prop, mo
 
 The official private key stays in a file on the owner's machine; CI only verifies.[^s9][^s15] `vox-pack` builds, lists, verifies and signs. It never uploads: `upload --dry-run` prints the commands.[^s8] The edge Worker serves `/packs/<hash>` and `/packs/heads/<publisher>/<name>`.[^s12]
 
-The committed files are `vox` version 13 and `vox-textures` version 2.[^s13][^s14] The design's status line still says `vox` 5.[^s17] Uploading to R2 is the owner's step.[^s16] A status note from late December 2026 records `vox` 13 on R2 with the head pointer naming it.[^s18] No record was found for `vox-textures` 2.[^s16]
+The committed files are `vox` version 13 and `vox-textures` version 2.[^s13][^s14] The design's status line still says `vox` 5.[^s17] Uploading to R2 is the owner's step.[^s16] A status note from late December 2026 records `vox` 13 on R2 with the head pointer naming it.[^s18][^s20] No record was found for `vox-textures` 2.[^s16]
 
 This is a different format from [content packs](content-pack-format.md).[^s11]
 
@@ -137,12 +143,14 @@ This is a different format from [content packs](content-pack-format.md).[^s11]
 [^s10]: [Hosting, heads and high-water mark](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L173-L215)
 [^s11]: [How a world names packs](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L263-L320)
 [^s12]: [The /packs/ route](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L423-L447)
-[^s13]: [The committed official base pack](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/packs/vox.signed)
-[^s14]: [The committed official texture pack](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/packs/vox-textures.signed)
+[^s13]: [First bytes of the official base pack: format 1, name vox, version byte 0x0d (13)](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/packs/vox.signed#L1-L1)
+[^s14]: [First bytes of the official texture pack: format 1, name vox-textures, version byte 0x02](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/packs/vox-textures.signed#L1-L1)
 [^s15]: [Owner-run signing](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/sign_official.sh#L1-L13)
 [^s16]: [Upload is the owner's step](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L325-L340)
 [^s17]: [The design's status line](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L3-L10)
 [^s18]: [The official pack on R2](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L28-L28)
+[^s19]: [A revoked key is not trusted](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/signed_pack.rs#L637-L642)
+[^s20]: [Date of the status note](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L3-L4)
 
 ## Related
 

@@ -25,7 +25,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/body.rs#L54-L57"
     title: Player size and step
   - id: s5
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/plants.rs#L25-L26"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/plants.rs#L22-L26"
     title: Cover and crown slowdowns
   - id: s6
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/movement.rs#L70-L74"
@@ -36,6 +36,12 @@ sources:
   - id: s8
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.5.6.md
     title: Numbers before 0.5.6
+  - id: s9
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/biomes.json#L2"
+    title: What a biome's speed applies to
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/biomes.json#L66"
+    title: A biome speed of 0.75
 links:
   - rel: derived-from
     to: movement-feel-g4
@@ -84,7 +90,7 @@ The walk step is in `vox-core`, so the client's prediction and the server's repl
 
 # What slows you
 
-Small plant cover keeps 90% of your speed and tree crowns 60%.[^s5] A biome's natural ground slows you, but never below 90%, even where the biome data says 0.75.[^s6]
+Small plant cover keeps 90% of your speed and tree crowns 60%.[^s5] A biome's natural ground slows you, but never below 90%, even where the biome data says 0.75.[^s6][^s9][^s10]
 
 # Limits
 
@@ -98,10 +104,12 @@ The desktop client reads `VOX_FEEL_<NAME>` once at start (`WALK`, `RUN`, `FLY`, 
 [^s2]: [Overrides for playtests](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/client/feel.rs#L1-L27)
 [^s3]: [Server limits and falling defaults](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/moves.rs#L14-L43)
 [^s4]: [Player size and step](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/body.rs#L54-L57)
-[^s5]: [Cover and crown slowdowns](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/plants.rs#L25-L26)
+[^s5]: [Cover and crown slowdowns](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/plants.rs#L22-L26)
 [^s6]: [Biome slowdown floor](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/movement.rs#L70-L74)
 [^s7]: [Keys](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/help/controls.md#L6-L22)
 [^s8]: [Numbers before 0.5.6](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.5.6.md)
+[^s9]: [What a biome's speed applies to](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/biomes.json#L2)
+[^s10]: [A biome speed of 0.75](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/biomes.json#L66)
 
 ## Related
 

@@ -55,6 +55,12 @@ sources:
   - id: s14
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-dist/src/lib.rs#L91-L101"
     title: Platform names
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/steam.yml#L654-L657"
+    title: The job runs on v* tags
+  - id: s16
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L523-L524"
+    title: A key not on the list is answered 404
 links:
   - rel: part-of
     to: download-channel
@@ -107,11 +113,11 @@ Index 1 MiB and 256 versions; manifest 4 MiB and 20,000 files; one file 1 GiB; o
 
 ## Publishing
 
-On a `v*` tag, CI uploads files, then manifests, then the index, then its signature. A tag with a dash moves only `beta`; others move `beta` and `stable`.[^s10][^s12]
+On a `v*` tag, CI uploads files, then manifests, then the index, then its signature. A tag with a dash moves only `beta`; others move `beta` and `stable`.[^s10][^s12][^s15]
 
 ## Vox Stream
 
-Vox Stream has its own index under `/dl/stream/`, with protocol 0 and no macOS build.[^s7][^s11] **In the code at 0.9.3 the edge Worker does not serve it:** its list of allowed `/dl/` keys has no `stream/` entry, so those paths answer 404.[^s9] The publisher writes them to the bucket under `stream/`.[^s11] This was read in the code, not tried on the live site.[^s9]
+Vox Stream has its own index under `/dl/stream/`, with protocol 0 and no macOS build.[^s7][^s11] **In the code at 0.9.3 the edge Worker does not serve it:** its list of allowed `/dl/` keys has no `stream/` entry, so those paths answer 404.[^s9][^s16] The publisher writes them to the bucket under `stream/`.[^s11] This was read in the code, not tried on the live site.[^s9]
 
 [^s1]: [Index fields](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-dist/src/index.rs#L19-L53)
 [^s2]: [Signature and encoding](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-dist/src/index.rs#L100-L147)
@@ -127,6 +133,8 @@ Vox Stream has its own index under `/dl/stream/`, with protocol 0 and no macOS b
 [^s12]: [The release job](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/steam.yml#L695-L722)
 [^s13]: [The built-in key](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/dl.rs#L186-L200)
 [^s14]: [Platform names](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-dist/src/lib.rs#L91-L101)
+[^s15]: [The job runs on v* tags](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/steam.yml#L654-L657)
+[^s16]: [A key not on the list is answered 404](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L523-L524)
 
 ## Related
 

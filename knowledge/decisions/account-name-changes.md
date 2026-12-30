@@ -30,6 +30,12 @@ sources:
   - id: s6
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/help/accounts.md#L24-L38"
     title: What players are told
+  - id: s7
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/routes.rs#L113-L117"
+    title: Sign-in uses the same try limiter
+  - id: s8
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/state.rs#L353-L356"
+    title: The name and sign-in routes
 links:
   - rel: relates-to
     to: adr-0011-accounts-and-names
@@ -62,7 +68,7 @@ The hold stops someone else taking the old name and passing as its owner.[^s1]
 
 # Today
 
-`POST /api/name` works as above, inside one database transaction, with the same try limiter as sign-in.[^s2] It also gives the account a tag if the old one is taken under the new name, and renames the personal workspace.[^s2]
+`POST /api/name` works as above, inside one database transaction, with the same try limiter as sign-in.[^s2][^s7][^s8] It also gives the account a tag if the old one is taken under the new name, and renames the personal workspace.[^s2]
 
 [ADR 0011](adr-0011-accounts-and-names.md) says it supersedes this design: names would no longer be unique, held names would go, and the wait would climb through 7, 14, 30 and 90 days. The ADR is still marked proposed.[^s4] In the code only part of it exists. Tags such as `Sam#0420` are built. The ladder is written as functions that the rename route does not call. Names stay unique until password sign-in goes.[^s5][^s2]
 
@@ -76,6 +82,8 @@ Player help gives the same rules.[^s6]
 [^s4]: [ADR 0011, proposed](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0011-accounts-and-names.md)
 [^s5]: [Tags built; rename ladder written but not applied](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/names.rs#L1-L32)
 [^s6]: [What players are told](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/help/accounts.md#L24-L38)
+[^s7]: [Sign-in uses the same try limiter](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/routes.rs#L113-L117)
+[^s8]: [The name and sign-in routes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/state.rs#L353-L356)
 
 ## Related
 

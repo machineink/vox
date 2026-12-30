@@ -46,6 +46,12 @@ sources:
   - id: s11
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L550-L553"
     title: Audio constraints
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/stream.yml#L95-L97"
+    title: Linux release build
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/voice/playback.rs#L1-L3"
+    title: Voice playback to the sound card
 links:
   - rel: relates-to
     to: voice-and-lipsync
@@ -72,7 +78,7 @@ links:
 
 # What it is
 
-`cpal` 0.17 opens microphones and outputs. `vox-world` uses it for voice chat and `vox_stream` for the avatar; the version is chosen to match Bevy's audio backend. The desktop build of the world crate has it, not the browser build.[^s1][^s2]
+`cpal` 0.17 opens microphones and outputs. `vox-world` uses it for voice chat and `vox_stream` for the avatar; the version is chosen to match Bevy's audio backend. The desktop build of the world crate has it, not the browser build.[^s1][^s2][^s13]
 
 `vox-voice` is pure Rust with no dependencies and no Bevy. It has IMA ADPCM, a resampler, a jitter buffer, packet cutting, lip sync, pitch and formant analysis, laugh and sing detection, and WAV reading and writing.[^s3][^s4]
 
@@ -88,7 +94,7 @@ In both programs a dedicated thread owns the cpal stream and the app reads share
 
 # Speech to text
 
-`whisper-rs` 0.16 is behind the `whisper` feature and needs CMake and a C++ compiler (plus LLVM on Windows).[^s1] The model is a saved setting, else `ggml-base.en.bin` in the user's or the bundled `whisper` folder.[^s9] The release workflow builds `vox_stream` without the feature, so released builds have no Whisper.[^s10]
+`whisper-rs` 0.16 is behind the `whisper` feature and needs CMake and a C++ compiler (plus LLVM on Windows).[^s1] The model is a saved setting, else `ggml-base.en.bin` in the user's or the bundled `whisper` folder.[^s9] The release workflow builds `vox_stream` without the feature, so released builds have no Whisper.[^s10][^s12]
 
 # Rule
 
@@ -105,6 +111,8 @@ No synthetic voices: test and demo audio are real recordings.[^s11]
 [^s9]: [Where the Whisper model is found](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/model.rs#L171-L185)
 [^s10]: [Vox Stream release build](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/stream.yml#L49-L52)
 [^s11]: [Audio constraints](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L550-L553)
+[^s12]: [Linux release build](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/stream.yml#L95-L97)
+[^s13]: [Voice playback to the sound card](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/voice/playback.rs#L1-L3)
 
 ## Related
 

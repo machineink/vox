@@ -55,6 +55,15 @@ sources:
   - id: s14
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/realms-and-identity.md#L1-L5"
     title: Realm split not built
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/ci.yml#L62-L64"
+    title: CI tests and checks the whole workspace
+  - id: s16
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/litestream.yml#L11-L27"
+    title: Which databases Litestream streams
+  - id: s17
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/start.sh#L62-L124"
+    title: Restores the tiles, then replicates
 links:
   - rel: part-of
     to: vox
@@ -100,14 +109,14 @@ links:
 - vox.fail runs Limbo, Home, Ember, Lumen, the Moon, a generated town, the Dark Sea and Orbit, with 24 players and 20 watchers to a world, dungeon instances and solo entry.[^s5]
 - M1: one quest, a generated crypt, real-time combat, loot and a bag; the view from above is the default; the server decides movement.[^s6]
 - The vox MCP server at `https://vox.fail/mcp`, for reading your own support reports and more.[^s8]
-- [Vox Stream](../programs/vox-stream.md) builds in CI but has no release yet: the Steam upload names `stream-v0.1.0`, which is not published.[^s9]
+- [Vox Stream](../programs/vox-stream.md) builds in CI but has no release yet: the Steam upload names `stream-v0.1.0`, which is not published.[^s9][^s15]
 
 # Not verified
 
 - The quest, solo crypt entry and server-decided movement have not been tested signed in on the live site. DLSS has not run on an RTX card.[^s6][^s10]
 - Witness scripts passed on vox.fail on 0.5.2. They say nothing about later features.[^s12]
 - Shards work locally; vox.fail runs one.[^s10][^s11]
-- An older note found no backup of the planet tile's database in R2, and said planet edits and bags may not survive a restart. The code is written to replicate and restore it. See [the risk](../risks/risk-planet-edits-not-backed-up.md).[^s10]
+- An older note found no backup of the planet tile's database in R2, and said planet edits and bags may not survive a restart. The code is written to replicate and restore it. See [the risk](../risks/risk-planet-edits-not-backed-up.md).[^s10][^s16][^s17]
 
 # Known issues in 0.9.3
 
@@ -133,6 +142,9 @@ A step or two can still be lost on arriving; players on the next planet tile can
 [^s12]: [Scripted runs on vox.fail](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/witness.md#L803-L810)
 [^s13]: [Globe not built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet-scale.md#L1-L6)
 [^s14]: [Realm split not built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/realms-and-identity.md#L1-L5)
+[^s15]: [CI tests and checks the whole workspace](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/ci.yml#L62-L64)
+[^s16]: [Which databases Litestream streams](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/litestream.yml#L11-L27)
+[^s17]: [Restores the tiles, then replicates](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/start.sh#L62-L124)
 
 ## Related
 

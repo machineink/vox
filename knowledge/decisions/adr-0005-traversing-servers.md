@@ -64,7 +64,7 @@ x-vox-state: partly-built
 
 # Decision
 
-Make movement between servers seamless in four steps, each built only when needed. Proposed 2026-11-28; the record still says proposed.[^s1]
+Make movement between servers seamless in four steps, each built only when needed. Proposed 2026-11-28; the record still says proposed.[^s1][^s2]
 
 1. **Make before break everywhere**, preparing by time and waking the destination early. This extends [ADR 0004](adr-0004-seamless-transitions.md).[^s2]
 2. **Neighbouring servers share a border margin** of 32 m: chunks, edits, entities, poses, voice and weather. Every cell has one owner, and an edit across the line is forwarded to it.[^s2]
@@ -87,7 +87,7 @@ Rejected: hand-offs with a gap, a client connected to every nearby server, and o
 | 2, seeing across | Built. A link (protocol 3)[^s6] carries border chunks, ghost players, voice, edge air and requests for chunks past the margin.[^s5] It joins only worlds on the same host.[^s2] |
 | 2, one owner and forwarding | Not built. An edit past the line is refused.[^s7] |
 | 3 | Gateway not built. A crossing keeps the prepared socket instead, a resume token handles drops, and tiles can be split across containers (shards).[^s4][^s9] A border between two shards has no link.[^s4] |
-| 4 | Not built.[^s2] |
+| 4 | Not built.[^s2][^s4] |
 
 The production Worker config sets one shard.[^s8]
 

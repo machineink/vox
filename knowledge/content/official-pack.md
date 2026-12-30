@@ -20,7 +20,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/pack_official.sh#L1-L24"
     title: What the pack holds and leaves out
   - id: s3
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/pack_official.sh#L92-L110"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/pack_official.sh#L76-L105"
     title: The folders and files packed
   - id: s4
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/sign_official.sh
@@ -46,6 +46,15 @@ sources:
   - id: s11
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L28-L28"
     title: The official pack on R2
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L113-L131"
+    title: What the manifest lists and how it is signed
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L175-L182"
+    title: Files are stored and fetched by hash
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L3-L3"
+    title: The date of the status note
 links:
   - rel: depends-on
     to: signed-pack
@@ -76,7 +85,7 @@ The official base pack, name `vox`, version 13.[^s1][^s7] Its id is the BLAKE3 o
 
 `381746686ee8f609cfa4321b2c24cdadfe34a107df60426d13fdbd8b036540dc`[^s5]
 
-The signed file is a manifest listing each file's path, kind, size and hash, followed by the signature. The files themselves are fetched by hash.[^s1][^s6]
+The signed file is a manifest listing each file's path, kind, size and hash, followed by the signature. The files themselves are fetched by hash.[^s1][^s12][^s13]
 
 # What it holds
 
@@ -96,13 +105,13 @@ Not in it: `data/levels`, `assets/sets`, and, by the folder list, `data/worlds` 
 
 The official key lives outside the repository on the owner's machine, never in CI.[^s6] `tools/assets/sign_official.sh --key <file>` builds, signs, verifies, copies the result to `data/packs/vox.signed` and writes the new id into the client. It uploads nothing.[^s4]
 
-The owner uploads with the commands `vox-pack upload --dry-run` prints. Players fetch from `https://vox.fail/packs/`.[^s8] A status note from late December 2026 records version 13 on R2 with the head pointer naming it. The bucket itself was not checked.[^s11]
+The owner uploads with the commands `vox-pack upload --dry-run` prints. Players fetch from `https://vox.fail/packs/`.[^s8] A status note from late December 2026 records version 13 on R2 with the head pointer naming it. The bucket itself was not checked.[^s11][^s14]
 
-Any change to a packed file needs a new signed version before the pack matches the repository.[^s2][^s4] The design note's "version 5" is out of date.[^s1][^s10]
+Any change to a packed file needs a new signed version before the pack matches the repository.[^s2][^s4][^s12] The design note's "version 5" is out of date.[^s1][^s7][^s10]
 
 [^s1]: [The signed manifest](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/packs/vox.signed)
 [^s2]: [What the pack holds and leaves out](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/pack_official.sh#L1-L24)
-[^s3]: [The folders and files packed](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/pack_official.sh#L92-L110)
+[^s3]: [The folders and files packed](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/pack_official.sh#L76-L105)
 [^s4]: [How the owner signs it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/sign_official.sh)
 [^s5]: [The pinned pack id](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/lib.rs#L1122-L1126)
 [^s6]: [Signing and pinning rules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L40-L58)
@@ -111,6 +120,9 @@ Any change to a packed file needs a new signed version before the pack matches t
 [^s9]: [The block texture pack](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/packs/vox-textures.signed)
 [^s10]: [The design note's version numbers](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L1-L6)
 [^s11]: [The official pack on R2](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L28-L28)
+[^s12]: [What the manifest lists and how it is signed](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L113-L131)
+[^s13]: [Files are stored and fetched by hash](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L175-L182)
+[^s14]: [The date of the status note](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L3-L3)
 
 ## Related
 

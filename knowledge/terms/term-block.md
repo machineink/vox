@@ -39,6 +39,12 @@ sources:
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_animals.py#L93-L93"
     title: Finer parts
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-block-size.md#L74-L88"
+    title: Tempest, the ocean planet, and the converted sea
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/lib.rs#L165-L166"
+    title: Id 0 is air
 links:
   - rel: relates-to
     to: term-chunk
@@ -57,7 +63,7 @@ links:
 
 # Definition
 
-A **block** is one cube in a world's grid. It holds one block id; 0 is air. Its side is `BLOCK_M`, 0.25 m, and `data/blocks.json` must say the same.[^s1][^s2]
+A **block** is one cube in a world's grid. It holds one block id; 0 is air.[^s11] Its side is `BLOCK_M`, 0.25 m, and `data/blocks.json` must say the same.[^s1][^s2]
 
 # Scales
 
@@ -65,10 +71,10 @@ A world has one of two scales, and no other:[^s1]
 
 | Scale | Side | Used by |
 | --- | --- | --- |
-| `Quarter` | 0.25 m | the default; every world production runs |
+| `Quarter` | 0.25 m | the default; every world production runs[^s5] |
 | `Half` | 0.5 m | a world whose `world.ron` says `block_m: 0.5` |
 
-Tempest, an ocean planet, and `sea-half`, the converted sea that is its first place, are half scale. Production runs neither.[^s4][^s8][^s3][^s5]
+Tempest, an ocean planet, and `sea-half`, the converted sea that is its first place, are half scale. Production runs neither.[^s4][^s8][^s3][^s5][^s10]
 
 # Not the same as
 
@@ -85,6 +91,8 @@ Tempest, an ocean planet, and `sea-half`, the converted sea that is its first pl
 [^s7]: [Character voxels](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/wearable-outfits.md#L14-L17)
 [^s8]: [sea-half sets 0.5 m](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/sea-half/world.ron#L240)
 [^s9]: [Finer parts](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_animals.py#L93-L93)
+[^s10]: [Tempest, the ocean planet, and the converted sea](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-block-size.md#L74-L88)
+[^s11]: [Id 0 is air](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/lib.rs#L165-L166)
 
 ## Related
 

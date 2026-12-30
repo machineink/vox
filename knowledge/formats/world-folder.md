@@ -35,13 +35,13 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/template.rs#L1-L33"
     title: Template folders
   - id: s8
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/home/world.ron
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/home/world.ron#L182-L200"
     title: Home
   - id: s9
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/home/planet.ron
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/home/planet.ron#L1-L3"
     title: Home's numbers
   - id: s10
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/open.rs#L370-L385"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/open.rs#L372-L456"
     title: A saved world takes later level changes
   - id: s11
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-convert/src/main.rs#L1-L18"
@@ -52,6 +52,9 @@ sources:
   - id: s13
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-convert/src/main.rs#L394-L406"
     title: The halved sea is generated
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/town/world.ron#L1-L4"
+    title: A folder with no level file
 links:
   - rel: derived-from
     to: adr-0008-the-planet-and-limbo
@@ -108,7 +111,7 @@ Zone ids mean entries in the folder's `palette` (id = index + 1, 0 is air), so a
 
 ## Editing
 
-A folder with a JSON [level file](level-file.md) of the same name is generated from it by `vox-convert`: edit the JSON and convert. Most folders with no level file, such as `home` and `town`, are written by hand. `sea-half` is not: `vox-convert --half` makes it from `sea`, and a test fails if it is stale.[^s11][^s13][^s8] A saved world (not a planet tile) takes some later level changes, such as settings keys and portals, when the folder's hash changes, at its next open.[^s10]
+A folder with a JSON [level file](level-file.md) of the same name is generated from it by `vox-convert`: edit the JSON and convert. Most folders with no level file, such as `home` and `town`, are written by hand. `sea-half` is not: `vox-convert --half` makes it from `sea`, and a test fails if it is stale.[^s11][^s13][^s8][^s14] A saved world (not a planet tile) takes some later level changes, such as settings keys and portals, when the folder's hash changes, at its next open.[^s10]
 
 Templates are folders of the same shape, `template.ron` plus zone blobs, used by [world generators](../systems/world-generators.md).[^s7]
 
@@ -121,12 +124,13 @@ The design text describes per-zone `.ron` entity files. As built, entities are i
 [^s5]: [Planet version check](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/level.rs#L660-L690)
 [^s6]: [Refusals on read](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/level.rs#L762-L770)
 [^s7]: [Template folders](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/template.rs#L1-L33)
-[^s8]: [Home](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/home/world.ron)
-[^s9]: [Home's numbers](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/home/planet.ron)
-[^s10]: [A saved world takes later level changes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/open.rs#L370-L385)
+[^s8]: [Home](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/home/world.ron#L182-L200)
+[^s9]: [Home's numbers](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/home/planet.ron#L1-L3)
+[^s10]: [A saved world takes later level changes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/open.rs#L372-L456)
 [^s11]: [Converter](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-convert/src/main.rs#L1-L18)
 [^s12]: [Design, levels as files](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-format.md#L344-L371)
 [^s13]: [The halved sea is generated](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-convert/src/main.rs#L394-L406)
+[^s14]: [A folder with no level file](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/town/world.ron#L1-L4)
 
 ## Related
 

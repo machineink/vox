@@ -37,6 +37,9 @@ sources:
   - id: s8
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/ci.yml#L199-L210"
     title: Asset checks in CI
+  - id: s9
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/output/cards.rs#L1-L7"
+    title: Text on shorts and strips
 links:
   - rel: relates-to
     to: add-an-avatar
@@ -72,7 +75,7 @@ Block materials are packed as KTX2 array textures in three formats (BC, ASTC, ra
 
 # Vox Stream
 
-ffmpeg is external and optional: it saves shorts as videos, and the setup page says when it is missing.[^s6] Frames are JPEG in memory, strips are PNG, and text is drawn with `ab_glyph`.[^s7]
+ffmpeg is external and optional: it saves shorts as videos, and the setup page says when it is missing.[^s6] Frames are JPEG in memory, strips are PNG, and text is drawn with `ab_glyph`.[^s7][^s9]
 
 # Checks
 
@@ -86,6 +89,7 @@ CI runs the material tests and data check and the animal rig tests, with numpy a
 [^s6]: [ffmpeg check](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/controls/control.rs#L594-L620)
 [^s7]: [Image and font libraries](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/Cargo.toml#L25-L29)
 [^s8]: [Asset checks in CI](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/ci.yml#L199-L210)
+[^s9]: [Text on shorts and strips](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/output/cards.rs#L1-L7)
 
 ## Related
 

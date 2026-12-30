@@ -31,7 +31,7 @@ sources:
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.3.md
     title: Quest fixes and the known issue
   - id: s7
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/agents/places.rs#L1-L6"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/agents/places.rs#L1-L7"
     title: A tile takes a place's agents only once
   - id: s8
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/open.rs#L261-L273"
@@ -51,6 +51,9 @@ sources:
   - id: s13
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L35-L36"
     title: What is unverified
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.5.0.md#L103-L107"
+    title: The villager was in the yard from 0.5.0
 links:
   - rel: depends-on
     to: quests
@@ -98,7 +101,7 @@ The killer and the party members in the same crypt all get the kill.[^s4] One pl
 
 The quest shipped in 0.9.0.[^s9] 0.9.3 fixed steps that could be missed after crossing worlds; a step or two is still rarely lost on arrival.[^s6] The acceptance run is scripted and teleports between places, so walking the crypt is a hand check.[^s11] No source records anyone playing it signed in on vox.fail; the crypt there is listed as unverified.[^s13]
 
-**Check before relying on it on vox.fail.** A planet tile takes a hand-made place's agents only once. A tile that already took the yard's agents does not get agents added later.[^s7][^s8] The yard's villager reached the landing tile this way before the quest existed.[^s10] So vox.fail's tile has probably already taken the yard's agents and would not get the Warden, added in 0.9.0, by itself.[^s7][^s8][^s9] Without a Warden the quest cannot be started, and this was not checked on the live site.[^s2][^s12]
+**Check before relying on it on vox.fail.** A planet tile takes a hand-made place's agents only once. A tile that already took the yard's agents does not get agents added later.[^s7][^s8] The yard's villager reached the landing tile this way before the quest existed.[^s10][^s9][^s14] So vox.fail's tile has probably already taken the yard's agents and would not get the Warden, added in 0.9.0, by itself.[^s7][^s8][^s9] Without a Warden the quest cannot be started, and this was not checked on the live site.[^s2][^s12]
 
 [^s1]: [The quest's steps and rewards](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/quests.json)
 [^s2]: [The Warden's lines](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/yard/agents/dialogue/warden.json)
@@ -106,13 +109,14 @@ The quest shipped in 0.9.0.[^s9] 0.9.3 fixed steps that could be missed after cr
 [^s4]: [Who gets credit for a kill](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/combat.rs#L493-L508)
 [^s5]: [The quest can be done alone](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.1.md)
 [^s6]: [Quest fixes and the known issue](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.3.md)
-[^s7]: [A tile takes a place's agents only once](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/agents/places.rs#L1-L6)
+[^s7]: [A tile takes a place's agents only once](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/agents/places.rs#L1-L7)
 [^s8]: [The place mark check on a tile](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/open.rs#L261-L273)
 [^s9]: [The release that added the quest](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.0.md)
 [^s10]: [The yard villager reached the landing tile as a place agent](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet.md#L101-L108)
 [^s11]: [How the quest was accepted: a scripted run that teleports](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/m1-outcome-2026-12-24.md)
 [^s12]: [The landing tile on vox.fail and the once-only mark](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/ai-navigation.md#L636-L640)
 [^s13]: [What is unverified](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L35-L36)
+[^s14]: [The villager was in the yard from 0.5.0](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.5.0.md#L103-L107)
 
 ## Related
 

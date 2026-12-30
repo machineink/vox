@@ -36,6 +36,9 @@ sources:
   - id: s8
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.8.4.md
     title: Reports and Diagnostics move to the launcher
+  - id: s9
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.8.5.md#L28-L29"
+    title: Vox Avatar renamed Vox Stream
 links:
   - rel: relates-to
     to: launcher-system
@@ -62,7 +65,7 @@ x-vox-state: built
 
 # Decision
 
-The owner decided on 2026-12-06 that the launcher is the one front door for everything Vox ships, Vox and Vox Stream (earlier called Vox Avatar).[^s1]
+The owner decided on 2026-12-06 that the launcher is the one front door for everything Vox ships, Vox and Vox Stream (earlier called Vox Avatar).[^s1][^s9]
 
 - Everyone uses it, Steam players included.
 - One set of settings covers everything. An installation keeps only its channel, start world and packs.
@@ -100,6 +103,7 @@ See [the launcher](../systems/launcher-system.md).[^s1]
 [^s6]: [The site's download buttons](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L443-L446)
 [^s7]: [The launcher saves the character](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/launcher/src/Character.tsx#L1-L6)
 [^s8]: [Reports and Diagnostics move to the launcher](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.8.4.md)
+[^s9]: [Vox Avatar renamed Vox Stream](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.8.5.md#L28-L29)
 
 ## Related
 

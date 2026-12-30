@@ -31,6 +31,9 @@ sources:
   - id: s6
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/load-test-2026-12-20.md#L38-L48"
     title: The baseline before the changes
+  - id: s7
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/load-test-2026-12-20.md#L105-L106"
+    title: Bots and server share one process
 links:
   - rel: describes
     to: vox-server
@@ -59,7 +62,7 @@ links:
 
 # Method
 
-`tools/dev/loadtest.sh` with `vox-bots`, release build, bots and one world in one process on an AMD Ryzen AI 9 HX PRO 370 (24 logical CPUs, 57 GB RAM), Linux, 30 s a run, one run each.[^s1][^s2]
+`tools/dev/loadtest.sh` with `vox-bots`, release build, bots and one world in one process on an AMD Ryzen AI 9 HX PRO 370 (24 logical CPUs, 57 GB RAM), Linux, 30 s a run, one run each.[^s1][^s2][^s7]
 
 # Results, 2026-12-23
 
@@ -93,6 +96,7 @@ So 100 is the limit of the sweep, not a proven capacity. See [the caps risk](../
 [^s4]: [Walk cost and what was not measured](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/load-test-2026-12-20.md#L190-L211)
 [^s5]: [The total rows of the 2026-12-23 runs](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/load-test-2026-12-23.csv)
 [^s6]: [The baseline before the changes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/load-test-2026-12-20.md#L38-L48)
+[^s7]: [Bots and server share one process](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/load-test-2026-12-20.md#L105-L106)
 
 ## Related
 

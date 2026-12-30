@@ -67,7 +67,7 @@ links:
 
 # Where it is on
 
-The container image carries `oxen` 0.68.2, pinned by SHA-256.[^s4] The Helm chart sets `oxen: true`.[^s5] vox.fail does not use it: its `vox-host` is started with `--no-snapshots`, so Litestream's copy in R2 is the only history there.[^s7] The binary is in the image but unused on vox.fail.
+The container image carries `oxen` 0.68.2, pinned by SHA-256.[^s4] The Helm chart sets `oxen: true`.[^s5] vox.fail does not use it: its `vox-host` is started with `--no-snapshots`, so Litestream's copy in R2 is the only history there.[^s7] The binary is in the image but unused on vox.fail.[^s4][^s7]
 
 # Why
 

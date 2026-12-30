@@ -104,7 +104,7 @@ Two later changes matter. Faster than a run, the view is centred where the playe
 
 # Older notes
 
-The 2026-11-28 note says far tiles were not sent yet, the protocol was 12 and the world granted 3 rings. Far tiles are built now and the default is 4 rings.[^s1][^s6] It also lists fast editor flight outrunning the budget as open; this note did not re-check that.[^s1]
+The 2026-11-28 note says far tiles were not sent yet, the protocol was 12 and the world granted 3 rings. Far tiles are built now and the default is 4 rings.[^s1][^s2][^s6] It also lists fast editor flight outrunning the budget as open; this note did not re-check that.[^s1]
 
 # Still open
 

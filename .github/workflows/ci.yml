@@ -147,7 +147,7 @@ jobs:
 
   docs:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25  # building akb takes about 5 when it is not cached
     steps:
       - uses: actions/checkout@v4
       - name: Markdown links

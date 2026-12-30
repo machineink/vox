@@ -40,6 +40,9 @@ sources:
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/convention/hard-constraints.md#L19"
     title: The rule as the old note records it
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md#L908-L909"
+    title: The attack clips
 links:
   - rel: relates-to
     to: character-catalogue
@@ -81,9 +84,9 @@ No poses that depict assaulting police.[^s1][^s2] A reviewer checks that no clip
 
 [^s5]
 
-"Shield bash" is an officer striking with a shield.[^s6] It is not a pose of assaulting police, but someone reading "defensive only" strictly could question it.[^s4][^s9] I found no recorded ruling.
+"Shield bash" is an officer striking with a shield.[^s5][^s6] It is not a pose of assaulting police, but someone reading "defensive only" strictly could question it.[^s4][^s9] I found no recorded ruling.
 
-Every character can also play the lead's shared clips, which include punches and kicks.[^s7] The lead's story clips about the Capitol show things such as climbing the scaffold, taking the lectern, tear gas and arrest. I found no police in their names, notes or props.[^s8]
+Every character can also play the lead's shared clips, which include punches and kicks.[^s7][^s10] The lead's story clips about the Capitol show things such as climbing the scaffold, taking the lectern, tear gas and arrest. I found no police in their names, notes or props.[^s8]
 
 # How to follow it
 
@@ -100,6 +103,7 @@ Every character can also play the lead's shared clips, which include punches and
 [^s7]: [All characters share the lead's clips](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md#L881)
 [^s8]: [The lead's Capitol story clips](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/lead_manifest.json#L305-L470)
 [^s9]: [The rule as the old note records it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/convention/hard-constraints.md#L19)
+[^s10]: [The attack clips](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md#L908-L909)
 
 ## Related
 

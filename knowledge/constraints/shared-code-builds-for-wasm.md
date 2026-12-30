@@ -37,6 +37,9 @@ sources:
   - id: s8
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-link/Cargo.toml#L5"
     title: What vox-link is
+  - id: s9
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/voice/device.rs#L1-L2"
+    title: The voice device thread
 links:
   - rel: relates-to
     to: vox-core
@@ -75,7 +78,7 @@ The browser lacks what these need, and `usize` is 32 bits there. Release builds 
 # Patterns in the code
 
 - Native-only and browser-only dependencies sit in `target.'cfg(...)'` tables. `vox-link` (a WebSocket kept open on its own thread), the HTTP client and `cpal` are native only.[^s3][^s8]
-- Native-only modules, such as the voice device thread, are behind `#[cfg(not(target_arch = "wasm32"))]`.[^s5]
+- Native-only modules, such as the voice device thread, are behind `#[cfg(not(target_arch = "wasm32"))]`.[^s5][^s9]
 - For time, the world client uses `bevy::platform::time::Instant`.[^s4]
 - A value the browser cannot supply can be passed in: the log scrubber takes the temp folder as an argument.[^s6]
 
@@ -95,6 +98,7 @@ CI runs this on the browser client, which covers what it depends on.[^s2] It is 
 [^s6]: [A value passed in because wasm32 lacks it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-support/src/scrub.rs#L6-L7)
 [^s7]: [Builds the browser client](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/dev/build_web.sh)
 [^s8]: [What vox-link is](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-link/Cargo.toml#L5)
+[^s9]: [The voice device thread](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/voice/device.rs#L1-L2)
 
 ## Related
 

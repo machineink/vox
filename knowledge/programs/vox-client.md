@@ -46,6 +46,9 @@ sources:
   - id: s11
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L39"
     title: Port 7780 is Limbo
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/main.rs#L116-L117"
+    title: The --support-bundle flag
 links:
   - rel: depends-on
     to: vox-dist
@@ -124,7 +127,7 @@ A flag or environment variable wins over `settings.toml`.[^s2] Edit mode is for 
 
 # Diagnosis
 
-The desktop writes `vox.log` and crash records, and `--support-bundle <file>` zips them.[^s7][^s2] `VOX_FRAME_LOG` writes a CSV row per frame for performance work.[^s8]
+The desktop writes `vox.log` and crash records, and `--support-bundle <file>` zips them.[^s7][^s2][^s12] `VOX_FRAME_LOG` writes a CSV row per frame for performance work.[^s8]
 
 [^s1]: [What the crate adds](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/lib.rs#L1-L8)
 [^s2]: [Desktop flags and startup](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/main.rs#L1-L96)
@@ -137,6 +140,7 @@ The desktop writes `vox.log` and crash records, and `--support-bundle <file>` zi
 [^s9]: [No voice in the browser](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/menu/rows.rs#L80-L85)
 [^s10]: [Browser build](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/dev/build_web.sh)
 [^s11]: [Port 7780 is Limbo](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L39)
+[^s12]: [The --support-bundle flag](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/main.rs#L116-L117)
 
 ## Related
 

@@ -64,11 +64,17 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/load-test-2026-12-20.md#L154-L188"
     title: Bot traffic with the interest filter
   - id: s63
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/stats.rs
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/stats.rs#L15-L75"
     title: World stats, with no bytes sent
   - id: s19
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/cloudflare-hosting.md#L201-L223"
     title: What the world list copy does, not verified on Cloudflare
+  - id: s64
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/seamless-crossings-and-shards.md#L12-L12"
+    title: The crossings and shards decision is dated 2026-12-16
+  - id: s65
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/replicate.rs#L14-L15"
+    title: "The near radius for poses: 32 m"
 links:
   - rel: relates-to
     to: host-on-cloudflare-containers
@@ -99,7 +105,7 @@ Proposed on 2026-11-28, from reading the code and arithmetic. Raise player count
 
 # Why
 
-Software first keeps the bill small. The owner later said cost is the constraint. The cheaper path noted then was to stop after the software step and, when needed, move worlds to a flat-price server. The plan left that choice open.[^s1] On 2026-12-16 a flat-price server elsewhere was rejected: the owner prefers to stay on Cloudflare.[^s61]
+Software first keeps the bill small. The owner later said cost is the constraint. The cheaper path noted then was to stop after the software step and, when needed, move worlds to a flat-price server. The plan left that choice open.[^s1] On 2026-12-16 a flat-price server elsewhere was rejected: the owner prefers to stay on Cloudflare.[^s61][^s64]
 
 # Alternatives
 
@@ -107,14 +113,14 @@ A flat-price server behind a tunnel, Oracle's free ARM instance, owner-hosted wo
 
 # Running costs
 
-Cloudflare list prices, read 2026-11-28; the hourly figures are our arithmetic, awake with the CPU fully used: standard-1 $0.07 an hour, standard-2 $0.13, standard-4 $0.40 (4 vCPU, the largest), and outbound data $0.025 a GB after 1 TB a month (North America and Europe).[^s1] Outbound data, not the container, was the larger cost: 30 players were estimated at about 22 GB an hour before poses were sent by interest.[^s1] Since then, 30 bots over loopback each received 405 kbit/s (32 m view) to 1,058 kbit/s (128 m view), about 5 to 14 GB an hour in all by our arithmetic; the world stats record no bytes sent.[^s62][^s63]
+Cloudflare list prices, read 2026-11-28; the hourly figures are our arithmetic, awake with the CPU fully used: standard-1 $0.07 an hour, standard-2 $0.13, standard-4 $0.40 (4 vCPU, the largest), and outbound data $0.025 a GB after 1 TB a month (North America and Europe).[^s1] Outbound data, not the container, was the larger cost: 30 players were estimated at about 22 GB an hour before poses were sent by interest.[^s1] Since then, 30 bots over loopback[^s9] each received 405 kbit/s (32 m view) to 1,058 kbit/s (128 m view), about 5 to 14 GB an hour in all by our arithmetic; the world stats record no bytes sent.[^s62][^s63]
 
 # Today
 
 | Step | Built | Not built |
 | --- | --- | --- |
 | 1. Cap and protect | 24 players and 20 watchers per world (an estimate);[^s2] cached world list, so a sleeping container is woken only where no copy is held (not verified on Cloudflare);[^s3][^s19] live view on click[^s4] | A flag for password hashing: it is fixed at 4 at once[^s5] |
-| 2. Pose fan-out | Interest by distance: all poses within 32 m, one in three to the view's edge, party one in six beyond it, watchers one in three;[^s6] bot load tests[^s9] | A still player still sends 30 a second;[^s7] no shared chunk budget, each view has its own;[^s8] no single frame a tick per receiver (each sender's pose is its own message);[^s15] no drop from 30 to 15 poses a second[^s7] |
+| 2. Pose fan-out | Interest by distance: all poses within 32 m, one in three to the view's edge, party one in six beyond it, watchers one in three;[^s6][^s65] bot load tests[^s9] | A still player still sends 30 a second;[^s7] no shared chunk budget, each view has its own;[^s8] no single frame a tick per receiver (each sender's pose is its own message);[^s15] no drop from 30 to 15 poses a second[^s7] |
 | 3. Container size | `standard-1` (4 GiB), chosen for memory[^s10] | `standard-2`, which the plan suggested for busy use[^s1] |
 | 4. Split | Shards by tile region, off (`VOX_SHARDS` is `1`)[^s11][^s12] | A directory in its own container; shard 0 still holds it[^s14] |
 
@@ -139,8 +145,10 @@ The load tests ran on one machine over loopback. They do not measure the product
 [^s15]: [The flush sends one message a sender](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/replicate.rs#L204-L256)
 [^s61]: [The flat-price server rejected on 2026-12-16](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/seamless-crossings-and-shards.md#L25-L27)
 [^s62]: [Bot traffic with the interest filter](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/load-test-2026-12-20.md#L154-L188)
-[^s63]: [World stats, with no bytes sent](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/stats.rs)
+[^s63]: [World stats, with no bytes sent](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/stats.rs#L15-L75)
 [^s19]: [What the world list copy does, not verified on Cloudflare](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/cloudflare-hosting.md#L201-L223)
+[^s64]: [The crossings and shards decision is dated 2026-12-16](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/seamless-crossings-and-shards.md#L12-L12)
+[^s65]: [The near radius for poses: 32 m](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/replicate.rs#L14-L15)
 
 ## Related
 

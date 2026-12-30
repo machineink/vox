@@ -51,6 +51,9 @@ sources:
   - id: s13
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/entity_edits.rs#L162-L189"
     title: Keeping an uploaded script
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/scripts.rs#L448-L464"
+    title: A "no" switches triggers off
 links:
   - rel: derived-from
     to: adr-0003-lua-triggers
@@ -98,7 +101,7 @@ Scripts come from a level's `<stem>.scripts/` folder, a content pack's `scripts/
 
 [^s5]
 
-Any change to a trigger except pausing it makes the changer its owner.[^s8] The world asks the directory about each owner every 60 s. A trigger with an owner runs only while the latest answer is a yes under 10 minutes old, and a "no" switches it off; a world with no directory runs them all.[^s9] Blocks a script places never count toward anyone's Authority.[^s10]
+Any change to a trigger except pausing it makes the changer its owner.[^s8] The world asks the directory about each owner every 60 s. A trigger with an owner runs only while the latest answer is a yes under 10 minutes old, and a "no" switches it off; a world with no directory runs them all.[^s9][^s14] Blocks a script places never count toward anyone's Authority.[^s10]
 
 A pack trigger may only set the state of its own pack's props and show notices, within 16 m of the prop.[^s2] A call's actions are judged together; if one is refused, none applies.[^s1][^s4] The host API's types are in `data/scripting/vox.d.luau`.[^s7]
 
@@ -139,6 +142,7 @@ A comment at the top of `scripting.rs` still says no world calls the VM. That is
 [^s11]: [The Scripts panel](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/editor/ScriptsPanel.tsx#L1-L5)
 [^s12]: [Trigger form](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/editor/NewTrigger.tsx)
 [^s13]: [Keeping an uploaded script](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/entity_edits.rs#L162-L189)
+[^s14]: [A "no" switches triggers off](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/scripts.rs#L448-L464)
 
 ## Related
 

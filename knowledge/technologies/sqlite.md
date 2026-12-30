@@ -46,6 +46,15 @@ sources:
   - id: s11
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L1-L24"
     title: Snapshots off on vox.fail
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0016-portable-hosting-and-postgres.md#L26-L28"
+    title: SQLite until a later move to Postgres
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/main.rs#L112-L112"
+    title: The default database name
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/technologies/sqlite-persistence.md#L19-L19"
+    title: The older note saying no backup job
 links:
   - rel: relates-to
     to: vox-server
@@ -71,13 +80,13 @@ links:
 
 # What it is
 
-SQLite is the only database. It comes through `rusqlite` 0.37 with the `bundled` feature, so no system SQLite is needed.[^s1]
+SQLite is the only database. It comes through `rusqlite` 0.37 with the `bundled` feature, so no system SQLite is needed.[^s1][^s12]
 
 # The files
 
 | File | Owner | Holds |
 | --- | --- | --- |
-| `directory.db` (by `--db`) | `vox-directory` | Accounts, sessions, characters, identities and the rest; WAL, 5 s busy timeout[^s2] |
+| `directory.db` (by `--db`) | `vox-directory` | Accounts, sessions, characters, identities and the rest; WAL, 5 s busy timeout[^s2][^s13] |
 | one per world | `vox-server`, `vox-host` | `meta`, `chunks`, `chunk_state`, `edits` and the world's other tables; WAL[^s3] |
 | bag database | host's worlds | Players' bags, shared between worlds, WAL, 1 s busy timeout[^s7] |
 | `atlas-<name>.db` | `vox-host` | Which atlas tiles exist[^s8] |
@@ -96,7 +105,7 @@ vox.fail runs `vox-host` with `--no-snapshots`, so it has no snapshot folders an
 
 All SQL is parameterised. No string-built queries.[^s10]
 
-Older notes said no backup job existed in the repository. Litestream is configured there now.[^s9]
+Older notes said no backup job existed in the repository. Litestream is configured there now.[^s9][^s14]
 
 [^s1]: [rusqlite with bundled SQLite](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml#L55)
 [^s2]: [Directory database settings and tables](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/state.rs#L24-L45)
@@ -109,6 +118,9 @@ Older notes said no backup job existed in the repository. Litestream is configur
 [^s9]: [Streaming to R2](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/litestream.yml#L11-L28)
 [^s10]: [SQL is parameterised](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L187)
 [^s11]: [Snapshots off on vox.fail](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L1-L24)
+[^s12]: [SQLite until a later move to Postgres](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0016-portable-hosting-and-postgres.md#L26-L28)
+[^s13]: [The default database name](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/main.rs#L112-L112)
+[^s14]: [The older note saying no backup job](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/technologies/sqlite-persistence.md#L19-L19)
 
 ## Related
 

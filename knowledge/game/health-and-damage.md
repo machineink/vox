@@ -48,6 +48,18 @@ sources:
   - id: s12
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/sea-half/world.ron#L182"
     title: The half-scale sea turns damage on
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/health.md#L24-L33"
+    title: Where health lives
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/health.md#L55-L57"
+    title: Kept in memory only
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/health.md#L229-L233"
+    title: The client only displays
+  - id: s16
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-convert/src/main.rs#L394-L395"
+    title: sea-half is the Dark Sea halved
 links:
   - rel: relates-to
     to: combat
@@ -74,9 +86,9 @@ x-vox-state: built
 
 # Where it applies
 
-Damage is off unless a world's settings say exactly `"damage": true`. A Limbo never hurts, whatever its settings say.[^s1][^s2] Among the world folders in the repository, the [Dark Sea](../worlds/dark-sea.md), its half-scale copy `sea-half` and the [generated crypt](../worlds/generated-crypt.md) turn it on.[^s7][^s8][^s12]
+Damage is off unless a world's settings say exactly `"damage": true`. A Limbo never hurts, whatever its settings say.[^s1][^s2] Among the world folders in the repository, the [Dark Sea](../worlds/dark-sea.md), its half-scale copy `sea-half` and the [generated crypt](../worlds/generated-crypt.md) turn it on.[^s7][^s8][^s12][^s16]
 
-The server computes all damage from the poses it receives and the blocks it holds. The client only shows the result. A world's laws may refuse harm.[^s1][^s2][^s9]
+The server computes all damage from the poses it receives and the blocks it holds. The client only shows the result. A world's laws may refuse harm.[^s1][^s2][^s9][^s5][^s15]
 
 Decided 2026-11-25: new worlds default to creative (unlimited building, no damage), and survival is chosen per world.[^s10] The two modes are not built; today only the `damage` setting exists, and it is off by default.[^s11][^s1]
 
@@ -99,7 +111,7 @@ A player dies once at 0. With a [Limbo](../worlds/limbo.md) configured they are 
 
 # Leaving and coming back
 
-Health is held only in the world server's memory. A signed-in player who leaves a damage world alive gets the same health, breath, stamina and cooldowns back if they return within 60 s. At most 4,096 accounts are kept. Later, or after a world restart, they arrive at full health. Guests get nothing kept.[^s4]
+Health is held only in the world server's memory.[^s13][^s14] A signed-in player who leaves a damage world alive gets the same health, breath, stamina and cooldowns back if they return within 60 s. At most 4,096 accounts are kept. Later, or after a world restart, they arrive at full health. Guests get nothing kept.[^s4]
 
 [^s1]: [Health numbers, the damage setting, fall damage](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/health.rs#L11-L58)
 [^s2]: [Damage on, hurt and death](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/health.rs#L99-L173)
@@ -113,6 +125,10 @@ Health is held only in the world server's memory. A signed-in player who leaves 
 [^s10]: [World modes, decided 2026-11-25](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/controls-and-hud.md#L185-L188)
 [^s11]: [Modes are not built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/health.md#L74-L77)
 [^s12]: [The half-scale sea turns damage on](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/sea-half/world.ron#L182)
+[^s13]: [Where health lives](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/health.md#L24-L33)
+[^s14]: [Kept in memory only](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/health.md#L55-L57)
+[^s15]: [The client only displays](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/health.md#L229-L233)
+[^s16]: [sea-half is the Dark Sea halved](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-convert/src/main.rs#L394-L395)
 
 ## Related
 

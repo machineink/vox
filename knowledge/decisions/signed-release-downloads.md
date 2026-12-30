@@ -2,7 +2,7 @@
 type: Decision
 id: signed-release-downloads
 title: Release downloads are packed reproducibly and signed
-description: Release files are packed so the same files give the same bytes, listed in a per-product checksum file signed with cosign, and attested by GitHub. The programs are not yet reproducible.
+description: Release archives of the game, servers and stream pack to the same bytes; all release files are listed in a per-product checksum file signed with cosign, and attested by GitHub. The programs are not yet reproducible.
 tags:
   - release
   - signing
@@ -42,6 +42,15 @@ sources:
   - id: s10
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L274-L279"
     title: Server downloads and glibc
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/launcher.yml#L212-L232"
+    title: The launcher's files are Tauri's bundles, renamed
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/launcher.yml#L278-L296"
+    title: Signing and attesting the launcher
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/stream.yml#L147-L152"
+    title: The stream's archives and its installer
 links:
   - rel: relates-to
     to: github-actions
@@ -64,7 +73,7 @@ x-vox-state: built
 
 # Decision
 
-Every file on a GitHub release is packed reproducibly, listed in a signed checksum file and attested.[^s1]
+Every file on a GitHub release is listed in a signed checksum file and attested. The game, server and stream archives are also packed reproducibly; the installers and the launcher's files are not packed this way.[^s1][^s11][^s12][^s13]
 
 - `tools/release/pack.py` makes one top folder with a `MANIFEST.sha256` inside. Entries are sorted, owners and modes fixed, and dates set to the tagged commit's time.[^s2][^s4]
 - Each product has `<product>-<version>-SHA256SUMS.txt`, signed keylessly with cosign, and its files get a GitHub build attestation.[^s4]
@@ -79,7 +88,7 @@ Downloads had been flat files with at best an unsigned checksum list. Keyless si
 | --- | --- | --- |
 | vox-client, vox-server | `v*` | `steam.yml`, `servers.yml` |
 | vox-stream | `stream-v*` | `stream.yml` |
-| vox-launcher | `launcher-v*` | `launcher.yml`[^s5][^s6][^s7] |
+| vox-launcher | `launcher-v*` | `launcher.yml`[^s3][^s5][^s6][^s7] |
 
 The self-hosting server downloads are built on Debian bookworm, so they need glibc 2.36 or newer.[^s9][^s10]
 
@@ -87,7 +96,7 @@ A release is made as a draft, filled, then published, because a published releas
 
 The same input files pack to the same bytes. The programs themselves are not built reproducibly.[^s7] Windows programs have no Authenticode certificate (see [the risk](../risks/risk-unsigned-windows-builds.md)).[^s6]
 
-**The help page is out of date for vox-stream.** It says the tags are `avatar-v…`, and its cosign command allows only `avatar.yml`. The workflow is `stream.yml` on `stream-v*`, so that command would reject a vox-stream file. Use the `gh attestation verify` way, or name `stream.yml` as the release workflow does.[^s6][^s5][^s8]
+**The help page is out of date for vox-stream.** It says the tags are `avatar-v…`, and its cosign command allows `avatar.yml` but not `stream.yml`. The workflow is `stream.yml` on `stream-v*`, so that command would reject a vox-stream file. Use the `gh attestation verify` way, or name `stream.yml` as the release workflow does.[^s6][^s5][^s8]
 
 [^s1]: [Old note: decision and reasons](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/signed-release-downloads.md)
 [^s2]: [The packing rules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/release/pack.py#L1-L28)
@@ -99,6 +108,9 @@ The same input files pack to the same bytes. The programs themselves are not bui
 [^s8]: [The workflow that signs vox-stream](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/steam.yml#L556-L562)
 [^s9]: [What the server downloads are built on](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/servers.yml#L3-L9)
 [^s10]: [Server downloads and glibc](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L274-L279)
+[^s11]: [The launcher's files are Tauri's bundles, renamed](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/launcher.yml#L212-L232)
+[^s12]: [Signing and attesting the launcher](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/launcher.yml#L278-L296)
+[^s13]: [The stream's archives and its installer](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/stream.yml#L147-L152)
 
 ## Related
 

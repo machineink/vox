@@ -29,7 +29,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/output/clips.rs#L32-L38"
     title: Portrait size and history
   - id: s6
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/output/clips.rs#L795-L815"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/output/clips.rs#L785-L815"
     title: The ffmpeg export
   - id: s7
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/scene/lighting.rs#L1-L22"
@@ -55,6 +55,12 @@ sources:
   - id: s14
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md#L292-L295"
     title: The webcam has not run on Windows
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md#L794-L799"
+    title: OBS window capture
+  - id: s16
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/architecture/rendering-and-output.md#L18"
+    title: Older note on shorts
 links:
   - rel: part-of
     to: vox-stream
@@ -86,7 +92,7 @@ x-vox-state: built
 
 | output | what it is |
 | --- | --- |
-| Window | for OBS capture; `--transparent` gives a transparent window[^s11] |
+| Window | for OBS capture; `--transparent` gives a transparent window[^s11][^s15] |
 | Virtual webcam | 1280x720 at 60 fps by default[^s1][^s3] |
 | Shorts | 9:16 MP4[^s4][^s6] |
 | Comic strips | four-panel PNG of a moment[^s4] |
@@ -110,14 +116,14 @@ A third camera draws the show in portrait at 540 by 960. The last 45 s of video 
 
 # Older notes
 
-An older note said the shorts camera renders at 1080 by 1920. It renders at 540 by 960 and the export scales it up.[^s5][^s6]
+An older note gives 1080 by 1920 for shorts. That is the export size: the camera renders at 540 by 960 and the export scales it up.[^s5][^s6][^s16]
 
 [^s1]: [Virtual webcam output](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/output/webcam.rs#L1-L18)
 [^s2]: [Using it as a webcam](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md#L255-L295)
 [^s3]: [Webcam defaults](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/app/configure.rs#L144-L162)
 [^s4]: [Shorts and comic strips](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/output/clips.rs#L1-L14)
 [^s5]: [Portrait size and history](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/output/clips.rs#L32-L38)
-[^s6]: [The ffmpeg export](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/output/clips.rs#L795-L815)
+[^s6]: [The ffmpeg export](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/output/clips.rs#L785-L815)
 [^s7]: [Studio lighting](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/scene/lighting.rs#L1-L22)
 [^s8]: [Stages and retro mode](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/scene/stage.rs#L1-L9)
 [^s9]: [Sets, director and press conference](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/scene/show.rs#L1-L14)
@@ -126,6 +132,8 @@ An older note said the shorts camera renders at 1080 by 1920. It renders at 540 
 [^s12]: [Hand-painted block bevels](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/bevel/mod.rs#L1-L18)
 [^s13]: [Bevels are opt-in in the game](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/lib.rs#L521-L527)
 [^s14]: [The webcam has not run on Windows](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md#L292-L295)
+[^s15]: [OBS window capture](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md#L794-L799)
+[^s16]: [Older note on shorts](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/architecture/rendering-and-output.md#L18)
 
 ## Related
 

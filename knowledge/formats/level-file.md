@@ -35,7 +35,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/blocks.rs#L754-L767"
     title: Client reads JSON levels
   - id: s8
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/levels/yard.json
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/levels/yard.json#L1-L13"
     title: An example level
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/lib.rs#L69-L107"
@@ -64,6 +64,27 @@ sources:
   - id: s17
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_waypoint_shrines.py#L75-L83"
     title: Builder of the waypoint shrines
+  - id: s18
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/levels/void.json#L9-L9"
+    title: A level with camera settings
+  - id: s19
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_void.py#L162-L162"
+    title: The void builder calls rescale
+  - id: s20
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_islands.py#L612-L612"
+    title: The islands builder calls rescale
+  - id: s21
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_sea.py#L246-L246"
+    title: The sea builder calls rescale
+  - id: s22
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_orbit.py#L509-L509"
+    title: The orbit builder calls rescale
+  - id: s23
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_limbo.py#L52-L52"
+    title: The limbo builder calls rescale
+  - id: s24
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_moon_base.py#L104-L104"
+    title: The moon_base builder calls rescale
 links:
   - rel: supports
     to: world-folder
@@ -103,7 +124,7 @@ A level file (`data/levels/*.json`) describes a hand-built world: boxes of block
 | `blocks` | `[x, y, z, name]` |
 | `world` | Sky, time, camera and other settings, plus the lists below |
 
-[^s1][^s5][^s8]
+[^s1][^s5][^s8][^s18]
 
 ## The world object
 
@@ -122,7 +143,7 @@ A level file (`data/levels/*.json`) describes a hand-built world: boxes of block
 
 ## Generated levels
 
-`void`, `islands`, `sea`, `orbit`, `limbo`, `moon_base` and the `way_*` shrines are written by `tools/assets/build_*.py`. Change the builder, because a hand edit to the JSON is lost at the next build.[^s11][^s12][^s13][^s14][^s15][^s16][^s17] The builders for the first six draw in half-metre units and call `rescale(level, 2)` before writing.[^s11][^s12][^s13][^s14][^s15][^s16]
+`void`, `islands`, `sea`, `orbit`, `limbo`, `moon_base` and the `way_*` shrines are written by `tools/assets/build_*.py`. Change the builder, because a hand edit to the JSON is lost at the next build.[^s11][^s12][^s13][^s14][^s15][^s16][^s17] The builders for the first six draw in half-metre units and call `rescale(level, 2)` before writing.[^s11][^s12][^s13][^s14][^s15][^s16][^s19][^s20][^s21][^s22][^s23][^s24]
 
 [^s1]: [File shape](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/level.rs#L1-L41)
 [^s2]: [Entities and settings from the world object](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/level.rs#L52-L213)
@@ -131,7 +152,7 @@ A level file (`data/levels/*.json`) describes a hand-built world: boxes of block
 [^s5]: [Default bounds](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/world.rs#L323-L328)
 [^s6]: [Converter](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-convert/src/main.rs#L1-L24)
 [^s7]: [Client reads JSON levels](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/blocks.rs#L754-L767)
-[^s8]: [An example level](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/levels/yard.json)
+[^s8]: [An example level](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/levels/yard.json#L1-L13)
 [^s9]: [Which seed wins](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/lib.rs#L69-L107)
 [^s10]: [A portal echo loads a level](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/portals.rs#L395-L402)
 [^s11]: [Builder of the Void](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_void.py#L22-L25)
@@ -141,6 +162,13 @@ A level file (`data/levels/*.json`) describes a hand-built world: boxes of block
 [^s15]: [Builder of Limbo](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_limbo.py#L11-L14)
 [^s16]: [Builder of the moon base](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_moon_base.py#L13-L16)
 [^s17]: [Builder of the waypoint shrines](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_waypoint_shrines.py#L75-L83)
+[^s18]: [A level with camera settings](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/levels/void.json#L9-L9)
+[^s19]: [The void builder calls rescale](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_void.py#L162-L162)
+[^s20]: [The islands builder calls rescale](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_islands.py#L612-L612)
+[^s21]: [The sea builder calls rescale](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_sea.py#L246-L246)
+[^s22]: [The orbit builder calls rescale](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_orbit.py#L509-L509)
+[^s23]: [The limbo builder calls rescale](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_limbo.py#L52-L52)
+[^s24]: [The moon_base builder calls rescale](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_moon_base.py#L104-L104)
 
 ## Related
 

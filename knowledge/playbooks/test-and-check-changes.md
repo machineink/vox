@@ -103,7 +103,7 @@ The Rust job also runs `cargo check --workspace`, checks the client with `--feat
 
 # Watch out
 
-Most files under `assets/` and `data/` are in the signed official pack.[^s8] Changing a packed file in `data/`, `assets/fonts` or `assets/blocks` fails a test until the pack is signed again, which needs the owner's key. The test does not compare models, `assets/props` or sounds, so nothing warns you about those.[^s15]
+Most files under `assets/` and `data/` are in the signed official pack.[^s8] Changing a packed file in `data/`, `assets/fonts` or `assets/blocks` fails a test until the pack is signed again, which needs the owner's key.[^s8] The test does not compare models, `assets/props` or sounds, so nothing warns you about those.[^s15]
 
 # It worked if
 

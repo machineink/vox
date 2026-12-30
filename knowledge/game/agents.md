@@ -60,6 +60,9 @@ sources:
   - id: s16
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/open.rs#L288-L333"
     title: Village people and farmers on a tile
+  - id: s17
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/agent.rs#L81-L95"
+    title: Fields of an agent definition
 links:
   - rel: derived-from
     to: adr-0018-agent-brains-as-data
@@ -91,7 +94,7 @@ x-vox-state: partly-built
 
 # What they are
 
-An agent definition (look, speed, brain, dialogue) comes from a pack's or level's `agents/defs.json`. A placed agent is an entity with a home point, a leash and parameters.[^s2] Generated villages and towns get built-in mayors, shopkeepers, farmers and guards, except on a tile whose hand-made place has its own agents.[^s15][^s16]
+An agent definition (look, speed, brain, dialogue) comes from a pack's or level's `agents/defs.json`. A placed agent is an entity with a home point, a leash and parameters.[^s2][^s17] Generated villages and towns get built-in mayors, shopkeepers, farmers and guards, except on a tile whose hand-made place has its own agents.[^s15][^s16]
 
 # How one moves
 
@@ -140,6 +143,7 @@ The ambient animals seen on planets are drawn by each client from the seed and t
 [^s14]: [Animals design status](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/animals.md#L1-L10)
 [^s15]: [Stock villagers](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/agents/stock.rs#L1-L7)
 [^s16]: [Village people and farmers on a tile](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/open.rs#L288-L333)
+[^s17]: [Fields of an agent definition](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/agent.rs#L81-L95)
 
 ## Related
 

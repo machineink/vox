@@ -43,6 +43,15 @@ sources:
   - id: s10
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-mcp/Cargo.toml#L14-L16"
     title: The MCP server uses it
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-support/src/manifest.rs#L1-L2"
+    title: What the manifest records
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-support/src/scrub.rs#L98-L110"
+    title: The scrubbing rules
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-support/src/bundle.rs#L168-L187"
+    title: The bundle scrubs each text
 links:
   - rel: supports
     to: support-bundle-format
@@ -71,7 +80,7 @@ links:
 | `bundle` | The zip writer and checked reader, with caps |
 | `server` | A server's panic hook and bundle |
 
-[^s1][^s7]
+[^s1][^s7][^s11][^s12]
 
 ## How crashes are caught
 
@@ -81,7 +90,7 @@ A server keeps no run marker and no log file, so its bundle holds the build, the
 
 ## Rules
 
-The scrubber runs on the player's machine before anything is written, so a bug in it leaks data; each rule has its own test.[^s3] Do not add a new text to a bundle without passing it through the scrubber.[^s3][^s6]
+The scrubber runs on the player's machine before anything is written, so a bug in it leaks data; each rule has its own test.[^s3] Do not add a new text to a bundle without passing it through the scrubber.[^s3][^s6][^s13]
 
 ## Who uses it
 
@@ -97,6 +106,9 @@ The client, launcher, world server, host, directory and MCP server.[^s8][^s10] S
 [^s8]: [Who uses it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L89-L96)
 [^s9]: [The commit in a server's bundle](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-support/build.rs)
 [^s10]: [The MCP server uses it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-mcp/Cargo.toml#L14-L16)
+[^s11]: [What the manifest records](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-support/src/manifest.rs#L1-L2)
+[^s12]: [The scrubbing rules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-support/src/scrub.rs#L98-L110)
+[^s13]: [The bundle scrubs each text](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-support/src/bundle.rs#L168-L187)
 
 ## Related
 

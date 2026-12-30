@@ -22,8 +22,11 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-network.md#L60-L67"
     title: World, kind, host
   - id: s4
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L56-L56"
     title: The programs and what each owns
+  - id: s5
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/main.rs#L35-L38"
+    title: After seeding, the world is what players built
 links:
   - rel: relates-to
     to: term-planet
@@ -62,7 +65,7 @@ A **world** is one simulation: a single thread in `vox-server` owns its blocks, 
 
 [^s1]
 
-A new world is filled from the folder `data/worlds/<id>/`, or else the JSON level `data/levels/<id>.json`. After that its database is the world.[^s1]
+A new world is filled from the folder `data/worlds/<id>/`, or else the JSON level `data/levels/<id>.json`. After that its database is the world.[^s1][^s5]
 
 # Kinds
 
@@ -72,12 +75,13 @@ A new world is filled from the folder `data/worlds/<id>/`, or else the JSON leve
 
 [^s1][^s3]
 
-One `vox-host` process runs many worlds on one port.[^s1]
+One `vox-host` process runs many worlds on one port.[^s1][^s3]
 
 [^s1]: [Ids, paths, seeds, aliases and planets](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/main.rs#L40-L56)
 [^s2]: [Which ids are valid](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/lib.rs#L176-L179)
 [^s3]: [World, kind, host](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-network.md#L60-L67)
-[^s4]: [The programs and what each owns](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md)
+[^s4]: [The programs and what each owns](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L56-L56)
+[^s5]: [After seeding, the world is what players built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/main.rs#L35-L38)
 
 ## Related
 

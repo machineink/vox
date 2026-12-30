@@ -47,7 +47,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0022-one-pack-format-world-and-look-parts.md#L119-L141"
     title: Not built
   - id: s12
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/source/packs/crate-counter/README.md
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/source/packs/crate-counter/README.md#L1-L7"
     title: Example pack
   - id: s13
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/content-packs.md#L273-L306"
@@ -128,7 +128,7 @@ The built-in wardrobe as an official pack, and several follow-ups listed in ADR 
 [^s9]: [Not with signed block packs](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/open.rs#L488-L496)
 [^s10]: [The server's loading](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/packs.rs#L1-L14)
 [^s11]: [Not built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0022-one-pack-format-world-and-look-parts.md#L119-L141)
-[^s12]: [Example pack](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/source/packs/crate-counter/README.md)
+[^s12]: [Example pack](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/source/packs/crate-counter/README.md#L1-L7)
 [^s13]: [Untrusted zips and limits](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/content-packs.md#L273-L306)
 
 ## Related

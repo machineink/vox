@@ -64,7 +64,7 @@ Each world runs on its own thread, which is the only owner of its state. Connect
 | Tick | every 100 ms | Borders, weather, saves, builds, light, sim, scripts, agents, states, streaming, health, doors |
 | Fast | 25 Hz (`--fast-hz`, 10 to 60) | Walks, combat, position history, `Moved`, poses |
 
-[^s1][^s3][^s4][^s5]
+[^s1][^s2][^s3][^s4][^s5]
 
 Each beat skips missed intervals and sends nothing while its last event is still waiting, so a stalled thread does not get a pile of ticks.[^s2][^s3] A fast step is told at most 0.25 s. A world with no players skips walks and poses, but still steps combat.[^s3]
 

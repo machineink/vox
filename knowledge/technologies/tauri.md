@@ -40,6 +40,12 @@ sources:
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/lib.rs#L1840-L1900"
     title: The command handlers
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/tauri.conf.json#L6-L8"
+    title: The page folder
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/launcher.yml#L194-L206"
+    title: The updater key replaces the placeholder
 links:
   - rel: derived-from
     to: launcher-is-the-front-door
@@ -79,7 +85,7 @@ The page may call only the commands listed in `capabilities/default.json`. No pl
 
 # Build and ship
 
-The page is built into `apps/launcher/dist` first; Tauri reads it at compile time.[^s6][^s4] Bundle targets are NSIS, dmg, AppImage and deb.[^s4] A `launcher-v*` tag runs `launcher.yml`, and Tauri signs the updater files with its own key.[^s5] The updater reads `https://vox.fail/dl/launcher/latest.json`; the public key in `tauri.conf.json` is a placeholder that the workflow replaces.[^s4][^s5] It registers the `vox://` scheme.[^s4]
+The page is built into `apps/launcher/dist` first; Tauri reads it at compile time.[^s6][^s10] Bundle targets are NSIS, dmg, AppImage and deb.[^s4] A `launcher-v*` tag runs `launcher.yml`, and Tauri signs the updater files with its own key.[^s5] The updater reads `https://vox.fail/dl/launcher/latest.json`; the public key in `tauri.conf.json` is a placeholder that the workflow replaces.[^s4][^s11] It registers the `vox://` scheme.[^s4]
 
 Windows builds are not code-signed. See [the risk](../risks/risk-unsigned-windows-builds.md).[^s5]
 
@@ -92,6 +98,8 @@ Windows builds are not code-signed. See [the risk](../risks/risk-unsigned-window
 [^s7]: [The credential file on Linux](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/credfile.rs#L1-L14)
 [^s8]: [Commands that get a permission](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/build.rs#L1-L69)
 [^s9]: [The command handlers](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/lib.rs#L1840-L1900)
+[^s10]: [The page folder](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/tauri.conf.json#L6-L8)
+[^s11]: [The updater key replaces the placeholder](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/launcher.yml#L194-L206)
 
 ## Related
 

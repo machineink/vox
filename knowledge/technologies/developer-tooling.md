@@ -50,6 +50,9 @@ sources:
   - id: s12
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L82"
     title: The beads folder
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/avatar-request.yml#L101-L109"
+    title: The avatar build runs Pi
 links:
   - rel: depends-on
     to: akb
@@ -76,7 +79,7 @@ links:
 
 # Tasks
 
-beads (`bd`, prefix `vox`) holds agent tasks and their dependencies. Its files are in `.beads/`, never edited by hand.[^s12] It is installed with `npm install -g @beads/bd`.[^s2][^s3] It syncs through the repository's GitHub remote.[^s8]
+beads (`bd`, prefix `vox`) holds agent tasks and their dependencies. Its files are in `.beads/`, never edited by hand.[^s12][^s2] It is installed with `npm install -g @beads/bd`.[^s2][^s3] It syncs through the repository's GitHub remote.[^s8]
 
 # Knowledge
 
@@ -97,7 +100,7 @@ beads (`bd`, prefix `vox`) holds agent tasks and their dependencies. Its files a
 
 The last two are M1 exceptions the owner asked for on 2026-12-19; `AGENTS.md` lists only the first two.[^s6][^s7][^s1] One bead has one writer, and every writer bead gets a reviewer.[^s1]
 
-The avatar request workflow installs Pi in CI and runs the avatar build with it.[^s9]
+The avatar request workflow installs Pi in CI and runs the avatar build with it.[^s9][^s13]
 
 [^s1]: [Roles and rules for subagents](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L192-L220)
 [^s2]: [Beads workflow](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L250-L274)
@@ -111,6 +114,7 @@ The avatar request workflow installs Pi in CI and runs the avatar build with it.
 [^s11]: [The knowledge-base skill](https://github.com/machineink/vox/blob/fcf3f9196273eee80a6a877aec229470ddebaf90/.agents/skills/knowledge-base/SKILL.md)
 [^s9]: [Pi in CI](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/avatar-request.yml#L49-L60)
 [^s12]: [The beads folder](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L82)
+[^s13]: [The avatar build runs Pi](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/avatar-request.yml#L101-L109)
 
 ## Related
 

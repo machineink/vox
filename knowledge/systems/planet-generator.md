@@ -88,7 +88,7 @@ It turns a seed and the numbers in `planet.ron` into ground. It lives in `vox-co
 2. Block columns: height, water, biome, river and ice.[^s5]
 3. Chunks, then places, settlements and other set pieces on the ground.[^s5][^s7]
 
-A tile is 1,024 blocks (256 m). The map wraps east to west and ends in ice caps north and south.[^s1] Home is 200 by 200 tiles.[^s9]
+A tile is 1,024 blocks (256 m). The map wraps east to west and ends in ice caps north and south.[^s1][^s9] Home is 200 by 200 tiles.[^s9]
 
 # Generator numbers
 

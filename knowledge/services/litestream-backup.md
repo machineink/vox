@@ -47,7 +47,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/packs.rs#L39-L42"
     title: Pack zips are in the database
   - id: s12
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/main.rs#L17-L23"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/main.rs#L23-L28"
     title: Instances keep nothing on disk
 links:
   - rel: depends-on
@@ -120,7 +120,7 @@ An older note says no backup of the planet tile's database was found in R2, and 
 [^s9]: [Planet tile database paths](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/lib.rs#L253-L272)
 [^s10]: [The restore check](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/dev/litestream_probe.sh#L1-L17)
 [^s11]: [Pack zips are in the database](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/packs.rs#L39-L42)
-[^s12]: [Instances keep nothing on disk](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/main.rs#L17-L23)
+[^s12]: [Instances keep nothing on disk](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/main.rs#L23-L28)
 
 ## Related
 

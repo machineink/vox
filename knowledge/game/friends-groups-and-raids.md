@@ -29,6 +29,9 @@ sources:
   - id: s6
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/people.rs#L252-L256"
     title: Party of one
+  - id: s7
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L50-L67"
+    title: Raid cost, length and reward
 links:
   - rel: relates-to
     to: dungeons-and-instances
@@ -77,7 +80,7 @@ Groups and parties are both "crews". You invite friends, who accept or decline. 
 
 # Raids
 
-Only the party's leader starts one, for 10 Authority, on a listed world or a dungeon (`dungeon:crypt`). It lasts an hour.[^s4] On a world, it is won after 10 minutes in which two or more members are there together. Those present get 15 Authority (at most twice a day) and a trophy.[^s5] A party made for solo dungeon entry has no raid target.[^s6] See [dungeons](dungeons-and-instances.md).
+Only the party's leader starts one, for 10 Authority, on a listed world or a dungeon (`dungeon:crypt`). It lasts an hour.[^s4][^s7] On a world, it is won after 10 minutes in which two or more members are there together. Those present get 15 Authority (at most twice a day) and a trophy.[^s5][^s7] A party made for solo dungeon entry has no raid target.[^s6] See [dungeons](dungeons-and-instances.md).
 
 # Presence
 
@@ -89,6 +92,7 @@ Presence is off until the player turns it on. Only friends see it. Worlds report
 [^s4]: [Starting a raid](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L1095-L1133)
 [^s5]: [Winning a raid](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L1262-L1312)
 [^s6]: [Party of one](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/people.rs#L252-L256)
+[^s7]: [Raid cost, length and reward](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L50-L67)
 
 ## Related
 

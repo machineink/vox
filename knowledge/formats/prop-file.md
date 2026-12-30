@@ -43,7 +43,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/props.md#L1-L11"
     title: What is built
   - id: s11
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/architecture/prop-definition.md
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/architecture/prop-definition.md#L40-L52"
     title: The older note
   - id: s12
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L462-L465"
@@ -57,6 +57,18 @@ sources:
   - id: s15
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-props/src/lib.rs#L36-L136"
     title: The builder leaves behaviours empty
+  - id: s16
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/scale.rs#L19-L20"
+    title: Most voxels a side
+  - id: s17
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/prop.rs#L322-L333"
+    title: Id characters
+  - id: s18
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/prop.rs#L126-L134"
+    title: Voxels out of order are refused
+  - id: s19
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/prop.rs#L181-L196"
+    title: Trailing bytes are refused
 links:
   - rel: derived-from
     to: props-closed-behaviours
@@ -104,7 +116,7 @@ A prop is a small authored object (a lamp, a crate, a door) with its own voxels.
 | `behaviours` | `light`, `seat`, `door`, `switch`, `readable`, `sound`, `motion`, `marker` |
 | `palette_version` | Which palette colours it |
 
-[^s1][^s2][^s3]
+[^s1][^s2][^s3][^s16][^s17]
 
 Unknown fields and behaviours fail to parse, and nothing runs code.[^s2]
 
@@ -112,7 +124,7 @@ The prop palette may only grow. Voxels hold palette indices, so changing or remo
 
 ## The blob
 
-`VOXP`, format 1, definition length, definition JSON (at most 64 KiB), voxel count, then a zstd frame of `x, y, z, index` records.[^s5] Its name is the version: BLAKE3 over a tag, the canonical JSON and the voxels, cut to 16 bytes.[^s4] A reader recomputes it and refuses a wrong name, voxels out of order and trailing bytes.[^s5]
+`VOXP`, format 1, definition length, definition JSON (at most 64 KiB), voxel count, then a zstd frame of `x, y, z, index` records.[^s5] Its name is the version: BLAKE3 over a tag, the canonical JSON and the voxels, cut to 16 bytes.[^s4] A reader recomputes it and refuses a wrong name, voxels out of order and trailing bytes.[^s5][^s18][^s19]
 
 ## In a world
 
@@ -122,7 +134,7 @@ Build the folder with `cargo run -p vox-props -- --source source/props --out dat
 
 ## Not built
 
-The client can run `light` and `motion`, but `vox-props` writes every prop with no sockets, states, behaviours or variants, and its source format has no field for them. So no prop built into `data/props/` has a behaviour today.[^s15] Seat, door, switch, readable, sound and marker are declared but not acted on.[^s10] Older notes described what each does as if it ran.[^s11] A player can still use a prop to fire a script [trigger](../game/scripting.md) on it.[^s12]
+The client can run `light` and `motion`, but `vox-props` writes every prop with no sockets, states, behaviours or variants, and its source format has no field for them. So no prop built into `data/props/` has a behaviour today.[^s15][^s10] Seat, door, switch, readable, sound and marker are declared but not acted on.[^s10] Older notes described what each does as if it ran.[^s11] A player can still use a prop to fire a script [trigger](../game/scripting.md) on it.[^s12]
 
 [^s1]: [Scales, placement and collision](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/prop.rs#L58-L110)
 [^s2]: [Behaviours and PropDef fields](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/prop.rs#L167-L283)
@@ -134,11 +146,15 @@ The client can run `light` and `motion`, but `vox-props` writes every prop with 
 [^s8]: [What the server keeps](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/props.rs#L1-L23)
 [^s9]: [The placed instance](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/entity.rs#L183-L212)
 [^s10]: [What is built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/props.md#L1-L11)
-[^s11]: [The older note](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/architecture/prop-definition.md)
+[^s11]: [The older note](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/architecture/prop-definition.md#L40-L52)
 [^s12]: [Using a prop](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L462-L465)
 [^s13]: [The palette only grows](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/props.md#L259-L261)
 [^s14]: [Voxels hold palette indices](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-props/src/lib.rs#L113-L120)
 [^s15]: [The builder leaves behaviours empty](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-props/src/lib.rs#L36-L136)
+[^s16]: [Most voxels a side](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/scale.rs#L19-L20)
+[^s17]: [Id characters](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/prop.rs#L322-L333)
+[^s18]: [Voxels out of order are refused](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/prop.rs#L126-L134)
+[^s19]: [Trailing bytes are refused](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/prop.rs#L181-L196)
 
 ## Related
 

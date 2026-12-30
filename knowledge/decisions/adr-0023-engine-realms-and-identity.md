@@ -32,6 +32,9 @@ sources:
   - id: s6
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/engine-realms-and-planet-scale.md#L16"
     title: "Old note: what the owner said"
+  - id: s7
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0015-oauth-authorization-server.md#L17-L20"
+    title: OAuth 2.1 only; OpenID Connect can be added later
 links:
   - rel: relates-to
     to: term-realm
@@ -91,7 +94,7 @@ Global accounts with global characters (unsafe to federate), a federated economy
 
 # Today
 
-Nothing of the split is built.[^s2] The directory's authorization server does OAuth 2.1 without OpenID Connect.[^s5] The first milestone's plan deferred the split, with quest progress to move with characters then.[^s4]
+Nothing of the split is built.[^s2] The directory's authorization server does OAuth 2.1 without OpenID Connect.[^s5][^s7] The first milestone's plan deferred the split, with quest progress to move with characters then.[^s4]
 
 The owner answered the design's questions on 2026-12-19, among them: several characters per realm account (default cap 4), and vox.fail trusting vox.directory, Google, Apple and others.[^s3] The owner also answered that PvP is by zone (opt-in and opt-out zones, off by default) and that vox.directory is a public identity provider for any realm.[^s3] The repository is to be split, with realm content and deployment under something like `realms/vox.fail/`, as its own epic after the ADRs are accepted.[^s1][^s3]
 
@@ -105,6 +108,7 @@ For the meaning of the word, see [Realm](../terms/term-realm.md).
 [^s4]: [The split is deferred past the first milestone](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/m1-plan.md#L386-L394)
 [^s5]: [The OAuth server has no OpenID Connect](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/oauth.rs#L1-L40)
 [^s6]: [Old note: what the owner said](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/engine-realms-and-planet-scale.md#L16)
+[^s7]: [OAuth 2.1 only; OpenID Connect can be added later](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0015-oauth-authorization-server.md#L17-L20)
 
 ## Related
 

@@ -37,6 +37,9 @@ sources:
   - id: s8
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/snapshot.rs#L87-L124"
     title: What a snapshot writes for each zone
+  - id: s9
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/store.rs#L302-L344"
+    title: A snapshot writes the changed zones and their regions
 links:
   - rel: part-of
     to: world-snapshot
@@ -74,7 +77,7 @@ The owner asked that a zone be what was then called a region, and that a region 
 
 # Today
 
-A snapshot manifest (format 2) names region blobs, which name zone blobs. Format 1 manifests, which list zones directly, are still read.[^s4][^s5] The zone's magic bytes stay `VOXR` from when zones were called regions, so stored hashes did not change.[^s1] A snapshot writes the zones changed since the last one and their regions.[^s8]
+A snapshot manifest (format 2) names region blobs, which name zone blobs. Format 1 manifests, which list zones directly, are still read.[^s4][^s5] The zone's magic bytes stay `VOXR` from when zones were called regions, so stored hashes did not change.[^s1] A snapshot writes the zones changed since the last one and their regions.[^s8][^s9]
 
 The scaling design also says a region is exactly one atlas tile. That is out of date: an old note records that a tile is 1,024 blocks, which is 2 x 2 zones.[^s5][^s6] See [Zone and region](../terms/term-zone-and-region.md).[^s1]
 
@@ -86,6 +89,7 @@ The scaling design also says a region is exactly one atlas tile. That is out of 
 [^s6]: [World scaling design: zones and regions](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-scaling.md#L81-L93)
 [^s7]: [Block sizes a world may have](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/lib.rs#L105-L130)
 [^s8]: [What a snapshot writes for each zone](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/snapshot.rs#L87-L124)
+[^s9]: [A snapshot writes the changed zones and their regions](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/store.rs#L302-L344)
 
 ## Related
 

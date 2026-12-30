@@ -37,6 +37,9 @@ sources:
   - id: s8
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/client/camera_modes.rs#L81-L98"
     title: The view from above is the default camera
+  - id: s9
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/detail.rs#L147-L150"
+    title: "High profile: four rings"
 links:
   - rel: relates-to
     to: far-field-octree-and-raymarch
@@ -59,11 +62,11 @@ x-vox-state: built
 
 # Decision
 
-Over a planet the game draws clear air. Fog is linear and starts at 60 per cent of the visibility, so it only hides the far field's edge and coarsest cells.[^s2] The authored haze distance is multiplied by 6 before the view cap.[^s2]
+Over a planet the game draws clear air. Fog is linear and starts at 60 per cent of the visibility, so it only hides the far field's edge and coarsest cells.[^s2] The authored haze distance is multiplied by 6 before the view cap.[^s2][^s7]
 
 | Profile | Far rings |
 | --- | --- |
-| Desktop and High | 4[^s3] |
+| Desktop and High | 4[^s3][^s9] |
 | Browser | 3[^s6] |
 | Phone | 2[^s6] |
 
@@ -93,6 +96,7 @@ The old note records that the fourth ring is most of the far tiles a planet tile
 [^s6]: [Browser and phone ring counts](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/detail.rs#L182-L260)
 [^s7]: [The reach cap follows the view granted](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/outdoors.rs#L2249-L2265)
 [^s8]: [The view from above is the default camera](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/client/camera_modes.rs#L81-L98)
+[^s9]: [High profile: four rings](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/detail.rs#L147-L150)
 
 ## Related
 

@@ -68,7 +68,7 @@ Frame time median, zoom 13, High and Low quality:[^s2]
 | Town | 8.5 ms | 4.0 ms |
 | Yard | 7.7 ms | 4.7 ms |
 
-On Home, turning the far rings off gave 14.0 ms, though the camera never sees them.[^s2] On islands at 1920 x 1080, High took 29.3 ms and Low 11.3 ms; about 14 ms of the gap was per-pixel post and anti-aliasing work.[^s3]
+On Home, turning the far rings off gave 14.0 ms, though the camera never sees them.[^s2][^s3] On islands at 1920 x 1080, High took 29.3 ms and Low 11.3 ms; about 14 ms of the gap was per-pixel post and anti-aliasing work.[^s3]
 
 # After, 2026-12-23 to 25 (M1)
 
@@ -82,8 +82,8 @@ The far rings count was 0 in every run.[^s5] The M1 target of 16.7 ms passed; it
 
 # What it does not show
 
-- No browser or WebAssembly timing, and no weaker GPU, phone or Steam Deck.[^s1]
-- No monster was in view in the dungeon, and no crowd of characters.[^s5]
+- No browser or WebAssembly timing, and no weaker GPU, phone or Steam Deck.[^s1][^s3]
+- No monster was in view in the dungeon, and no crowd of characters.[^s5][^s3]
 - The cause of the slow Home runs is unknown. One run after the merge had a p95 of 92.6 ms.[^s5]
 
 [^s1]: [Machine and method of the first run](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/audit-2026-12-19-engine-rendering.md#L486-L516)

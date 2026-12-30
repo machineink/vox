@@ -39,6 +39,9 @@ sources:
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/detail.rs#L115-L120"
     title: The march is off by default
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/detail.rs#L444-L447"
+    title: The march override
 links:
   - rel: relates-to
     to: bevy
@@ -87,7 +90,7 @@ None.[^s1][^s2]
 - Do not edit the Bevy version, and do not commit a lock file change that moves it.[^s1][^s4]
 - Before adding a Bevy ecosystem crate, check that it has a release for 0.20. Some crates had none at the time of the study.[^s6]
 - If a task seems to need a newer Bevy, stop and ask the owner.[^s1]
-- At any upgrade, compare the `View` struct in `assets/shaders/far_march.wgsl` with Bevy's by hand: it is a copy whose layout must match exactly.[^s7] The tests check that the shader is valid WGSL, not that it matches Bevy, so an upgrade can break it without a failing test.[^s8] The march is off by default (`march=1` turns it on).[^s9]
+- At any upgrade, compare the `View` struct in `assets/shaders/far_march.wgsl` with Bevy's by hand: it is a copy whose layout must match exactly.[^s7] The tests check that the shader is valid WGSL, not that it matches Bevy, so an upgrade can break it without a failing test.[^s8] The march is off by default (`march=1` turns it on).[^s9][^s10]
 
 [^s1]: [Hard constraints](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L550-L553)
 [^s2]: [No further upgrade without the owner](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L57-L58)
@@ -98,6 +101,7 @@ None.[^s1][^s2]
 [^s7]: [A hand copy of Bevy's View struct](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/assets/shaders/far_march.wgsl#L7-L25)
 [^s8]: [What the shader tests check](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/far_march.rs#L796-L850)
 [^s9]: [The march is off by default](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/detail.rs#L115-L120)
+[^s10]: [The march override](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/detail.rs#L444-L447)
 
 ## Related
 

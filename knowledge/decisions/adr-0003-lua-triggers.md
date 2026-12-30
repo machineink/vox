@@ -53,6 +53,9 @@ sources:
   - id: s13
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/help/scripting.md#L14-L36"
     title: Where triggers come from and what they watch
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/scripting.md#L1003-L1010"
+    title: "Oracle review, round 1: points charged for host and C work"
 links:
   - rel: depends-on
     to: luau
@@ -109,7 +112,7 @@ Built.[^s4]
 | Calls per script tick (10 per second) | 32[^s7] |
 | Switch-off | 5 failures in 60 s, among other rules[^s7] |
 
-Points, the CPU clock and the "too slow" strikes are refinements found in review. There is no `pcall`.[^s5]
+Points, the CPU clock and the "too slow" strikes are refinements found in review. There is no `pcall`.[^s5][^s14]
 
 The record's "As built" section says the editor panel is not built.[^s4] That is out of date. An editor can now upload a script, which the server compiles and keeps,[^s9][^s10] through a Scripts panel that does not run it[^s11] and attach it with a trigger form, which makes box and timer triggers only.[^s12]
 
@@ -128,6 +131,7 @@ A trigger can watch a box, prop, channel or timer. Prop triggers come from conte
 [^s11]: [Scripts panel](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/editor/ScriptsPanel.tsx)
 [^s12]: [Trigger form](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/editor/NewTrigger.tsx)
 [^s13]: [Where triggers come from and what they watch](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/help/scripting.md#L14-L36)
+[^s14]: [Oracle review, round 1: points charged for host and C work](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/scripting.md#L1003-L1010)
 
 ## Related
 

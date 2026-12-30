@@ -31,11 +31,17 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/orbit/world.ron#L294-L306"
     title: The lander's doorway in Orbit
   - id: s7
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/biomes.json
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/biomes.json#L317-L360"
     title: Biomes, including regolith's gravity
   - id: s8
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L47-L48"
     title: The Moon runs on port 7786
+  - id: s9
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/moon_base/world.ron#L1-L3"
+    title: The landing pad at the base
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/orbit/world.ron#L3"
+    title: The lander is docked to the north of the station
 links:
   - rel: relates-to
     to: orbit-station
@@ -80,11 +86,11 @@ Gravity on regolith is 0.35 of normal.[^s7]
 
 # First place
 
-The Lander's Base (`data/worlds/moon_base`) stands on tile (0, 19) at y 316. You arrive on a ringed landing pad.[^s2] It has a waypoint and a gate north of the pad back up to [Orbit](orbit-station.md).[^s5] Four more waypoint shrines stand on other tiles.[^s3]
+The Lander's Base (`data/worlds/moon_base`) stands on tile (0, 19) at y 316. You arrive on a ringed landing pad.[^s2][^s9] It has a waypoint and a gate north of the pad back up to [Orbit](orbit-station.md).[^s5] Four more waypoint shrines stand on other tiles.[^s3]
 
 # Getting there
 
-In Orbit, the lander docked to the north has a doorway that leads to the base.[^s6] vox-host runs `moon@7786`.[^s8]
+In Orbit, the lander docked to the north has a doorway that leads to the base.[^s6][^s10] vox-host runs `moon@7786`.[^s8]
 
 [^s1]: [The Moon's name and description](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/moon/world.ron#L1-L4)
 [^s2]: [Sky, weather, seed and the base's place](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/moon/world.ron#L180-L213)
@@ -92,8 +98,10 @@ In Orbit, the lander docked to the north has a doorway that leads to the base.[^
 [^s4]: [The Moon's numbers and biome swaps](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/moon/planet.ron#L1-L35)
 [^s5]: [The base's gate and waypoint](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/moon_base/world.ron#L180-L216)
 [^s6]: [The lander's doorway in Orbit](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/orbit/world.ron#L294-L306)
-[^s7]: [Biomes, including regolith's gravity](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/biomes.json)
+[^s7]: [Biomes, including regolith's gravity](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/biomes.json#L317-L360)
 [^s8]: [The Moon runs on port 7786](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L47-L48)
+[^s9]: [The landing pad at the base](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/moon_base/world.ron#L1-L3)
+[^s10]: [The lander is docked to the north of the station](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/orbit/world.ron#L3)
 
 ## Related
 

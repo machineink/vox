@@ -32,11 +32,14 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/controls/hotkeys.rs#L185-L195"
     title: Vox Stream's use of the atomic write
   - id: s7
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/settings.rs
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/settings.rs#L1-L9"
     title: The launcher's settings page backend
   - id: s8
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/input/bindings.rs
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/input/bindings.rs#L1-L8"
     title: The game's controls file
+  - id: s9
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/settings.rs#L93-L104"
+    title: The sections the launcher page edits
 links:
   - rel: supports
     to: launcher-system
@@ -76,7 +79,7 @@ links:
 
 ## Other users
 
-Vox Stream uses `write_atomic` for its own hand-kept files.[^s6] The launcher edits graphics, display, controls and voice settings through this crate.[^s7]
+Vox Stream uses `write_atomic` for its own hand-kept files.[^s6] The launcher edits graphics, display, controls and voice settings through this crate.[^s7][^s9]
 
 [^s1]: [Files and rules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-settings/src/lib.rs#L1-L21)
 [^s2]: [Allowed values, size cap and atomic write](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-settings/src/lib.rs#L31-L93)
@@ -84,8 +87,9 @@ Vox Stream uses `write_atomic` for its own hand-kept files.[^s6] The launcher ed
 [^s4]: [The test that copied names still match](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/detail.rs#L823-L832)
 [^s5]: [Dependencies](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-settings/Cargo.toml)
 [^s6]: [Vox Stream's use of the atomic write](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/controls/hotkeys.rs#L185-L195)
-[^s7]: [The launcher's settings page backend](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/settings.rs)
-[^s8]: [The game's controls file](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/input/bindings.rs)
+[^s7]: [The launcher's settings page backend](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/settings.rs#L1-L9)
+[^s8]: [The game's controls file](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/input/bindings.rs#L1-L8)
+[^s9]: [The sections the launcher page edits](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/settings.rs#L93-L104)
 
 ## Related
 

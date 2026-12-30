@@ -25,13 +25,13 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-bots/src/input.rs#L1-L10"
     title: What the input modes' divergence figure means
   - id: s5
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/dev/loadtest.sh
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/dev/loadtest.sh#L1-L14"
     title: The wrapper script
   - id: s6
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-bots/Cargo.toml
     title: Dependencies
   - id: s7
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/load-test-2026-12-20.md
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/load-test-2026-12-20.md#L31-L33"
     title: The load baseline taken with the bots
 links:
   - rel: depends-on
@@ -55,7 +55,7 @@ links:
 
 # What it is for
 
-`vox-bots` measures what a number of players costs a world. Each bot joins, walks at random inside a square, sends a `Pose` 30 times a second like the real client, and counts what the world sends back. It prints one row per interval and a total, and can write the same as CSV.[^s1]
+`vox-bots` measures what a number of players costs a world. Each bot joins, walks at random inside a square, sends a `Pose` 30 times a second like the real client, and counts what the world sends back. It prints one row per interval and a total, and can write the same as CSV.[^s1][^s5]
 
 Without `--world` it starts a `vox-server` in its own process on a flat floor, and reads that world's tick times. With `--world <ws url>` it only drives bots, and the server columns stay blank.[^s1] It depends on `vox-core`, `vox-server` and `vox-art` (for the seeded random walk).[^s6]
 
@@ -88,9 +88,9 @@ The input modes work only with the in-process world, because the bots sign their
 [^s2]: [Pose size, rate and spread limits](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-bots/src/main.rs#L50-L72)
 [^s3]: [Flags and the in-process world](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-bots/src/main.rs#L610-L706)
 [^s4]: [What the input modes' divergence figure means](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-bots/src/input.rs#L1-L10)
-[^s5]: [The wrapper script](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/dev/loadtest.sh)
+[^s5]: [The wrapper script](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/dev/loadtest.sh#L1-L14)
 [^s6]: [Dependencies](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-bots/Cargo.toml)
-[^s7]: [The load baseline taken with the bots](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/load-test-2026-12-20.md)
+[^s7]: [The load baseline taken with the bots](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/load-test-2026-12-20.md#L31-L33)
 
 ## Related
 

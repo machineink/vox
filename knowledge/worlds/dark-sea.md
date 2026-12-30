@@ -36,6 +36,9 @@ sources:
   - id: s8
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/levels/sea.json
     title: The level the world folder is converted from
+  - id: s9
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L38-L55"
+    title: Every world production runs; Tempest is not one
 links:
   - rel: relates-to
     to: orbit-station
@@ -76,7 +79,7 @@ Black water under a gale, rolling in big swells to the edge of the fog. You arri
 
 `tools/assets/build_sea.py` writes `data/levels/sea.json`, and `data/worlds/sea` is the world folder form of it.[^s3][^s8] vox-host runs `sea@7783`.[^s6]
 
-A copy converted to 0.5 m blocks, `sea-half`, is the first place on the Tempest planet, which production does not run. See [Side and test worlds](test-and-side-worlds.md).[^s7][^s6]
+A copy converted to 0.5 m blocks, `sea-half`, is the first place on the Tempest planet, which production does not run. See [Side and test worlds](test-and-side-worlds.md).[^s7][^s6][^s9]
 
 [^s1]: [The sea's name and description](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/sea/world.ron#L1-L4)
 [^s2]: [Settings, doorway and waypoint](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/sea/world.ron#L180-L238)
@@ -86,6 +89,7 @@ A copy converted to 0.5 m blocks, `sea-half`, is the first place on the Tempest 
 [^s6]: [The sea runs on port 7783](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L52-L53)
 [^s7]: [A half-metre copy is Tempest's first place](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/tempest/world.ron#L192-L213)
 [^s8]: [The level the world folder is converted from](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/levels/sea.json)
+[^s9]: [Every world production runs; Tempest is not one](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L38-L55)
 
 ## Related
 

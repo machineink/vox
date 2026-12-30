@@ -37,11 +37,14 @@ sources:
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/support-bundles.md
     title: Old note
   - id: s9
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/support-bundles.md#L315-L318"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/support-bundles.md#L315-L319"
     title: The design ruled out always send
   - id: s10
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/support.rs#L104-L135"
     title: An account's caps
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/wrangler.jsonc#L43"
+    title: The bucket's name
 links:
   - rel: relates-to
     to: support-and-crash-reports
@@ -79,7 +82,7 @@ A bundle holds logs and machine facts, and reports are public GitHub issues. So 
 - The game sends nothing and has no Send a report screen (0.8.4). The launcher sends, when the player presses Send a report now, or turns on "Send reports automatically" or a one-off performance capture. Both settings are off by default.[^s3][^s4]
 - Automatic sending does not show the bundle first. The player can save a copy to read.[^s4] The design had said there would be no "always send" setting.[^s9]
 - Home folder, tokens, secrets, addresses and Steam ids are scrubbed. The help page says it cannot catch every name.[^s4]
-- The Worker stores the bundle in the private bucket `vox-support` and serves it only after the directory allows it.[^s5][^s6] A bucket rule deletes it after 30 days.[^s7]
+- The Worker stores the bundle in the private bucket `vox-support` and serves it only after the directory allows it.[^s5][^s6][^s11] A bucket rule deletes it after 30 days.[^s7]
 - Moderators can read bundles. A bundle sent while signed in is also tied to the account: its owner's AI may list, read and delete it through [vox-mcp](../programs/vox-mcp.md). One account keeps at most 20 bundles and 24 MiB; the oldest are dropped first.[^s2][^s5][^s10]
 - Deleting an account does not yet delete its bundles.[^s2]
 
@@ -101,8 +104,9 @@ Older notes said nothing is sent until the player has read it and pressed Send, 
 [^s6]: [The private bucket](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L605-L610)
 [^s7]: [The 30-day rule](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/cloudflare-setup.sh#L175-L180)
 [^s8]: [Old note](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/support-bundles.md)
-[^s9]: [The design ruled out always send](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/support-bundles.md#L315-L318)
+[^s9]: [The design ruled out always send](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/support-bundles.md#L315-L319)
 [^s10]: [An account's caps](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/support.rs#L104-L135)
+[^s11]: [The bucket's name](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/wrangler.jsonc#L43)
 
 ## Related
 

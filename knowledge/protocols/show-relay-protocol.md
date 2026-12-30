@@ -37,6 +37,12 @@ sources:
   - id: s8
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L275-L280"
     title: Server package contents
+  - id: s9
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-relay/src/lib.rs#L534-L544"
+    title: Text from guests and viewers is dropped
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L1-L2"
+    title: The world protocol, a different format
 links:
   - rel: part-of
     to: vox-relay
@@ -55,7 +61,7 @@ links:
 
 # What it is
 
-The way a live [Vox Stream](../programs/vox-stream.md) show reaches other people. Every app connects out to [vox-relay](../programs/vox-relay.md), so nobody forwards a port, and the host uploads one stream however many watch.[^s1] It is separate from the [world wire protocol](world-wire-protocol.md).[^s6]
+The way a live [Vox Stream](../programs/vox-stream.md) show reaches other people. Every app connects out to [vox-relay](../programs/vox-relay.md), so nobody forwards a port, and the host uploads one stream however many watch.[^s1] It is separate from the [world wire protocol](world-wire-protocol.md).[^s6][^s10]
 
 # HTTP and WebSocket
 
@@ -68,7 +74,7 @@ The way a live [Vox Stream](../programs/vox-stream.md) show reaches other people
 
 [^s1][^s3]
 
-The host's messages go to all viewers and the guest. The guest's go to the host. The relay sends the host JSON text such as `guest_joined`, `guest_left` and the viewer count. It drops text from guests and viewers, except `ping:`, so they cannot fake those notices.[^s1]
+The host's messages go to all viewers and the guest. The guest's go to the host. The relay sends the host JSON text such as `guest_joined`, `guest_left` and the viewer count. It drops text from guests and viewers, except `ping:`, so they cannot fake those notices.[^s1][^s9]
 
 # Messages
 
@@ -92,6 +98,8 @@ It listens on `127.0.0.1:7779` by default. Use `--behind-proxy` behind a proxy a
 [^s6]: [Message format](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/proto.rs#L1-L100)
 [^s7]: [Host, guest and watch roles](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/network/net.rs#L1-L21)
 [^s8]: [Server package contents](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L275-L280)
+[^s9]: [Text from guests and viewers is dropped](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-relay/src/lib.rs#L534-L544)
+[^s10]: [The world protocol, a different format](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L1-L2)
 
 ## Related
 

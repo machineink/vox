@@ -49,6 +49,12 @@ sources:
   - id: s12
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/cloudflare-hosting.md#L217-L223"
     title: Caching not verified on Cloudflare
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L773-L775"
+    title: Internal paths answer 404
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L789"
+    title: What is passed to the servers, /mcp included
 links:
   - rel: depends-on
     to: cloudflare
@@ -95,11 +101,11 @@ links:
 | `/dl/` | the `vox-dl` bucket, a fixed list of key shapes[^s3][^s6] |
 | `/download/<platform>` | a redirect to the current launcher installer on GitHub[^s10] |
 | `/api/support` | checks a support bundle and keeps it in `vox-support`[^s6][^s11] |
-| `/api/`, `/auth/`, `/w/`, OAuth metadata, `/mcp` | the servers[^s2][^s8] |
+| `/api/`, `/auth/`, `/w/`, OAuth metadata, `/mcp` | the servers[^s2][^s8][^s14] |
 
 # Refused from outside
 
-`/api/world/`, `/api/host/`, `/w/<id>/link`, `/link` and the directory's support admit, may-read and grant routes get 404. With more than one shard, `/api/world/` with the world secret passes.[^s2]
+`/api/world/`, `/api/host/`, `/w/<id>/link`, `/link` and the directory's support admit, may-read and grant routes get 404. With more than one shard, `/api/world/` with the world secret passes.[^s2][^s13]
 
 # The Durable Object
 
@@ -125,6 +131,8 @@ links:
 [^s10]: [Installer redirect](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L561-L604)
 [^s11]: [Support bundle upload](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L611-L722)
 [^s12]: [Caching not verified on Cloudflare](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/cloudflare-hosting.md#L217-L223)
+[^s13]: [Internal paths answer 404](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L773-L775)
+[^s14]: [What is passed to the servers, /mcp included](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L789)
 
 ## Related
 

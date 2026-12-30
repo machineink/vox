@@ -58,6 +58,9 @@ sources:
   - id: s15
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/chat/throws.rs#L105-L116"
     title: Chat throws pass the limits
+  - id: s16
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/chat/throws.rs#L70-L75"
+    title: Chat throws queue under the sender's name
 links:
   - rel: part-of
     to: vox-stream
@@ -94,13 +97,13 @@ x-vox-state: built
 
 | feature | how | limits |
 | --- | --- | --- |
-| Throws | `!tomato`, `!egg`, `!confetti` | one per viewer per 12 s, 0.6 s between any two, 3 in the air[^s3] |
+| Throws | `!tomato`, `!egg`, `!confetti` | one per viewer per 12 s, 0.6 s between any two, 3 in the air[^s1][^s3] |
 | Dress-up | `!hat`, `!glasses`, `!hold`, `!wear` | 30 s per viewer; comes off after 10 min; everyone, subs and VIPs, or mods (default everyone)[^s4][^s5][^s6] |
 | Polls | `!1`, `!2` | one vote each, can change[^s7] |
 | Crowd | chatting; `!me dog` | 8 at once; leave after 3 quiet minutes[^s8] |
 | Clip | `!clip` | moderators and the broadcaster[^s13] |
 
-The broadcaster may always dress the character up, with no cooldown. Throws typed in chat are limited for everyone.[^s3][^s14][^s15]
+The broadcaster may always dress the character up, with no cooldown. Throws typed in chat are limited for everyone.[^s3][^s14][^s15][^s16]
 
 # Moments
 
@@ -129,6 +132,7 @@ A second microphone can drive a second character, for a friend in the room or on
 [^s13]: [The clip command](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/output/clips.rs#L468-L485)
 [^s14]: [The broadcaster skips the dress-up cooldown](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/character/wardrobe.rs#L338-L356)
 [^s15]: [Chat throws pass the limits](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/chat/throws.rs#L105-L116)
+[^s16]: [Chat throws queue under the sender's name](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/chat/throws.rs#L70-L75)
 
 ## Related
 

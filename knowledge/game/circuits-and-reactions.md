@@ -77,7 +77,7 @@ The solver in `vox-core` is pure integer code. A source charges at strength 15; 
 | Lever, pressed button, pressed plate, generator | source[^s2][^s4] |
 | Sensor | source while a player is within 8 blocks[^s1][^s4] |
 | Wire | conductor[^s2] |
-| Lamp, door panels | sinks[^s2][^s4] |
+| Lamp, door panels | sinks[^s1][^s2][^s4] |
 | Relay | passes on after 1, 2, 4 or 8 ticks[^s1] |
 | Inverter, AND, OR, XOR | logic, one tick later[^s1] |
 

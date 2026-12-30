@@ -31,6 +31,9 @@ sources:
   - id: s6
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/vox-directory-build.md#L318-L334"
     title: Build state of C6
+  - id: s7
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/site.rs#L40-L40"
+    title: The hold_releases setting's default
 links:
   - rel: part-of
     to: vox-directory
@@ -56,7 +59,7 @@ x-vox-state: partly-built
 - Every listing and release is rated `everyone`, `13_plus`, `16_plus` or `18_plus`, with descriptors. A world takes the highest rating of its packs.[^s1]
 - 18+ content is kept but locked until reliable age verification exists.[^s1]
 - A content review agent checks releases, packs and listings against a versioned checklist. Clean goes live, flagged goes to a moderator, clear fails go back with reasons. It may hold and label, not delete.[^s1]
-- Agents also moderate reports, names, profiles and chat, with every action audited. Humans hear appeals, and community moderators see cases pseudonymised.[^s1]
+- Agents also moderate reports, names, profiles and chat, with every action audited. Humans hear appeals, possibly trusted community moderators, who would see cases pseudonymised.[^s1]
 
 The record still says "proposed".[^s1]
 
@@ -77,7 +80,7 @@ Built:
 - A submitted release is raised to the highest rating among its packs' live releases.[^s4]
 - The directory side of the review agent: an account with the `review_agent` role reads a queue and files findings. Moderators decide with reasons, and decisions are kept as test cases.[^s5][^s6]
 
-Not built or not in the repository: the agent itself (model provider, EU data processing agreement and checklist text are the owner's), agent moderation of reports, names, profiles and chat, the appeal path, and pseudonymised moderator views.[^s5][^s1] Until an agent runs, a submitted release goes live at once unless the site setting `hold_releases` is on (off by default).[^s4][^s6]
+Not built or not in the repository: the agent itself (model provider, EU data processing agreement and checklist text are the owner's), agent moderation of reports, names, profiles and chat, the appeal path, and pseudonymised moderator views.[^s5][^s1] Until an agent runs, a submitted release goes live at once unless the site setting `hold_releases` is on (off by default).[^s4][^s6][^s7]
 
 [^s1]: [ADR 0014](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0014-ratings-and-agentic-moderation.md)
 [^s2]: [Questionnaire, rating table and age ceiling](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/listings.rs#L85-L151)
@@ -85,6 +88,7 @@ Not built or not in the repository: the agent itself (model provider, EU data pr
 [^s4]: [Releases and their ratings](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/releases.rs#L1-L28)
 [^s5]: [The review agent's queue](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/reviews.rs#L1-L19)
 [^s6]: [Build state of C6](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/vox-directory-build.md#L318-L334)
+[^s7]: [The hold_releases setting's default](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/site.rs#L40-L40)
 
 ## Related
 

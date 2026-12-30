@@ -89,7 +89,7 @@ To preview without copying anything: `tools/assets/pack_official.sh --dry-run`.[
 
 # It worked if
 
-`cargo test --workspace` passes, CI's `vox-pack verify --official` passes for each signed manifest, and `https://vox.fail/packs/<pack id>` answers 200.[^s6][^s7][^s9]
+`cargo test --workspace` passes, CI's `vox-pack verify --official` passes for each signed manifest, and `https://vox.fail/packs/<pack id>` answers 200.[^s6][^s7][^s9][^s3]
 
 [^s1]: [Sign script](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/sign_official.sh#L1-L47)
 [^s2]: [Layout of the pack](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/pack_official.sh#L1-L20)

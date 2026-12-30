@@ -30,6 +30,12 @@ sources:
   - id: s6
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/state.rs#L294-L302"
     title: Operator grants
+  - id: s7
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/main.rs#L224-L224"
+    title: The `admin grant` command
+  - id: s8
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/state.rs#L383-L383"
+    title: The send route
 links:
   - rel: relates-to
     to: economy-and-authority
@@ -52,7 +58,7 @@ x-vox-state: built
 
 # Decision
 
-Authority (`AUTH`) is the one currency every world shares. A player earns it and spends it on feats. `POST /api/send` refuses it: "authority can't be sent: it's earned".[^s2][^s4]
+Authority (`AUTH`) is the one currency every world shares. A player earns it and spends it on feats. `POST /api/send` refuses it: "authority can't be sent: it's earned".[^s2][^s4][^s8]
 
 # Why
 
@@ -66,7 +72,7 @@ The source records no reason from the owner. The older note infers one: a rate-c
 | Playing | 1 per 10 active minutes or per 200 net blocks placed, at most 60 a day |
 | Winning a raid | 15, paid at most twice a day[^s3] |
 
-Operators can also grant it from the command line.[^s3][^s6]
+Operators can also grant it from the command line.[^s3][^s6][^s7]
 
 | Feat | Cost |
 | --- | --- |
@@ -85,6 +91,8 @@ World servers report play, and the directory trusts them, so a holder of the wor
 [^s4]: [Sending refuses AUTH](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L290-L320)
 [^s5]: [Issuing a world currency](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L1050-L1093)
 [^s6]: [Operator grants](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/state.rs#L294-L302)
+[^s7]: [The `admin grant` command](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/main.rs#L224-L224)
+[^s8]: [The send route](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/state.rs#L383-L383)
 
 ## Related
 

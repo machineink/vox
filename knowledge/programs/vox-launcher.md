@@ -37,17 +37,23 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/selfinstall.rs#L1-L7"
     title: SteamOS install
   - id: s9
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/launcher/README.md
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/launcher/README.md#L47-L51"
     title: Commands and release key
   - id: s10
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/prefs.rs#L1-L12"
     title: Automatic reports
   - id: s11
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L324-L367"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L342-L381"
     title: Releasing the launcher
   - id: s12
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/credfile.rs#L1-L14"
     title: The credential file on Linux
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/account/pair.rs#L1-L6"
+    title: Phone-code sign-in
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/lib.rs#L70-L73"
+    title: The placeholder key turns updates off
 links:
   - rel: depends-on
     to: vox-format
@@ -104,11 +110,11 @@ links:
 | --- | --- |
 | `dl` | the signed index, manifests and files[^s5] |
 | `game` | run one game at a time as a child process, never through a shell, and keep its output[^s6] |
-| `account` | browser or phone-code sign-in; device credential in the OS keychain, or on Linux without a reachable keyring in a file only the player can read[^s4][^s12] |
+| `account` | browser or phone-code sign-in; device credential in the OS keychain, or on Linux without a reachable keyring in a file only the player can read[^s4][^s12][^s13] |
 | `profiles`, `settings`, `packs` | how the game starts, its settings files, resource packs[^s1] |
 | `stream_settings` | Vox Stream's settings file[^s1] |
 | `selfinstall` | install the AppImage in the home folder, for SteamOS[^s8] |
-| `steam_mode` | run as Steam's launch entry: no downloads or self-update (feature `steam`, off by default)[^s7][^s2] |
+| `steam_mode` | run as Steam's launch entry when a `steam.json` is beside it: no downloads or self-update; Steam ticket sign-in needs the `steam` feature (off by default)[^s7][^s2] |
 
 # Rules
 
@@ -119,7 +125,7 @@ links:
 
 # Shipping
 
-It releases on its own `launcher-v*` tag, as an NSIS installer, a macOS disk image, an AppImage and a deb. It checks `https://vox.fail/dl/launcher/latest.json` for updates, signed with Tauri's own key.[^s3][^s11] The key in `tauri.conf.json` is a placeholder that the release workflow replaces; with the placeholder, updates are off.[^s3][^s11] Windows builds are not Authenticode signed.[^s11]
+It releases on its own `launcher-v*` tag, as an NSIS installer, a macOS disk image, an AppImage and a deb. It checks `https://vox.fail/dl/launcher/latest.json` for updates, signed with Tauri's own key.[^s3][^s11] The key in `tauri.conf.json` is a placeholder that the release workflow replaces; with the placeholder, updates are off.[^s3][^s11][^s14] Windows builds are not Authenticode signed.[^s11]
 
 [^s1]: [Shell and modules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/lib.rs#L1-L12)
 [^s2]: [Own workspace, features, dependencies](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/Cargo.toml)
@@ -129,10 +135,12 @@ It releases on its own `launcher-v*` tag, as an NSIS installer, a macOS disk ima
 [^s6]: [Starting the game](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/game.rs#L1-L8)
 [^s7]: [Steam mode](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/steam_mode.rs#L1-L11)
 [^s8]: [SteamOS install](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/selfinstall.rs#L1-L7)
-[^s9]: [Commands and release key](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/launcher/README.md)
+[^s9]: [Commands and release key](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/launcher/README.md#L47-L51)
 [^s10]: [Automatic reports](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/prefs.rs#L1-L12)
-[^s11]: [Releasing the launcher](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L324-L367)
+[^s11]: [Releasing the launcher](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L342-L381)
 [^s12]: [The credential file on Linux](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/credfile.rs#L1-L14)
+[^s13]: [Phone-code sign-in](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/account/pair.rs#L1-L6)
+[^s14]: [The placeholder key turns updates off](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/src/lib.rs#L70-L73)
 
 ## Related
 

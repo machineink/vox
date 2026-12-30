@@ -34,6 +34,9 @@ sources:
   - id: s7
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/steam/README.md#L318-L327"
     title: macOS not checked
+  - id: s8
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/Cargo.toml#L20-L27"
+    title: Optional steamworks in the launcher
 links:
   - rel: derived-from
     to: steamworks-behind-a-feature
@@ -60,7 +63,7 @@ links:
 
 # Sign-in
 
-The `steamworks` 0.13 crate (the Steam SDK) is optional in `vox-client` and the launcher, behind the `steam` feature, off by default. It is not in the browser build.[^s1] The client gets a ticket for the identity `vox-directory`, posts it to `/api/steam/ticket` and receives a launch token. Rich presence is off unless `VOX_STEAM_PRESENCE=on`.[^s2]
+The `steamworks` 0.13 crate (the Steam SDK) is optional in `vox-client` and the launcher, behind the `steam` feature, off by default. It is not in the browser build.[^s1][^s8] The client gets a ticket for the identity `vox-directory`, posts it to `/api/steam/ticket` and receives a launch token. Rich presence is off unless `VOX_STEAM_PRESENCE=on`.[^s2]
 
 It needs Steam's API library beside the program, and on Linux a way to find it at run time, which is not done.[^s3] Shipped builds do not enable the feature and do not stage the library, so a Steam player signs in through the browser in the launcher.[^s4] The directory needs `VOX_STEAM_PUBLISHER_KEY` and `VOX_STEAM_APP_IDS` to check tickets.[^s4]
 
@@ -79,6 +82,7 @@ Nothing here was run against the macOS tools or Steam's macOS client.[^s7] Wheth
 [^s5]: [Uploads and depot layout](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/steam/README.md#L58-L91)
 [^s6]: [When the workflow runs](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/steam.yml#L25-L58)
 [^s7]: [macOS not checked](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/steam/README.md#L318-L327)
+[^s8]: [Optional steamworks in the launcher](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/Cargo.toml#L20-L27)
 
 ## Related
 

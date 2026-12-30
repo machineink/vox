@@ -47,6 +47,12 @@ sources:
   - id: s12
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L1264-L1290"
     title: Which raid members count
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L78"
+    title: Refund window
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/agents/talk.rs#L327-L331"
+    title: Quest rewards go into the bag
 links:
   - rel: derived-from
     to: authority-is-not-transferable
@@ -107,7 +113,7 @@ Farming gaps across worlds and across accounts are still open (beads `vox-6iq.2.
 
 [^s2][^s1]
 
-A portal taken back within a minute is refunded.[^s5] Operators can grant Authority and set a world's owner with `vox-directory --db … admin grant` and `admin own-world`.[^s7]
+A portal taken back within a minute is refunded.[^s5][^s13] Operators can grant Authority and set a world's owner with `vox-directory --db … admin grant` and `admin own-world`.[^s7]
 
 # World coins
 
@@ -119,7 +125,7 @@ Each movement is a row: minted (no source), spent (no destination) or sent.[^s1]
 
 # Not the same, and not built
 
-The copper coins that shops and quests use live in the player's bag, not in the directory.[^s9] There is no buying of anything with real money: payment sources are a later decision.[^s8]
+The copper coins that shops and quests use live in the player's bag, not in the directory.[^s9][^s14] There is no buying of anything with real money: payment sources are a later decision.[^s8]
 
 [^s1]: [Economy rules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L1-L32)
 [^s2]: [Costs and earning numbers](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L42-L75)
@@ -133,6 +139,8 @@ The copper coins that shops and quests use live in the player's bag, not in the 
 [^s10]: [Old note: the open farming gaps](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/issue-sweep-2026-11-29.md#L17)
 [^s11]: [Net blocks are counted per world, against the breaker](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/edit_helpers.rs#L142-L169)
 [^s12]: [Which raid members count](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L1264-L1290)
+[^s13]: [Refund window](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L78)
+[^s14]: [Quest rewards go into the bag](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/agents/talk.rs#L327-L331)
 
 ## Related
 

@@ -49,6 +49,12 @@ sources:
   - id: s12
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/editor/undo.rs#L496-L512"
     title: Refused undo steps
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L1000-L1009"
+    title: A portal removed within a minute is refunded
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/tickets.rs#L240-L266"
+    title: The app id check and the sign-in limit
 links:
   - rel: relates-to
     to: world-editor
@@ -82,7 +88,7 @@ x-vox-state: built
 | Authority | Only net new blocks count, and minutes count only when the player moved. A debt from breaking stays until paid off, capped at 4,800[^s6][^s7] |
 | Editor undo | A refused undo or redo is kept only if the refusal may pass later; otherwise the step is dropped[^s12] |
 | Releases | A release is made as a draft, filled, then published[^s8] |
-| Steam tickets | Each ticket works once, the app id is checked, and 30 sign-ins per Steam account per window[^s9] |
+| Steam tickets | Each ticket works once, the app id is checked, and 30 sign-ins per Steam account per window[^s9][^s14] |
 | Water | The swell fades out with distance, so the flat far-field water continues without a step[^s10] |
 
 # Why
@@ -96,7 +102,7 @@ The rules above are in the code.[^s3][^s4][^s6][^s9] Two things moved on:[^s1]
 - The stream app's tags were then `avatar-v*`. They are now `stream-v*`.[^s1][^s11]
 - The old note marked the Steam ticket flow as not checked against real Steam. No later check is recorded.[^s1]
 
-Undoing a paid portal does not always refund it: only within a minute of placing it.[^s2]
+Undoing a paid portal does not always refund it: only within a minute of placing it.[^s2][^s13]
 
 [^s1]: [Old note: the rules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/issue-sweep-2026-11-29.md)
 [^s2]: [The triage table](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/issue-triage-2026-11-29.md)
@@ -110,6 +116,8 @@ Undoing a paid portal does not always refund it: only within a minute of placing
 [^s10]: [Swell fade](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/assets/shaders/water.wesl#L32-L39)
 [^s11]: [Today's stream tags](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.github/workflows/stream.yml#L27-L29)
 [^s12]: [Refused undo steps](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/editor/undo.rs#L496-L512)
+[^s13]: [A portal removed within a minute is refunded](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L1000-L1009)
+[^s14]: [The app id check and the sign-in limit](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/tickets.rs#L240-L266)
 
 ## Related
 

@@ -28,7 +28,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0008-the-planet-and-limbo.md#L146-L170"
     title: Options and consequences
   - id: s5
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/home/world.ron#L1-L5"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/home/world.ron#L182-L185"
     title: Home today
   - id: s6
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/limbo/world.ron#L191-L203"
@@ -51,6 +51,9 @@ sources:
   - id: s12
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0024-planet-scale.md#L30-L65"
     title: Cube sphere and regions
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L41-L41"
+    title: The port Home runs on
 links:
   - rel: relates-to
     to: adr-0004-seamless-transitions
@@ -110,7 +113,7 @@ Built.
 - Home is 200 × 200 tiles.[^s5]
 - Edits past 32 m and players across the edge, left out of the decision, were built later.[^s7] Editing across the line is still refused.[^s9]
 - Planet weather sits behind a trait, so a simulation could replace the formula.[^s10]
-- Respawn points are a stub. Limbo names one destination: the yard on Home, after 5 s on request or 60 s automatically.[^s6][^s8] The record says a player with no respawn point goes to the orbit station and falls.[^s3] That is not what the settings do now.[^s6]
+- Respawn points are a stub. Limbo names one destination: the yard on Home, after 5 s on request or 60 s automatically.[^s6][^s8][^s13] The record says a player with no respawn point goes to the orbit station and falls.[^s3] That is not what the settings do now.[^s6]
 
 [ADR 0024](adr-0024-planet-scale.md), still proposed, amends the size cap, the server unit and the fall's status,[^s11] and plans a cube-sphere globe. Planets already made keep the wrapped cylinder.[^s12]
 
@@ -118,7 +121,7 @@ Built.
 [^s2]: [Planet, edges, weather, worlds as files](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0008-the-planet-and-limbo.md#L45-L116)
 [^s3]: [Limbo, spawning and the fall](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0008-the-planet-and-limbo.md#L118-L144)
 [^s4]: [Options and consequences](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0008-the-planet-and-limbo.md#L146-L170)
-[^s5]: [Home today](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/home/world.ron#L1-L5)
+[^s5]: [Home today](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/home/world.ron#L182-L185)
 [^s6]: [Limbo's respawn settings](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/limbo/world.ron#L191-L203)
 [^s7]: [As built across edges](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet.md#L197-L246)
 [^s8]: [Limbo as built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet.md#L393-L412)
@@ -126,6 +129,7 @@ Built.
 [^s10]: [The planet weather trait](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/planet/sky.rs#L1-L60)
 [^s11]: [ADR 0024 header](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0024-planet-scale.md#L1-L12)
 [^s12]: [Cube sphere and regions](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0024-planet-scale.md#L30-L65)
+[^s13]: [The port Home runs on](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L41-L41)
 
 ## Related
 

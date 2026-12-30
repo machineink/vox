@@ -70,7 +70,7 @@ The app already used the game's libraries for much of its work. What remained wa
 
 # Today
 
-- The app is **Vox Stream** (`vox_stream`, `bins/vox-stream/`). It was Block Avatar, then Vox Avatar.[^s1][^s5]
+- The app is **Vox Stream** (`vox_stream`, `bins/vox-stream/`). It was Block Avatar, then Vox Avatar.[^s1][^s2][^s5]
 - An installed copy keeps its files in `Stream` inside the Vox folder. A portable copy, or one run from source, keeps them in the program's folder if that is writable and `VOX_HOME` is not set. When the Vox folder is used, an older `Avatar` folder is renamed and older Block Avatar folders are moved in. `VOX_STREAM_HOME` overrides the choice; the two older variable names still work.[^s4]
 - The older note says the folder is `Avatar` and the crate `vox_avatar`.[^s1]
 - Bevelled characters in the game need `--bevel on`.[^s6] The old note says the measured cost was about 3 ms a frame with 21 characters on a laptop, against a 0.3 ms gate.[^s1]

@@ -45,6 +45,21 @@ sources:
   - id: s11
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/open.rs#L288-L333"
     title: When a tile gets village people
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/planet/settlements/mod.rs#L327-L330"
+    title: A site with no suitable ground is dropped
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet-settlements.md#L19-L21"
+    title: Never stored, only player edits
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/lumen/planet.ron#L16"
+    title: Lumen has none
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/moon/planet.ron#L17"
+    title: The Moon has none
+  - id: s16
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/tempest/planet.ron#L23-L24"
+    title: Tempest has none
 links:
   - rel: part-of
     to: planet-generator
@@ -80,13 +95,13 @@ x-vox-state: built
 | Village | 150 in 1000 |
 | Town | 30 in 1000 |
 
-[^s3]
+[^s1][^s3]
 
-The plan is a pure function of the seed, the tile and the planet's numbers, integers only, so every machine agrees. Sites on unsuitable ground are dropped.[^s1][^s2] Each site levels a pad and stamps its building; nothing is stored, only player edits.[^s4] A village or town is a city from the city generator, set on flat dry ground near water.[^s2]
+The plan is a pure function of the seed, the tile and the planet's numbers, integers only, so every machine agrees. Sites on unsuitable ground are dropped.[^s1][^s2][^s12] Each site levels a pad and stamps its building; nothing is stored, only player edits.[^s4][^s13] A village or town is a city from the city generator, set on flat dry ground near water.[^s2]
 
 # Where
 
-Only Home turns settlements on (`settlement_permille: 1000`, generator 5); Ember has 0.[^s3][^s10] Tiles made before are listed when the host starts and keep their old ground.[^s3][^s5] The server writes the buildings into chunks, so the planet's version did not change.[^s5]
+Only Home turns settlements on (`settlement_permille: 1000`, generator 5); Ember has 0.[^s3][^s10][^s14][^s15][^s16] Tiles made before are listed when the host starts and keep their old ground.[^s3][^s5] The server writes the buildings into chunks, so the planet's version did not change.[^s5]
 
 # Life in them
 
@@ -109,6 +124,11 @@ The design note's first line still says nothing is built. It is.[^s9][^s6]
 [^s9]: [Stale status line](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet-settlements.md#L1-L5)
 [^s10]: [Ember has none](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/ember/planet.ron#L14)
 [^s11]: [When a tile gets village people](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/open.rs#L288-L333)
+[^s12]: [A site with no suitable ground is dropped](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/planet/settlements/mod.rs#L327-L330)
+[^s13]: [Never stored, only player edits](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet-settlements.md#L19-L21)
+[^s14]: [Lumen has none](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/lumen/planet.ron#L16)
+[^s15]: [The Moon has none](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/moon/planet.ron#L17)
+[^s16]: [Tempest has none](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/tempest/planet.ron#L23-L24)
 
 ## Related
 

@@ -16,7 +16,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-link/src/lib.rs#L1-L12"
     title: Purpose
   - id: s2
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-link/src/lib.rs#L47-L111"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-link/src/lib.rs#L23-L111"
     title: The Dial trait and the Link handle
   - id: s3
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-link/src/lib.rs#L113-L207"
@@ -78,7 +78,7 @@ links:
 The crate's own description names only the first two; the neighbour link is a third user.[^s4][^s7]
 
 [^s1]: [Purpose](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-link/src/lib.rs#L1-L12)
-[^s2]: [The Dial trait and the Link handle](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-link/src/lib.rs#L47-L111)
+[^s2]: [The Dial trait and the Link handle](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-link/src/lib.rs#L23-L111)
 [^s3]: [The connect and reconnect loop](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-link/src/lib.rs#L113-L207)
 [^s4]: [Dependencies](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-link/Cargo.toml)
 [^s5]: [The world client's dial](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/client/link.rs#L90-L120)

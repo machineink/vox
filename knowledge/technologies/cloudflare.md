@@ -46,6 +46,15 @@ sources:
   - id: s11
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/cloudflare-setup.sh#L77-L78"
     title: The script turns both rewriters off
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L78-L80"
+    title: The API, auth, world and OAuth metadata paths
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/ports.ts#L7-L8"
+    title: The MCP paths
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L471-L475"
+    title: Hosting Vox yourself
 links:
   - rel: derived-from
     to: host-on-cloudflare-containers
@@ -74,7 +83,7 @@ links:
 
 | Product | Use |
 | --- | --- |
-| Workers | `vox-edge` serves the site and assets, has routes for vox.fail and vox.directory (no live check of vox.directory is recorded), and passes `/api/`, `/auth/`, `/w/`, `/mcp` and the OAuth metadata paths on[^s1][^s2][^s9] |
+| Workers | `vox-edge` serves the site and assets, has routes for vox.fail and vox.directory (no live check of vox.directory is recorded), and passes `/api/`, `/auth/`, `/w/`, `/mcp` and the OAuth metadata paths on[^s1][^s2][^s9][^s12][^s13] |
 | Durable Objects | `VoxServers` starts, watches and relays to the container[^s2][^s3] |
 | Containers | One container with the directory, `vox-host` and Litestream[^s1][^s2] |
 | R2 | Database replicas, downloads, packs, support bundles, debug symbols[^s2][^s8] |
@@ -88,7 +97,7 @@ links:
 - A Worker file may be at most 25 MiB, so the browser client ships compressed.[^s4]
 - `VOX_SHARDS` is `1`: one container. More shards are possible and off.[^s2]
 
-Cloudflare Tunnel is only used for self-hosting, not by vox.fail.[^s7]
+Cloudflare Tunnel is only used for self-hosting, not by vox.fail.[^s7][^s14]
 
 # Zone settings that must stay
 
@@ -108,6 +117,9 @@ Cloudflare Tunnel is only used for self-hosting, not by vox.fail.[^s7]
 [^s9]: [Paths that go to the container](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L789)
 [^s10]: [Zone settings that must stay](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L428-L440)
 [^s11]: [The script turns both rewriters off](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/cloudflare-setup.sh#L77-L78)
+[^s12]: [The API, auth, world and OAuth metadata paths](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L78-L80)
+[^s13]: [The MCP paths](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/ports.ts#L7-L8)
+[^s14]: [Hosting Vox yourself](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L471-L475)
 
 ## Related
 

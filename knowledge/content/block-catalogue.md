@@ -31,8 +31,11 @@ sources:
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/assets/blocks/materials/CREDITS.md
     title: Credits, all CC0
   - id: s7
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/pack_official.sh#L17-L19"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/pack_official.sh#L19-L21"
     title: The block tiles and materials are packed
+  - id: s8
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/packs/vox.signed
+    title: The signed manifest lists the block textures
 links:
   - rel: derived-from
     to: block-catalogue-and-resource-packs
@@ -90,7 +93,7 @@ links:
 
 One photo texture covers 1 m, which is 4 x 4 blocks.[^s4] Every material is CC0 1.0: from ambientCG, derived as a variant of another, or made by the project from noise. The manifest records the origin of each.[^s5][^s6] Names are Vox's own, never another game's.[^s4]
 
-The textures ship in a signed pack; see [the official pack](official-pack.md).[^s7]
+The textures ship in a signed pack; see [the official pack](official-pack.md).[^s7][^s8]
 
 [^s1]: [The base blocks](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/blocks.json)
 [^s2]: [Shape families and the blocks that take them](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/shapes.json)
@@ -98,7 +101,8 @@ The textures ship in a signed pack; see [the official pack](official-pack.md).[^
 [^s4]: [Owner decisions on sources, names and ids](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/block-catalogue.md#L37-L77)
 [^s5]: [Where each material comes from](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/materials/sources.json)
 [^s6]: [Credits, all CC0](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/assets/blocks/materials/CREDITS.md)
-[^s7]: [The block tiles and materials are packed](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/pack_official.sh#L17-L19)
+[^s7]: [The block tiles and materials are packed](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/pack_official.sh#L19-L21)
+[^s8]: [The signed manifest lists the block textures](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/packs/vox.signed)
 
 ## Related
 

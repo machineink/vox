@@ -56,11 +56,14 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/detail.rs#L105-L300"
     title: Detail profiles
   - id: s15
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/load-performance.md#L1-L64"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/load-performance.md#L1-L78"
     title: Loading measurements, 2026-12-07
   - id: s16
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/render-hot-path.md
     title: Meshing costs, 2026-11-27
+  - id: s17
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/blocks.rs#L891-L894"
+    title: GPU-only upload for glass and flames
 links:
   - rel: part-of
     to: vox-world
@@ -111,7 +114,7 @@ The client draws the voxel world from chunk meshes. Each chunk's mesh is made by
 | Water | 48 bytes, no tangents | casts no shadow |
 | Flame | standard | GPU copy only |
 
-The table follows the upload code.[^s5][^s6][^s7][^s8] A packed vertex holds the position, a material slot, the face with its shading and "mood" bits (char, snow, wet, charged), and a light byte.[^s6]
+The table follows the upload code.[^s5][^s6][^s7][^s8][^s9][^s17] A packed vertex holds the position, a material slot, the face with its shading and "mood" bits (char, snow, wet, charged), and a light byte.[^s6]
 
 Block faces are drawn from material texture arrays, one texture per metre, with parallax occlusion mapping. The same shader adds wetness, rain puddles and ground relief. Lighting, shadows and fog are Bevy's standard ones.[^s9]
 
@@ -150,8 +153,9 @@ Older notes said the sky dome hid everything past 450 m and that meshing ran on 
 [^s12]: [Where the far march pass runs](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/far_march.rs#L430-L445)
 [^s13]: [Shadow cascades fitted to the camera](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/shadows.rs#L1-L22)
 [^s14]: [Detail profiles](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/detail.rs#L105-L300)
-[^s15]: [Loading measurements, 2026-12-07](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/load-performance.md#L1-L64)
+[^s15]: [Loading measurements, 2026-12-07](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/load-performance.md#L1-L78)
 [^s16]: [Meshing costs, 2026-11-27](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/render-hot-path.md)
+[^s17]: [GPU-only upload for glass and flames](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/blocks.rs#L891-L894)
 
 ## Related
 

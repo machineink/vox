@@ -41,7 +41,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/witness.rs#L1-L12"
     title: Witness tokens
   - id: s10
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/help/accounts.md#L30-L45"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/help/accounts.md#L29-L35"
     title: Name rules
   - id: s11
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/names.rs#L1-L20"
@@ -53,7 +53,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L38-L65"
     title: Secrets
   - id: s14
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/social.rs#L90-L130"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/social.rs#L1-L8"
     title: Steam and Discord flow
   - id: s15
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/oauth.rs#L1-L4"
@@ -61,6 +61,12 @@ sources:
   - id: s16
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L178-L215"
     title: Mail token and OAuth keys
+  - id: s17
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/passkeys.rs#L44-L44"
+    title: Most passkeys per account
+  - id: s18
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L520-L522"
+    title: Secrets stay out of the repository
 links:
   - rel: derived-from
     to: adr-0011-accounts-and-names
@@ -91,7 +97,7 @@ x-vox-state: built
 
 - A name and password (Argon2; 8 to 128 characters).[^s3]
 - Steam or Discord in the browser.[^s14][^s1]
-- A passkey, when the operators set a relying party id; at most 16.[^s2]
+- A passkey, when the operators set a relying party id; at most 16.[^s2][^s17]
 - A Steam ticket from the game or launcher, off unless the publisher key and app ids are set.[^s8]
 
 One account can hold several. Linking happens while signed in, never merges two accounts, and the last way in cannot be removed.[^s1][^s2] Google and Apple are not built. Password sign-in is to be retired later.[^s12]
@@ -117,7 +123,7 @@ Built but off by default: verified email before playing, an age gate (birth mont
 
 # Kinds of secret
 
-The directory's signing key, the world secret, sign-in site ids, secrets and API keys, a GitHub report token, OAuth signing keys and client lists, a mail token, and Litestream's R2 keys. Changing the signing key signs everyone out. Values never go in the repository.[^s13][^s16]
+The directory's signing key, the world secret, sign-in site ids, secrets and API keys, a GitHub report token, OAuth signing keys and client lists, a mail token, and Litestream's R2 keys. Changing the signing key signs everyone out. Values never go in the repository.[^s13][^s16][^s18]
 
 [^s1]: [Linked sign-in methods](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/identities.rs#L1-L12)
 [^s2]: [Passkeys](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/passkeys.rs#L1-L24)
@@ -128,13 +134,15 @@ The directory's signing key, the world secret, sign-in site ids, secrets and API
 [^s7]: [Pairing from a phone](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/pairing.rs#L1-L22)
 [^s8]: [Steam tickets](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/tickets.rs#L1-L10)
 [^s9]: [Witness tokens](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/witness.rs#L1-L12)
-[^s10]: [Name rules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/help/accounts.md#L30-L45)
+[^s10]: [Name rules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/help/accounts.md#L29-L35)
 [^s11]: [Tags and the unused rename ladder](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/names.rs#L1-L20)
 [^s12]: [What is built of accounts](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/vox-directory-build.md#L95-L170)
 [^s13]: [Secrets](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L38-L65)
-[^s14]: [Steam and Discord flow](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/social.rs#L90-L130)
+[^s14]: [Steam and Discord flow](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/social.rs#L1-L8)
 [^s15]: [Apps use tokens, not sessions](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/oauth.rs#L1-L4)
 [^s16]: [Mail token and OAuth keys](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L178-L215)
+[^s17]: [Most passkeys per account](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/passkeys.rs#L44-L44)
+[^s18]: [Secrets stay out of the repository](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L520-L522)
 
 ## Related
 

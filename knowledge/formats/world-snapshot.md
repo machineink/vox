@@ -14,8 +14,8 @@ generated:
 status: stable
 sources:
   - id: s1
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/zone.rs#L1-L40"
-    title: Zone blob layout and hash
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/zone.rs#L1-L62"
+    title: Zone blob layout, hash and written version
   - id: s2
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/zone.rs#L63-L79"
     title: Zone caps
@@ -110,7 +110,7 @@ Older notes give zones as 256 m; that was at 0.5 m blocks.[^s13][^s1] The magic 
 
 vox.fail runs `vox-host` with `--no-snapshots`: the container's disk is lost at restart, and [Litestream's copy](../services/litestream-backup.md) is the history.[^s9] So none of this restores a world on vox.fail.[^s9]
 
-[^s1]: [Zone blob layout and hash](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/zone.rs#L1-L40)
+[^s1]: [Zone blob layout, hash and written version](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/zone.rs#L1-L62)
 [^s2]: [Zone caps](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/zone.rs#L63-L79)
 [^s3]: [Region blob](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/region.rs#L1-L35)
 [^s4]: [Store, manifests, retention](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/store.rs#L1-L21)

@@ -97,7 +97,7 @@ The design states the choices but gives few reasons for leaving the tunnel host.
 - Each start writes the signing key from a secret, restores the databases from R2, then runs the servers under Litestream.[^s5]
 - Shards are built but off (`VOX_SHARDS` is `1`).[^s4]
 - A release builds the image and deploys with Wrangler. A running container keeps its old image until it sleeps.[^s6]
-- Cold start and the cost of a real month are not recorded.[^s1] Litestream streams every database, and the start script restores `bags.db` and each listed planet tile from R2.[^s20][^s11] But the 0.9.3 state note still carries an older warning that no backup of the planet tile's database was found there, so planet edits may not survive a restart (see [the risk](../risks/risk-planet-edits-not-backed-up.md)). No record shows either restore checked on the live site.[^s9]
+- Cold start and the cost of a real month are not recorded.[^s1][^s8] Litestream streams every database, and the start script restores `bags.db` and each listed planet tile from R2.[^s20][^s11] But the 0.9.3 state note still carries an older warning that no backup of the planet tile's database was found there, so planet edits may not survive a restart (see [the risk](../risks/risk-planet-edits-not-backed-up.md)). No record shows either restore checked on the live site.[^s9]
 
 The [edge Worker](../apps/edge-worker.md) and [deploy steps](../playbooks/deploy-vox-fail.md) have their own notes.[^s6]
 

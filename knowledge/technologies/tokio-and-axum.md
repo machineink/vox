@@ -32,7 +32,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/main.rs#L378-L391"
     title: The host's listener
   - id: s7
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-relay/src/main.rs#L10-L27"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-relay/src/main.rs#L1-L16"
     title: The relay's listen address
   - id: s8
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-mcp/Cargo.toml#L6-L19"
@@ -52,6 +52,15 @@ sources:
   - id: s13
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/neighbours.rs#L1-L9"
     title: Neighbour links dial with vox-link
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-relay/Cargo.toml#L6-L12"
+    title: Relay dependencies
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/Cargo.toml#L35-L35"
+    title: The desktop client's world crate uses vox-link
+  - id: s16
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/Cargo.toml#L12-L12"
+    title: Vox Stream uses vox-link
 links:
   - rel: relates-to
     to: rust
@@ -84,12 +93,12 @@ tokio is the async runtime and axum the web framework of the server programs. Bo
 | `vox-server` | axum with `ws`, tokio, blocking reqwest for the pack fetcher[^s2] |
 | `vox-host` | axum with `ws`, tokio, reqwest[^s3] |
 | `vox-directory` | axum, tower-http (`fs`), tokio, reqwest[^s4] |
-| `vox-relay` | axum with `ws`, tokio[^s7] |
+| `vox-relay` | axum with `ws`, tokio[^s14] |
 | `vox-mcp` | axum, tokio, reqwest[^s8] |
 
 # Without a runtime
 
-Vox Stream uses `tiny_http` for its pages, `ureq` for HTTP calls and blocking `tungstenite` for WebSockets.[^s10] `vox-link` keeps a WebSocket open on its own thread and reconnects with backoff from 0.5 s doubling to 10 s; the desktop client, Vox Stream and the world server's links to neighbouring worlds use it.[^s9][^s13]
+Vox Stream uses `tiny_http` for its pages, `ureq` for HTTP calls and blocking `tungstenite` for WebSockets.[^s10] `vox-link` keeps a WebSocket open on its own thread and reconnects with backoff from 0.5 s doubling to 10 s; the desktop client, Vox Stream and the world server's links to neighbouring worlds use it.[^s9][^s13][^s15][^s16]
 
 # Behaviour to keep
 
@@ -106,13 +115,16 @@ Reqwest and tungstenite are built with rustls, so the builds need no system Open
 [^s4]: [Directory dependencies](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/Cargo.toml#L16-L37)
 [^s5]: [Listening, Nagle off, graceful shutdown](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/main.rs#L209-L247)
 [^s6]: [The host's listener](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/src/main.rs#L378-L391)
-[^s7]: [The relay's listen address](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-relay/src/main.rs#L10-L27)
+[^s7]: [The relay's listen address](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-relay/src/main.rs#L1-L16)
 [^s8]: [vox-mcp dependencies](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-mcp/Cargo.toml#L6-L19)
 [^s9]: [WebSocket on its own thread](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-link/src/lib.rs#L1-L12)
 [^s10]: [Vox Stream's HTTP and WebSocket libraries](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/Cargo.toml#L20-L30)
 [^s11]: [World message size cap](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L370)
 [^s12]: [Relay message size cap](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-relay/src/lib.rs#L52)
 [^s13]: [Neighbour links dial with vox-link](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/neighbours.rs#L1-L9)
+[^s14]: [Relay dependencies](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-relay/Cargo.toml#L6-L12)
+[^s15]: [The desktop client's world crate uses vox-link](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/Cargo.toml#L35-L35)
+[^s16]: [Vox Stream uses vox-link](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/Cargo.toml#L12-L12)
 
 ## Related
 

@@ -35,7 +35,7 @@ sources:
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/core-without-bevy.md
     title: The older note on why it has no engine
   - id: s8
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/Cargo.toml
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/Cargo.toml#L44-L44"
     title: The launcher uses it
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/entity.rs#L1-L5"
@@ -55,6 +55,12 @@ sources:
   - id: s14
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/architecture/vox-core.md#L13-L29"
     title: The older crate note
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/Cargo.toml#L11-L11"
+    title: The world host uses it
+  - id: s16
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-pack/Cargo.toml#L8-L8"
+    title: A tool that uses it
 links:
   - rel: derived-from
     to: engine-free-core
@@ -108,7 +114,7 @@ It uses [vox-art](vox-art.md) for plant shapes, plus serde, postcard, Ed25519, b
 
 ## Who uses it
 
-The world server and host, the clients, Vox Stream, the directory, the launcher, the tools and the other world crates ([vox-format](vox-format.md), [vox-graph](vox-graph.md), [vox-world](vox-world.md)).[^s4][^s5][^s8]
+The world server and host, the clients, Vox Stream, the directory, the launcher, the tools and the other world crates ([vox-format](vox-format.md), [vox-graph](vox-graph.md), [vox-world](vox-world.md)).[^s4][^s5][^s8][^s15][^s16]
 
 [^s1]: [Module list](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/lib.rs#L1-L103)
 [^s2]: [Dependencies and description](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/Cargo.toml)
@@ -117,13 +123,15 @@ The world server and host, the clients, Vox Stream, the directory, the launcher,
 [^s5]: [Dependency direction](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L89-L96)
 [^s6]: [Protocol version](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L76-L81)
 [^s7]: [The older note on why it has no engine](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/core-without-bevy.md)
-[^s8]: [The launcher uses it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/Cargo.toml)
+[^s8]: [The launcher uses it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/Cargo.toml#L44-L44)
 [^s9]: [Entity variant order](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/entity.rs#L1-L5)
 [^s10]: [Trigger variant order](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/trigger.rs#L7-L8)
 [^s11]: [Block state kind numbers](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/state.rs#L10-L28)
 [^s12]: [Combat event order](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire/combat.rs#L28-L30)
 [^s13]: [Agent act order](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire/agents.rs#L69-L71)
 [^s14]: [The older crate note](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/architecture/vox-core.md#L13-L29)
+[^s15]: [The world host uses it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/Cargo.toml#L11-L11)
+[^s16]: [A tool that uses it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-pack/Cargo.toml#L8-L8)
 
 ## Related
 

@@ -38,6 +38,9 @@ sources:
   - id: s8
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/planet/village_tests.rs#L55-L112"
     title: Generator 5's ground and village pins
+  - id: s9
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/home/planet.ron#L23-L27"
+    title: Home uses generator 5
 links:
   - rel: relates-to
     to: planet-generator
@@ -68,7 +71,7 @@ A planet tile stores only the blocks that differ from generation.[^s7] If two ma
 
 # The gap
 
-CI does not run the WebAssembly comparison. It only checks that the browser client compiles.[^s4] I found no check of the hashes on ARM64.[^s4] The WebAssembly script does not compare generator 5's villages, which Home uses; only a native test pins them.[^s3][^s8]
+CI does not run the WebAssembly comparison. It only checks that the browser client compiles.[^s4] I found no check of the hashes on ARM64.[^s4] The WebAssembly script does not compare generator 5's villages, which Home uses; only a native test pins them.[^s3][^s8][^s9]
 
 # Why M2 raises it
 
@@ -86,6 +89,7 @@ Run `wasm_golden.sh` in CI when `vox-core` changes, and run the golden test on a
 [^s6]: [Generator versions stay in the client](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0024-planet-scale.md#L65-L66)
 [^s7]: [Only changed blocks are stored](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet.md#L173-L174)
 [^s8]: [Generator 5's ground and village pins](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/planet/village_tests.rs#L55-L112)
+[^s9]: [Home uses generator 5](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/home/planet.ron#L23-L27)
 
 ## Related
 

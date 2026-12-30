@@ -97,7 +97,7 @@ State is cleared when the block changes.[^s1] The sim tick is 500 ms. Rules use 
 
 # Fire
 
-Fire starts when a player places a `fire` block against something flammable, when lightning strikes, or when a charged block sets a neighbour alight.[^s8][^s9] The `fire` block itself is an inert hearth. Fire spreads to neighbours by temperature, wind and humidity, never into a plot its igniter cannot build in. Charred blocks do not catch again. Rain of 0.5 mm/h or more on an exposed cell puts it out. Leaves burn away; logs and planks stay, charred.[^s4] At most 16,384 cells burn and 256 spread per tick (`--fire-cap`).[^s2][^s7]
+Fire starts when a player places a `fire` block against something flammable, when lightning strikes, or when a charged block sets a neighbour alight.[^s4][^s8][^s9] The `fire` block itself is an inert hearth. Fire spreads to neighbours by temperature, wind and humidity, never into a plot its igniter cannot build in. Charred blocks do not catch again. Rain of 0.5 mm/h or more on an exposed cell puts it out. Leaves burn away; logs and planks stay, charred.[^s4] At most 16,384 cells burn and 256 spread per tick (`--fire-cap`).[^s2][^s7]
 
 # Snow and wetness
 

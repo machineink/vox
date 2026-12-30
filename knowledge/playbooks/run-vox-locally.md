@@ -18,6 +18,9 @@ sources:
   - id: s2
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/dev/play-local.sh
     title: The local script
+  - id: s3
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/development.md#L52-L57"
+    title: Building the browser game and the site
 links:
   - rel: relates-to
     to: vox-host
@@ -69,7 +72,7 @@ cargo run --release -p vox-directory -- --listen 127.0.0.1:7700
 
 # The site
 
-`tools/dev/build_web.sh` builds the browser game, then `bun install` and `(cd apps/site && bun run build)` build the pages. `play-local.sh` serves no site, so `/edit` is not started.[^s1][^s2]
+`tools/dev/build_web.sh` builds the browser game, then `bun install` and `(cd apps/site && bun run build)` build the pages. `play-local.sh` serves no site, so `/edit` is not started.[^s3][^s2]
 
 # It worked if
 
@@ -77,6 +80,7 @@ The client opens in Limbo and a doorway takes you to another world. There is no 
 
 [^s1]: [Set up and running](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/development.md#L6-L48)
 [^s2]: [The local script](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/dev/play-local.sh)
+[^s3]: [Building the browser game and the site](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/development.md#L52-L57)
 
 ## Related
 

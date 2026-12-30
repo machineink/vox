@@ -55,6 +55,9 @@ sources:
   - id: s14
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/urn.rs#L136-L186"
     title: Which types the resolver answers for
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/sessions.rs#L36-L36"
+    title: Longest session
 links:
   - rel: derived-from
     to: adr-0012-workspaces-roles-and-visibility
@@ -115,7 +118,7 @@ Grants cover `world.launch`, `world.join`, `world.fork` and `sessions.concurrent
 
 # Sessions and invites
 
-A content manager pins a world snapshot to a draft. A session is a private copy of a live release, up to 4 hours, joined by ticket only.[^s7] Invite links (`/i/<token>`) let someone into a workspace, a group or a session; only a hash is stored.[^s8]
+A content manager pins a world snapshot to a draft. A session is a private copy of a live release, up to 4 hours, joined by ticket only.[^s7][^s15] Invite links (`/i/<token>`) let someone into a workspace, a group or a session; only a hash is stored.[^s8]
 
 The production host flags have no `--releases` folder and no snapshots, so pinning, and so sessions from releases, does not work on vox.fail as deployed. The design says pins wait on R2.[^s9][^s10][^s11]
 
@@ -139,6 +142,7 @@ An [MCP server](../programs/vox-mcp.md) is built, with five read tools and one t
 [^s12]: [Third-party clients](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/oauth.rs#L9-L13)
 [^s13]: [MCP tools](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-mcp/src/tools.rs#L22-L71)
 [^s14]: [Which types the resolver answers for](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/urn.rs#L136-L186)
+[^s15]: [Longest session](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/sessions.rs#L36-L36)
 
 ## Related
 

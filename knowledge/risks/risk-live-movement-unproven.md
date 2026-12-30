@@ -32,6 +32,9 @@ sources:
   - id: s6
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L1-L58"
     title: vox.fail's host flags
+  - id: s7
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/dev/walk_gate.sh#L8-L9"
+    title: The gate runs in shadow mode, with authority off
 links:
   - rel: relates-to
     to: authoritative-movement
@@ -62,9 +65,9 @@ With the server deciding movement, a difference between its walk and the client'
 # Evidence
 
 - `--authoritative-moves` is on unless set to `off`. vox.fail's host flags do not set it, so it is on there.[^s1][^s6]
-- The gate runs used a real desktop client with keys pressed by a script, on one machine. On 0.9.2, 10 runs in a row in shadow mode matched exactly.[^s2]
+- The gate runs used a real desktop client with keys pressed by a script, on one machine. On 0.9.2, 10 runs in a row in shadow mode matched exactly.[^s2][^s7]
 - With the server in charge, a signed-in client on 0.9.2 walked across worlds in 7 runs with no snap, worst 0.075 m. With 0.9.1 on one side or both, 3 of 4 runs had one snap; the logged one was 28 m.[^s2]
-- Authoritative movement over a real network on vox.fail is listed as unverified.[^s3] Nobody has yet played signed in on the live site to test it.[^s3]
+- Authoritative movement over a real network on vox.fail is listed as unverified.[^s3] There is no record of a signed-in player testing it on the live site.[^s3]
 - At 0.9.3, players on a neighbouring planet tile can still nudge a player out of step (`vox-6p9`).[^s5]
 
 # What limits it
@@ -81,6 +84,7 @@ A signed-in person plays on vox.fail for some minutes, over Home, into the crypt
 [^s4]: [The fallback flag](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.0.md#L33-L35)
 [^s5]: [Known issues at 0.9.3](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.3.md#L26-L30)
 [^s6]: [vox.fail's host flags](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args#L1-L58)
+[^s7]: [The gate runs in shadow mode, with authority off](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/dev/walk_gate.sh#L8-L9)
 
 ## Related
 

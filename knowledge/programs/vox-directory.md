@@ -52,6 +52,12 @@ sources:
   - id: s13
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L272-L281"
     title: Who may reach /api/world/ from outside
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/lib.rs#L134-L136"
+    title: The database is a SQLite file
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L773-L775"
+    title: Internal paths answer 404
 links:
   - rel: depends-on
     to: vox-format
@@ -101,7 +107,7 @@ links:
 
 # What it is for
 
-`vox-directory` is where people sign in, make a character and go into a world. It keeps everything in one SQLite database and serves the site's JSON API and the site's files (`--web` picks the folder).[^s1][^s2][^s3] It depends on `vox-core`, `vox-support`, `vox-format`, `vox-dist` and `vox-oauth`.[^s8]
+`vox-directory` is where people sign in, make a character and go into a world. It keeps everything in one SQLite database and serves the site's JSON API and the site's files (`--web` picks the folder).[^s1][^s2][^s3][^s14] It depends on `vox-core`, `vox-support`, `vox-format`, `vox-dist` and `vox-oauth`.[^s8]
 
 # Parts
 
@@ -121,7 +127,7 @@ A launch token is signed with the directory's Ed25519 key and lasts 24 hours. A 
 
 # Worlds
 
-World servers share `VOX_WORLD_SECRET` with it. They report who is present, fetch plots and portals, and ask for travel tickets under `/api/world/`.[^s3][^s4] The edge Worker answers 404 for that path from outside, except to a caller with the world secret when there is more than one shard.[^s13]
+World servers share `VOX_WORLD_SECRET` with it. They report who is present, fetch plots and portals, and ask for travel tickets under `/api/world/`.[^s2][^s3][^s4] The edge Worker answers 404 for that path from outside, except to a caller with the world secret when there is more than one shard.[^s13][^s15]
 
 # OAuth
 
@@ -144,6 +150,8 @@ It listens on `127.0.0.1:7700` by default and writes `directory.key.pub` beside 
 [^s11]: [Password sign-up](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/routes.rs#L55-L75)
 [^s12]: [Support bundle admission](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/support.rs#L1-L19)
 [^s13]: [Who may reach /api/world/ from outside](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L272-L281)
+[^s14]: [The database is a SQLite file](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/lib.rs#L134-L136)
+[^s15]: [Internal paths answer 404](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L773-L775)
 
 ## Related
 

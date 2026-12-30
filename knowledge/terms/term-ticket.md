@@ -27,6 +27,9 @@ sources:
   - id: s5
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/connection.rs#L113-L126"
     title: A tickets-only world refuses sign-in tokens
+  - id: s6
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/auth.rs#L183-L187"
+    title: Checking a ticket
 links:
   - rel: relates-to
     to: launch-tokens-and-tickets
@@ -55,7 +58,7 @@ It carries the sign-in claims (account, name, character), the world id, the arri
 
 # Checks
 
-The world checks the signature with the directory's public key, without calling it, then the world name and the time. It remembers the number until the ticket expires and refuses a second use.[^s2][^s3]
+The world checks the signature with the directory's public key, without calling it, then the world name and the time.[^s6][^s1] It remembers the number until the ticket expires and refuses a second use.[^s3]
 
 # Not the same as
 
@@ -74,6 +77,7 @@ The client sends its day token only to the host it started on; through a doorway
 [^s3]: [A ticket is used once](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/connection.rs#L152-L165)
 [^s4]: [How the client uses them](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L134-L139)
 [^s5]: [A tickets-only world refuses sign-in tokens](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/connection.rs#L113-L126)
+[^s6]: [Checking a ticket](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/auth.rs#L183-L187)
 
 ## Related
 

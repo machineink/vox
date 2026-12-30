@@ -51,6 +51,9 @@ sources:
   - id: s13
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/site.rs#L33-L37"
     title: Gate settings and their defaults
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/vox-directory-handoff.md#L38-L48"
+    title: How the issuer moves to vox.directory
 links:
   - rel: relates-to
     to: adr-0009-vox-directory
@@ -94,7 +97,7 @@ The fetch of an app's document is a request to an address a stranger chose, so i
 
 # Today
 
-The old note said token introspection (A7) was not built. It is now built, and off until an operator lists an API.[^s1][^s8] Passkeys and the move of worlds and structures into workspaces were also open then and are built now.[^s1][^s10][^s11]
+The old note said token introspection (A7) was not built. It is now built, and off until an operator lists an API.[^s1][^s8][^s11] Passkeys and the move of worlds and structures into workspaces were also open then and are built now.[^s1][^s10][^s11]
 
 Still open for the owner:[^s11]
 
@@ -102,7 +105,7 @@ Still open for the owner:[^s11]
 - EU consent ages: the list is empty and everyone's least age is 13.[^s5]
 - The alpha quota gap: anyone can make a workspace, so with the gate on every account can issue codes.[^s9]
 - How to read the ADR's level drop, before the ladder replaces the 30-day wait.[^s7]
-- Moving the issuer to vox.directory, Google and Apple credentials, the passkey relying party and retiring passwords.[^s11]
+- Moving the issuer to vox.directory, Google and Apple credentials, the passkey relying party and retiring passwords.[^s1][^s11][^s14]
 
 [^s1]: [Old note: the choices and what was left to the owner](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/vox-directory-build-choices-2026-12-07.md)
 [^s2]: [Guarded fetch of client metadata](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/cimd.rs#L1-L22)
@@ -117,6 +120,7 @@ Still open for the owner:[^s11]
 [^s11]: [What waits on the owner](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/vox-directory-handoff.md#L21-L36)
 [^s12]: [What each refusal says](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/routes.rs#L86-L90)
 [^s13]: [Gate settings and their defaults](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/site.rs#L33-L37)
+[^s14]: [How the issuer moves to vox.directory](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/vox-directory-handoff.md#L38-L48)
 
 ## Related
 

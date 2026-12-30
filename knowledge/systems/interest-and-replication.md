@@ -48,6 +48,9 @@ sources:
   - id: s12
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world.rs#L379-L388"
     title: Watchers get no names
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/interest.rs#L271-L286"
+    title: A player's own edit is always sent
 links:
   - rel: part-of
     to: vox-server
@@ -71,7 +74,7 @@ x-vox-state: built
 
 # Chunks and edits
 
-A client that sends a `View` gets chunks within its radius. A client that never sends one gets everything.[^s1] An edit goes to a player who holds the chunk, or who has it in view and is not still waiting for it whole. A player always gets the answer to their own edit.[^s2][^s3] Watchers follow the same rule. See [chunk streaming](chunk-streaming.md).[^s3]
+A client that sends a `View` gets chunks within its radius. A client that never sends one gets everything.[^s1] An edit goes to a player who holds the chunk, or who has it in view and is not still waiting for it whole. A player always gets the answer to their own edit.[^s2][^s3][^s13] Watchers follow the same rule. See [chunk streaming](chunk-streaming.md).[^s3]
 
 # Poses
 
@@ -116,6 +119,7 @@ Names are not sent to watchers.[^s12]
 [^s10]: [Default voice radius](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/config.rs#L238-L238)
 [^s11]: [Combat send ranges](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/combat.rs#L36-L46)
 [^s12]: [Watchers get no names](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world.rs#L379-L388)
+[^s13]: [A player's own edit is always sent](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/interest.rs#L271-L286)
 
 ## Related
 

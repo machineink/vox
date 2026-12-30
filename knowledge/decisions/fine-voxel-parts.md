@@ -38,7 +38,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/pub_firefighter.py#L331-L364"
     title: Later fine parts
   - id: s9
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_animals.py#L887-L888"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_animals.py#L875-L888"
     title: Pub's head is built at 1.25 cm
 links:
   - rel: relates-to
@@ -90,7 +90,7 @@ Vox Stream and the game client share the code.[^s3] Pub and his firefighter outf
 [^s6]: [The Brain's build and fluid colour](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_animals.py#L662-L675)
 [^s7]: [The 8 MB model limit](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/review/avatar_pr.py#L128-L129)
 [^s8]: [Later fine parts](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/pub_firefighter.py#L331-L364)
-[^s9]: [Pub's head is built at 1.25 cm](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_animals.py#L887-L888)
+[^s9]: [Pub's head is built at 1.25 cm](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_animals.py#L875-L888)
 
 ## Related
 

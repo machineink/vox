@@ -55,6 +55,9 @@ sources:
   - id: s14
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/movement.rs#L22-L22"
     title: Step rate
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L776-L779"
+    title: The Moved message
 links:
   - rel: derived-from
     to: authoritative-moves-on-by-default
@@ -92,7 +95,7 @@ x-vox-state: built
 
 # What it does
 
-The client sends numbered move commands (`Input`, at most 16 per message). Each fast [tick](world-tick.md) the server steps its own copy of the body with `vox_core::movement`, the same step the client predicts with, at 60 steps a second. It then sends `Moved` with the last command number, place and speeds, and writes that place into the pose others receive.[^s1][^s4][^s13][^s14]
+The client sends numbered move commands (`Input`, at most 16 per message). Each fast [tick](world-tick.md) the server steps its own copy of the body with `vox_core::movement`, the same step the client predicts with, at 60 steps a second. It then sends `Moved` with the last command number, place and speeds, and writes that place into the pose others receive.[^s1][^s4][^s13][^s14][^s15]
 
 It is on by default (`--authoritative-moves on`); `off` goes back to trusting poses.[^s5]
 
@@ -102,8 +105,8 @@ Nobody is owned by the server with `--trust-moves` or with the flag off. Witness
 
 # Rules
 
-- **Step bank.** Commands are spent against the server's clock: 60 steps a second plus 6 spare, up to 30 in the first 5 s after arrival. A backlog of more than 12 past the bank is dropped, and at most 120 wait.[^s2][^s3]
-- **Walk gate on poses.** A body is stepped only while the player shows a new, readable pose within 0.25 s. So nobody walks on unseen.[^s1]
+- **Step bank.** Commands are spent against the server's clock: 60 steps a second plus 6 spare, up to 30 in the first 5 s after arrival. A backlog of more than 12 past the bank is dropped, and at most 120 wait.[^s2][^s3][^s14]
+- **Walk gate on poses.** A body is stepped only while the player shows a new, readable pose within 0.25 s. So nobody walks on unseen.[^s1][^s3]
 - **Felt pushes.** The client reports, behind its pose, the push it felt at each step. The server uses it if some body was near enough, on the same level and on the right side, within the last 0.8 s. Older clients get fixed-lag estimates.[^s2][^s3][^s8]
 - **Outer check.** The older distance budget still judges the simulated places once a second.[^s1][^s3]
 - **Corrections.** A pose out of bounds is dropped for an owned player, with no `Correct`. The client ignores an error under 5 cm and blends one up to 2 m.[^s2][^s6]
@@ -122,7 +125,7 @@ Release 0.9.3 says a step or two is still, rarely, lost on arrival.[^s11]
 
 # Evidence
 
-On 0.9.2, 10 scripted 150 s runs on Home in shadow mode (authority off) read a difference of 0 m. With authority on, a signed-in client crossed worlds in 7 runs with no snap and a worst difference of 0.075 m, on arriving in orbit, where the server also dropped 10 to 12 commands each time. These were tests on one machine.[^s1][^s9][^s10] Movement over a real network on vox.fail is listed as unverified: nobody has yet played it signed in there.[^s12]
+On 0.9.2, 10 scripted 150 s runs on Home in shadow mode (authority off) read a difference of 0 m. With authority on, a signed-in client crossed worlds in 7 runs with no snap and a worst difference of 0.075 m, on arriving in orbit, where the server also dropped 10 to 12 commands each time. These were tests on one machine.[^s1][^s9][^s10] Movement over a real network on vox.fail is listed as unverified: there is no record of anyone playing signed in there.[^s12]
 
 [^s1]: [Design, flag, gate and open gaps](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/walk.rs#L1-L44)
 [^s2]: [Command bank and known gaps](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/walk.rs#L45-L110)
@@ -138,6 +141,7 @@ On 0.9.2, 10 scripted 150 s runs on Home in shadow mode (authority off) read a d
 [^s12]: [Unverified list](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L34-L40)
 [^s13]: [Input cap](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L256-L257)
 [^s14]: [Step rate](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/movement.rs#L22-L22)
+[^s15]: [The Moved message](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L776-L779)
 
 ## Related
 

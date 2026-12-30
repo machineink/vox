@@ -47,6 +47,9 @@ sources:
   - id: s12
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/combat.md#L57-L59"
     title: PvP by zone
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/combat/shot.rs#L14"
+    title: Shots per world
 links:
   - rel: depends-on
     to: health-and-damage
@@ -77,7 +80,7 @@ x-vox-state: partly-built
 
 # What it does
 
-Players fight agents (monsters and other creatures) in real time. The pure rules are in `vox_core::combat`. They read no clock: the server passes the time into every call.[^s1] The world server is the only place that decides a hit. A client says which ability it uses and where it aims, never what it hit.[^s2]
+Players fight agents (monsters and other creatures) in real time. The pure rules are in `vox_core::combat`. They read no clock: the server passes the time into every call.[^s1][^s7] The world server is the only place that decides a hit. A client says which ability it uses and where it aims, never what it hit.[^s2][^s7]
 
 Combat runs only in a world whose settings say `"damage": true`, and never in Limbo.[^s9]
 
@@ -87,9 +90,9 @@ Combat runs only in a world whose settings say `"damage": true`, and never in Li
 | --- | --- |
 | Stamina | 100 points; 18 a second come back after 0.8 s without spending[^s1] |
 | Swing lock | the cast time plus the recovery time; no other ability starts during it[^s2] |
-| Cooldown | per ability, from `data/abilities.json`[^s2] |
+| Cooldown | per ability, from `data/abilities.json`[^s1][^s2] |
 | Arc or target hit | at most 8 bodies, with line of sight[^s6] |
-| Shots in flight | 4 per owner, 128 per world, at most 6 s old[^s5] |
+| Shots in flight | 4 per owner, 128 per world, at most 6 s old[^s5][^s13] |
 | Statuses | slow and knock-back[^s7] |
 
 A use is refused when damage is off, the ability is unknown, the player is dead or a witness, the rate limit is spent, the aim or target is out of range, a swing is running, the cooldown runs or stamina is short.[^s2] An ability with a cast time winds up first, and nearby players see a telegraph on the ground. The numbers are in [Kits and abilities](kits-and-abilities.md).[^s7]
@@ -124,6 +127,7 @@ The owner answered on 2026-12-19 how PvP is to work: by zone, with both opt-in a
 [^s10]: [Client combat mode switch](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/combat.rs#L210-L230)
 [^s11]: [The owner's answer on PvP](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/realms-and-identity.md#L112-L117)
 [^s12]: [PvP by zone](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/combat.md#L57-L59)
+[^s13]: [Shots per world](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/combat/shot.rs#L14)
 
 ## Related
 

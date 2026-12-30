@@ -25,7 +25,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/connection.rs#L89-L164"
     title: Admission, resume and one-use check
   - id: s5
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/routes.rs#L345-L368"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/routes.rs#L343-L364"
     title: Launch token issue
   - id: s6
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L1618-L1637"
@@ -45,6 +45,15 @@ sources:
   - id: s11
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/auth.rs#L201-L232"
     title: Ticket checks
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/state.rs#L360"
+    title: The /api/token route
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L1564-L1568"
+    title: The world asks for a portal ticket
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/sessions.rs#L331"
+    title: Joining a session
 links:
   - rel: part-of
     to: vox-core
@@ -73,7 +82,7 @@ The directory signs who a player is with its Ed25519 key. A world server holds o
 | Witness ticket | `wt1.` | 60 s | Directory | A witness crossing |
 | Resume token | `r1.` | 300 s | The world | The same world and account |
 
-[^s1][^s3][^s7]
+[^s1][^s3][^s4][^s7]
 
 Claims hold the account number, name, character, issue time and expiry.[^s2] A ticket adds the world, arrival point, nonce and motion.[^s3] Ticket and witness signatures each cover their own domain bytes, so one kind cannot pass as another.[^s1]
 
@@ -87,7 +96,7 @@ Claims hold the account number, name, character, issue time and expiry.[^s2] A t
 
 # Who issues them
 
-`POST /api/token` gives a signed-in account a launch token. It needs a verified email while the site requires one, and a saved character.[^s5] A world asks the directory for a ticket when a player goes through a portal (see [directory world API](directory-world-api.md)). The motion in it is clamped to what a player can do.[^s6] Joining a session also returns a ticket.[^s8]
+`POST /api/token` gives a signed-in account a launch token. It needs a verified email while the site requires one, and a saved character.[^s5][^s12] A world asks the directory for a ticket when a player goes through a portal (see [directory world API](directory-world-api.md)). The motion in it is clamped to what a player can do.[^s6][^s13] Joining a session also returns a ticket.[^s8][^s14]
 
 A resume token is not a sign-in. The world takes it only with a valid launch token of the same account. A bad one is ignored and the player starts at the normal place.[^s4][^s7]
 
@@ -97,13 +106,16 @@ The file `vox-directory/src/tickets.rs` is something else: it trades a Steam tic
 [^s2]: [Claims and token checks](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/auth.rs#L68-L145)
 [^s3]: [Tickets](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/auth.rs#L147-L199)
 [^s4]: [Admission, resume and one-use check](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/connection.rs#L89-L164)
-[^s5]: [Launch token issue](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/routes.rs#L345-L368)
+[^s5]: [Launch token issue](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/routes.rs#L343-L364)
 [^s6]: [Portal ticket issue](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L1618-L1637)
 [^s7]: [Resume token](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/resume.rs#L1-L77)
 [^s8]: [Session ticket issue](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/sessions.rs#L369-L386)
 [^s9]: [Signing key file and public half](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/main.rs#L58-L60)
 [^s10]: [Steam ticket sign-in](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/tickets.rs#L1-L10)
 [^s11]: [Ticket checks](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/auth.rs#L201-L232)
+[^s12]: [The /api/token route](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/state.rs#L360)
+[^s13]: [The world asks for a portal ticket](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L1564-L1568)
+[^s14]: [Joining a session](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/sessions.rs#L331)
 
 ## Related
 

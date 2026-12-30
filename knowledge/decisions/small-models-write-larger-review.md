@@ -33,6 +33,9 @@ sources:
   - id: s7
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L264-L271"
     title: Beads and closing after review
+  - id: s8
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml#L35-L35"
+    title: The workspace's Bevy version
 links:
   - rel: relates-to
     to: developer-tooling
@@ -64,7 +67,7 @@ Small models are fast and cheap but drift on vague or large tasks. Narrow tasks 
 - The reviewer runs no shell commands and edits nothing.[^s2][^s4]
 - Models are pinned in `.pi/agents/`; change them there.[^s2]
 - **Exception for M1 (owner, 2026-12-19):** `vox-writer-sonnet` wrote code beads and `vox-reviewer-opus` reviewed.[^s5][^s6]
-- `vox-writer.md` still tells the writer to use Bevy 0.19. The workspace is on 0.20.1, so that line is wrong.[^s3]
+- `vox-writer.md` still tells the writer to use Bevy 0.19. The workspace is on 0.20.1, so that line is wrong.[^s3][^s8]
 
 See [tracking work](../playbooks/track-work.md).[^s7]
 
@@ -75,6 +78,7 @@ See [tracking work](../playbooks/track-work.md).[^s7]
 [^s5]: [The M1 code writer](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.pi/agents/vox-writer-sonnet.md)
 [^s6]: [The M1 reviewer](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/.pi/agents/vox-reviewer-opus.md)
 [^s7]: [Beads and closing after review](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L264-L271)
+[^s8]: [The workspace's Bevy version](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml#L35-L35)
 
 ## Related
 

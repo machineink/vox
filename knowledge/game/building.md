@@ -97,8 +97,8 @@ New worlds default to creative: unlimited building and no damage (decided 2026-1
 
 | Tool | Rule |
 | --- | --- |
-| Drag | hold Place or Break to stretch a row or plane one block thick, within 16 m[^s4][^s10] |
-| Box fill | at most 64 blocks a side; a builder inside their plots, or outside them only a solid row or plane one block thick within 16 m; an editor anywhere (other people's plots are skipped)[^s3][^s1][^s4][^s20] |
+| Drag | hold Place or Break to stretch a row or plane one block thick, within 16 m[^s4][^s2][^s10] |
+| Box fill | at most 64 blocks a side; a builder inside their plots, or outside them only a solid row or plane one block thick within 16 m; an editor anywhere (other people's plots are skipped)[^s3][^s1][^s4][^s2][^s20] |
 | Copy and paste | the server holds the clipboard; paste may turn and mirror[^s5][^s13] |
 | Blueprint | stamp a stock shape and swap its material slots[^s5][^s6] |
 

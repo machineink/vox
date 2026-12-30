@@ -43,6 +43,9 @@ sources:
   - id: s10
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/witness.md#L17-L36"
     title: What a witness is
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/witness.md#L419-L421"
+    title: url is set when a trip starts
 links:
   - rel: supports
     to: accept-the-m1-quest
@@ -85,7 +88,7 @@ At most 1,000 steps, 10,000 lines and 512 bytes a line. `wait` and `until` run a
 
 ## Two modes
 
-- **Witness** (`--witness --script <file> --out <dir>`): an account with extra reach that can only look.
+- **Witness** (`--witness --script <file> --out <dir>`): an account with extra reach that can only look.[^s10]
 - **Player** (`--play-login <name>`): a normal signed-in player, needed for dungeons, combat and loot. Teleports need a world run with `--trust-moves`.
 
 [^s6]
@@ -94,7 +97,7 @@ Exit code 0 means every check held, 1 one failed, 2 it could not sign in, connec
 
 ## Writing one
 
-"Arrived" is `until ready`, `expect not travelling`, `expect status In`. Do not use `url`: it changes when a trip starts, not when it ends.[^s7]
+"Arrived" is `until ready`, `expect not travelling`, `expect status In`. Do not use `url`: it changes when a trip starts, not when it ends.[^s7][^s11]
 
 For what the role may do, see [witness](../terms/term-witness.md).[^s6][^s10]
 
@@ -108,6 +111,7 @@ For what the role may do, see [witness](../terms/term-witness.md).[^s6][^s10]
 [^s8]: [The quest script](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/witness/m1.witness)
 [^s9]: [A doorway script](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/witness/portal-loop.witness)
 [^s10]: [What a witness is](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/witness.md#L17-L36)
+[^s11]: [url is set when a trip starts](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/witness.md#L419-L421)
 
 ## Related
 

@@ -57,7 +57,7 @@ x-vox-state: superseded
 
 # Decision
 
-vox.fail's first hosting design was one server, reached through a Cloudflare Tunnel. `cloudflared` was to dial out, so the machine needed no open ports or certificates, and its address stayed private. This dates from 2026-11-25 and replaced a Caddyfile.[^s1] On 2026-11-27 the zone and a tunnel managed in Cloudflare were set up by script.[^s2] The Cloudflare design calls the machine the owner's dev server, and retired it with its tunnel.[^s8]
+vox.fail's first hosting design was one server, reached through a Cloudflare Tunnel. `cloudflared` was to dial out, so the machine needed no open ports or certificates, and its address stayed private. This dates from 2026-11-25 and replaced a Caddyfile.[^s1][^s6] On 2026-11-27 the zone and a tunnel managed in Cloudflare were set up by script.[^s2] The Cloudflare design calls the machine the owner's dev server, and retired it with its tunnel.[^s8]
 
 Releases were to be pulled, not pushed. A `v*` tag built a bundle on GitHub. A timer on the server was to install it, check the directory answered, and roll back a release that failed.[^s3] No server ever ran this.[^s7]
 
@@ -71,7 +71,7 @@ For deploys, CI pushing over SSH was rejected because it put a production write 
 
 # Today
 
-Superseded the same day by [Cloudflare Containers](host-on-cloudflare-containers.md). The plan deleted the tunnel `vox` and removed the pull deploy (`vox-update` and its timer).[^s4] No server ever ran that deploy, so there was no production data to move.[^s7]
+Superseded the same day by [Cloudflare Containers](host-on-cloudflare-containers.md). The plan deleted the tunnel `vox` and removed the pull deploy (`vox-update` and its timer).[^s4][^s8] No server ever ran that deploy, so there was no production data to move.[^s7]
 
 The server path is still documented for self-hosting: systemd units, the container image, a Helm chart and a locally managed tunnel.[^s5] That tunnel config sends `/w/<port>/` to each world and the rest to the directory, and refuses `/w/<id>/link` and `/api/world/`.[^s6] The guide describes no automatic update for such a server.[^s5]
 

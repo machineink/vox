@@ -42,6 +42,12 @@ sources:
   - id: s9
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/items.json
     title: The item catalogue
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/drops.rs#L252-L270"
+    title: Taking a drop
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L1-L14"
+    title: Authority and world coins
 links:
   - rel: depends-on
     to: item-catalogue
@@ -88,15 +94,15 @@ Items are things that are not blocks, listed in `data/items.json`. Each has an i
 
 The bag is per account, not per world. `vox-host` keeps it in `<data>/bags.db`, shared by all its worlds. A bare `vox-server` uses the planet's database, else the world's. An instance keeps nothing on disk, so a host must give it a bag database. Every change is one transaction.[^s3] Each shard would keep its own `bags.db`; production runs one shard.[^s7]
 
-The Character page in the launcher and on the site arranges the bag. It is refused while you play.[^s10] The belt and the held tool are not built in the game.[^s8]
+The Character page in the launcher and on the site arranges the bag. It is refused while you play.[^s10][^s8] The belt and the held tool are not built in the game.[^s8]
 
 # Drops
 
-Items on the floor are in memory only and are lost when the world closes. A world holds at most 256. Past that, the oldest drop not held for someone goes; if all are held, no new drop can be laid. They last 5 minutes. A signed-in, living player takes one by walking within 1.5 m or by clicking it within 3 m. What does not fit stays on the floor.[^s4][^s5] What you drop is yours alone for 2 seconds; loot is held 30 seconds for the players it was made for.[^s4]
+Items on the floor are in memory only and are lost when the world closes. A world holds at most 256. Past that, the oldest drop not held for someone goes; if all are held, no new drop can be laid. They last 5 minutes. A signed-in, living player takes one by walking within 1.5 m or by clicking it within 3 m. What does not fit stays on the floor.[^s4][^s5][^s11] What you drop is yours alone for 2 seconds; loot is held 30 seconds for the players it was made for.[^s4]
 
 # Money
 
-Copper coins are separate from the directory's world coins and Authority. Shopkeepers sell at 125% of value and buy at 80% from their own purse. Players cannot trade with each other.[^s7][^s1]
+Copper coins are separate from the directory's world coins and Authority. Shopkeepers sell at 125% of value and buy at 80% from their own purse. Players cannot trade with each other.[^s7][^s1][^s12]
 
 [^s1]: [Purse, bag and caps](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/inventory.rs#L1-L22)
 [^s2]: [Item catalogue format](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/item.rs#L13-L55)
@@ -108,6 +114,8 @@ Copper coins are separate from the directory's world coins and Authority. Shopke
 [^s8]: [Bag page as built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/wearable-outfits.md#L330-L342)
 [^s10]: [The page cannot rearrange the bag while you play](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/bag.rs#L1-L3)
 [^s9]: [The item catalogue](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/items.json)
+[^s11]: [Taking a drop](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/drops.rs#L252-L270)
+[^s12]: [Authority and world coins](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L1-L14)
 
 ## Related
 

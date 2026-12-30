@@ -18,7 +18,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/crossings-and-shards.md#L1-L75"
     title: Why, prerequisites and the warm ring
   - id: s2
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/crossings-and-shards.md#L75-L165"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/crossings-and-shards.md#L75-L183"
     title: Promote, resume tokens and shards
   - id: s3
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/crossings-and-shards.md#L184-L200"
@@ -83,7 +83,7 @@ Production runs one shard (`VOX_SHARDS` 1) with `--warm-max 3`.[^s5][^s6] Linkin
 Measured locally only: a walk to a tile edge was held 4,808 ms before and not held after, and an orbit fall's crossing opened in 0 ms instead of 37 ms.[^s3] No measurement on the live site is recorded in these sources.[^s3][^s7]
 
 [^s1]: [Why, prerequisites and the warm ring](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/crossings-and-shards.md#L1-L75)
-[^s2]: [Promote, resume tokens and shards](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/crossings-and-shards.md#L75-L165)
+[^s2]: [Promote, resume tokens and shards](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/crossings-and-shards.md#L75-L183)
 [^s3]: [Local measurements](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/crossings-and-shards.md#L184-L200)
 [^s4]: [The Promote message](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L510-L516)
 [^s5]: [Shard settings in production](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/wrangler.jsonc#L56-L64)

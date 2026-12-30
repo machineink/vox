@@ -43,6 +43,27 @@ sources:
   - id: s10
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md
     title: The manual and command list
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/controls/commands.rs#L1-L2"
+    title: One command set
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/chat/mod.rs#L6-L7"
+    title: Throw command with a viewer name
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/cli.rs#L78"
+    title: Default control port
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/app/applog.rs#L29-L31"
+    title: Log size cap
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/main.rs#L92"
+    title: Settings file name
+  - id: s16
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L506"
+    title: Ctrl+Alt is AltGr
+  - id: s17
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/architecture/control-surfaces.md#L21-L25"
+    title: Older names
 links:
   - rel: part-of
     to: vox-stream
@@ -69,11 +90,11 @@ x-vox-state: built
 
 # One command language
 
-Every action is text, `verb` or `verb:argument`, for example `face:2`, `play:Victory` or `throw:tomato:Name`. The control page, `GET /cmd/...`, Stream Deck buttons, keys and hotkeys share it.[^s1][^s5][^s6] The full list is in the manual.[^s10]
+Every action is text, `verb` or `verb:argument`, for example `face:2`, `play:Victory` or `throw:tomato:Name`. The control page, `GET /cmd/...`, Stream Deck buttons, keys and hotkeys share it.[^s1][^s5][^s6][^s11][^s12] The full list is in the manual.[^s10]
 
 # Control server
 
-It listens on 127.0.0.1, port 7777 unless `--port` says otherwise.[^s1][^s2]
+It listens on 127.0.0.1, port 7777 unless `--port` says otherwise.[^s1][^s2][^s13]
 
 | route | gives |
 | --- | --- |
@@ -89,15 +110,15 @@ It listens on 127.0.0.1, port 7777 unless `--port` says otherwise.[^s1][^s2]
 
 # Hotkeys
 
-Windows only. `hotkeys.txt` maps a key combination to one command. The defaults use Ctrl+Alt, which is AltGr on many European layouts.[^s6][^s7] See [the risk](../risks/risk-altgr-hotkeys.md).
+Windows only. `hotkeys.txt` maps a key combination to one command. The defaults use Ctrl+Alt, which is AltGr on many European layouts.[^s6][^s7][^s16] See [the risk](../risks/risk-altgr-hotkeys.md).
 
 # Files
 
-Settings are `key=value` lines in `stream_settings.txt`. Saving updates only the given keys, strips control characters and replaces the file atomically.[^s8]
+Settings are `key=value` lines in `stream_settings.txt`. Saving updates only the given keys, strips control characters and replaces the file atomically.[^s8][^s15]
 
-The folder is `VOX_STREAM_HOME` if set, else the program folder for a portable copy or a source run (if it is writable and `VOX_HOME` is not set), else a `Stream` folder inside the Vox folder. The log is `stream.log`, capped at 8 MB.[^s9]
+The folder is `VOX_STREAM_HOME` if set, else the program folder for a portable copy or a source run (if it is writable and `VOX_HOME` is not set), else a `Stream` folder inside the Vox folder. The log is `stream.log`, capped at 8 MB.[^s9][^s14]
 
-Older notes named `avatar_settings.txt`, `avatar.log` and a `Vox Avatar` folder. All three were renamed.[^s9][^s8]
+Older notes named `avatar_settings.txt`, `avatar.log` and a `Vox Avatar` folder. All three were renamed.[^s9][^s8][^s15][^s17]
 
 [^s1]: [The control server](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/controls/control.rs#L1-L9)
 [^s2]: [Routes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/controls/control.rs#L420-L545)
@@ -109,6 +130,13 @@ Older notes named `avatar_settings.txt`, `avatar.log` and a `Vox Avatar` folder.
 [^s8]: [Saving settings](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/settings.rs#L20-L48)
 [^s9]: [Folder and log](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/app/applog.rs#L1-L22)
 [^s10]: [The manual and command list](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md)
+[^s11]: [One command set](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/controls/commands.rs#L1-L2)
+[^s12]: [Throw command with a viewer name](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/audience/chat/mod.rs#L6-L7)
+[^s13]: [Default control port](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/cli.rs#L78)
+[^s14]: [Log size cap](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/app/applog.rs#L29-L31)
+[^s15]: [Settings file name](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/main.rs#L92)
+[^s16]: [Ctrl+Alt is AltGr](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L506)
+[^s17]: [Older names](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/architecture/control-surfaces.md#L21-L25)
 
 ## Related
 

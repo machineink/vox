@@ -25,10 +25,10 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/lib.rs#L576-L589"
     title: Adding the plugin
   - id: s5
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/lib.rs#L387-L388"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/lib.rs#L384-L388"
     title: When it is left out
   - id: s6
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/help/controls.md#L31-L34"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/help/controls.md#L31-L35"
     title: What F3 shows
   - id: s7
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.6.0.md#L31-L36"
@@ -55,7 +55,7 @@ x-vox-state: built
 
 # Decision
 
-`vox-client` takes `vox_hud` as a workspace git dependency pinned to a commit of `machineink/vox-hud`.[^s2][^s1] It is the only F3 panel. `overlay.rs` fills the game's rows: mesh work, what came in, the link and the far backlog.[^s3]
+`vox-client` takes `vox_hud` as a workspace git dependency pinned to a commit of `machineink/vox-hud`.[^s2][^s1] It is the only F3 panel.[^s1] `overlay.rs` fills the game's rows: mesh work, what came in, the link and the far backlog.[^s3]
 
 # Why
 
@@ -75,8 +75,8 @@ To change the overlay, change its own repository and move the pinned `rev`.[^s1]
 [^s2]: [The pinned git dependency](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml#L33-L33)
 [^s3]: [The game's rows](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/overlay.rs#L1-L32)
 [^s4]: [Adding the plugin](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/lib.rs#L576-L589)
-[^s5]: [When it is left out](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/lib.rs#L387-L388)
-[^s6]: [What F3 shows](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/help/controls.md#L31-L34)
+[^s5]: [When it is left out](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-client/src/lib.rs#L384-L388)
+[^s6]: [What F3 shows](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/help/controls.md#L31-L35)
 [^s7]: [It replaced the 0.5.5 overlay](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.6.0.md#L31-L36)
 
 ## Related

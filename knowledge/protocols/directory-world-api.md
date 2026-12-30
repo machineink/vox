@@ -52,6 +52,27 @@ sources:
   - id: s13
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L1168-L1178"
     title: One report a minute
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L17-L21"
+    title: Reports and travel tickets
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L851-L853"
+    title: A portal a player places
+  - id: s16
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/editors.rs#L279-L281"
+    title: The editor check
+  - id: s17
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/quests.rs#L67-L68"
+    title: Quest rows read
+  - id: s18
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/quests.rs#L100-L101"
+    title: Quest state stored
+  - id: s19
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/packs.rs#L625-L634"
+    title: A pack and its files
+  - id: s20
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/structures.rs#L496-L498"
+    title: The structure check
 links:
   - rel: part-of
     to: vox-directory
@@ -69,7 +90,7 @@ links:
 
 # What it is
 
-The routes a world server calls on the directory. Each needs `Authorization: Bearer <VOX_WORLD_SECRET>`. The same secret is set on both sides. With no secret configured, the routes answer 404.[^s1]
+The routes a world server calls on the directory. Each needs `Authorization: Bearer <VOX_WORLD_SECRET>`. The same secret is set on both sides.[^s3] With no secret configured, the routes answer 404.[^s1]
 
 | Route | Use |
 | --- | --- |
@@ -83,7 +104,7 @@ The routes a world server calls on the directory. Each needs `Authorization: Bea
 | `GET /api/world/pack/{blake3}` and `/{path}` | A registered content pack and its files |
 | `GET /api/world/structures/{id}` | May this account place a structure |
 
-[^s2][^s5][^s11]
+[^s2][^s5][^s11][^s14][^s15][^s16][^s17][^s18][^s19][^s20]
 
 # How worlds use it
 
@@ -110,6 +131,13 @@ Anyone who holds the secret can call all of these. See [the world secret risk](.
 [^s11]: [Dungeon objective](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L1340-L1345)
 [^s12]: [Ticket response](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L1637-L1637)
 [^s13]: [One report a minute](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L1168-L1178)
+[^s14]: [Reports and travel tickets](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L17-L21)
+[^s15]: [A portal a player places](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/game.rs#L851-L853)
+[^s16]: [The editor check](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/editors.rs#L279-L281)
+[^s17]: [Quest rows read](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/quests.rs#L67-L68)
+[^s18]: [Quest state stored](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/quests.rs#L100-L101)
+[^s19]: [A pack and its files](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/packs.rs#L625-L634)
+[^s20]: [The structure check](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/structures.rs#L496-L498)
 
 ## Related
 

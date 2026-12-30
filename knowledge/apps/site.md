@@ -55,6 +55,39 @@ sources:
   - id: s14
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/ports.ts#L6-L8"
     title: The MCP paths
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L789"
+    title: What is passed to the servers, /mcp included
+  - id: s16
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/launcher/LinkPage.tsx#L1-L3"
+    title: The /launcher page
+  - id: s17
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/launcher/PairPage.tsx#L1-L2"
+    title: The /pair page
+  - id: s18
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/oauth/OAuthPage.tsx#L1-L4"
+    title: The /oauth page
+  - id: s19
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/oauth/SignedInPage.tsx#L1-L3"
+    title: The /signed-in page
+  - id: s20
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/consent/ConsentPage.tsx#L1-L3"
+    title: The /consent page
+  - id: s21
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/apps/AppsPage.tsx#L1-L3"
+    title: The /apps page
+  - id: s22
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/workspaces/WorkspacesPage.tsx#L1-L2"
+    title: The /workspaces page
+  - id: s23
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/review/ReviewPage.tsx#L1-L3"
+    title: The /review page
+  - id: s24
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/admin/AdminPage.tsx#L1-L2"
+    title: The /admin page
+  - id: s25
+    resource: https://github.com/machineink/vox/tree/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features
+    title: Feature folders
 links:
   - rel: depends-on
     to: bun-and-web-stack
@@ -86,7 +119,7 @@ links:
 
 # What it is for
 
-The pages people see at vox.fail, built with Bun, React 19 and Mantine 9.[^s1] On vox.fail the [edge Worker](edge-worker.md) serves the files. Only `/api/`, `/auth/` (sign-in), `/w/` (world connections), `/mcp` and the OAuth metadata paths go to the servers.[^s9][^s13][^s14] A local [directory](../programs/vox-directory.md) can serve them with `--web apps/site/dist`.[^s1][^s8]
+The pages people see at vox.fail, built with Bun, React 19 and Mantine 9.[^s1] On vox.fail the [edge Worker](edge-worker.md) serves the files. Only `/api/`, `/auth/` (sign-in), `/w/` (world connections), `/mcp` and the OAuth metadata paths go to the servers.[^s9][^s13][^s14][^s15] A local [directory](../programs/vox-directory.md) can serve them with `--web apps/site/dist`.[^s1][^s8]
 
 # Pages
 
@@ -100,7 +133,7 @@ Each file in `src/pages` is one URL.[^s2][^s3]
 | `/oauth`, `/consent`, `/apps`, `/signed-in` | signing apps and sites in |
 | `/workspaces`, `/sessions`, `/i/<token>`, `/review`, `/admin` | creators, invites, moderation |
 
-[^s3][^s8][^s1] `/inventory` now redirects to a tab of `/create`.[^s1]
+[^s3][^s8][^s1][^s6][^s16][^s17][^s18][^s19][^s20][^s21][^s22][^s23][^s24] `/inventory` now redirects to a tab of `/create`.[^s1]
 
 # The browser client
 
@@ -112,7 +145,7 @@ Help pages are the Markdown in `docs/help`, imported as text when the site is bu
 
 # Rules
 
-The content security policy allows only the site's own scripts, so add no inline script (for example Mantine's `ColorSchemeScript`). The site is dark only. `/assets` and `/data` are not part of this build.[^s1] The README's layout section lists fewer features than `src` holds.[^s1][^s3]
+The content security policy allows only the site's own scripts, so add no inline script (for example Mantine's `ColorSchemeScript`). The site is dark only. `/assets` and `/data` are not part of this build.[^s1] The README's layout section lists fewer features than `src` holds.[^s1][^s25]
 
 [^s1]: [Commands, layout and notes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/README.md)
 [^s2]: [The build](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/build.ts)
@@ -128,6 +161,17 @@ The content security policy allows only the site's own scripts, so add no inline
 [^s12]: [Where the live view can run](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/game/wasm.ts#L163-L177)
 [^s13]: [Paths passed to the servers](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L77-L80)
 [^s14]: [The MCP paths](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/ports.ts#L6-L8)
+[^s15]: [What is passed to the servers, /mcp included](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L789)
+[^s16]: [The /launcher page](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/launcher/LinkPage.tsx#L1-L3)
+[^s17]: [The /pair page](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/launcher/PairPage.tsx#L1-L2)
+[^s18]: [The /oauth page](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/oauth/OAuthPage.tsx#L1-L4)
+[^s19]: [The /signed-in page](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/oauth/SignedInPage.tsx#L1-L3)
+[^s20]: [The /consent page](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/consent/ConsentPage.tsx#L1-L3)
+[^s21]: [The /apps page](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/apps/AppsPage.tsx#L1-L3)
+[^s22]: [The /workspaces page](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/workspaces/WorkspacesPage.tsx#L1-L2)
+[^s23]: [The /review page](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/review/ReviewPage.tsx#L1-L3)
+[^s24]: [The /admin page](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features/admin/AdminPage.tsx#L1-L2)
+[^s25]: [Feature folders](https://github.com/machineink/vox/tree/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/site/src/features)
 
 ## Related
 

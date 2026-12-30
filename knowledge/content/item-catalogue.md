@@ -27,6 +27,9 @@ sources:
   - id: s5
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/quests.json#L9-L11"
     title: A quest's own item
+  - id: s6
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/gear.rs#L3-L5"
+    title: Damage and heal are in half-hearts
 links:
   - rel: relates-to
     to: bag-and-items
@@ -69,7 +72,7 @@ Items are things a player or villager can hold that are not blocks, such as a ca
 
 # Gear
 
-Four items have gear rules: the iron sword (warrior, 3 to 5 damage), the hunting bow (ranger, 2 to 4, 18 m, uses arrows), the arrow, and the healing potion (heals 10 half-hearts).[^s3]
+Four items have gear rules: the iron sword (warrior, 3 to 5 damage), the hunting bow (ranger, 2 to 4, 18 m, uses arrows), the arrow, and the healing potion (heals 10 half-hearts).[^s3][^s6]
 
 # Limits and models
 
@@ -82,6 +85,7 @@ A quest's own item, such as the Heart of the Crypt, is declared in the quest fil
 [^s3]: [Which items are gear](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/gear.json)
 [^s4]: [How item models are built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_items.py#L1-L10)
 [^s5]: [A quest's own item](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/quests.json#L9-L11)
+[^s6]: [Damage and heal are in half-hearts](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/gear.rs#L3-L5)
 
 ## Related
 

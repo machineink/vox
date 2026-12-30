@@ -29,6 +29,9 @@ sources:
   - id: s6
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/dungeons/generated/agents/defs.json
     title: Monster abilities
+  - id: s7
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/combat/ability.rs#L96-L97"
+    title: A kit is a named bundle of abilities, a bar
 links:
   - rel: relates-to
     to: kits-and-abilities
@@ -42,7 +45,7 @@ links:
 
 # Definition
 
-A **kit** is the set of abilities on a player's combat bar.[^s1]
+A **kit** is the set of abilities on a player's combat bar.[^s1][^s7]
 
 | Kit | Abilities | Style |
 | --- | --- | --- |
@@ -59,7 +62,7 @@ The server does not tie a player to a kit: it checks only that the ability exist
 
 # Not the same as
 
-A kit is not a class with levels, and it is not equipment. Weapons carry a class (the iron sword `warrior`, the hunting bow `ranger`) in the gear file.[^s4] Monsters use abilities from the same file without a kit.[^s6]
+A kit is not a class with levels, and it is not equipment. Weapons carry a class (the iron sword `warrior`, the hunting bow `ranger`) in the gear file.[^s4] Monsters use abilities from the same file without a kit.[^s5][^s6]
 
 [^s1]: [The two kits](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/abilities.json#L76-L87)
 [^s2]: [The default kit](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/combat.rs#L20-L30)
@@ -67,6 +70,7 @@ A kit is not a class with levels, and it is not equipment. Weapons carry a class
 [^s4]: [Weapons by class](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/gear.json)
 [^s5]: [Ability numbers](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/abilities.json#L1-L75)
 [^s6]: [Monster abilities](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/worlds/dungeons/generated/agents/defs.json)
+[^s7]: [A kit is a named bundle of abilities, a bar](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/combat/ability.rs#L96-L97)
 
 ## Related
 

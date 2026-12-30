@@ -40,6 +40,12 @@ sources:
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/dev/wasm_golden.sh#L1-L16"
     title: Native and wasm determinism check
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L485-L486"
+    title: Meshing runs as these jobs
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/technologies/webassembly-webgpu.md#L14-L16"
+    title: The older note on size and software rendering
 links:
   - rel: relates-to
     to: bevy
@@ -75,7 +81,7 @@ links:
 
 - WebGPU only. The site checks for an adapter first and tells the player what to do when there is none.[^s4]
 - No threads, blocking I/O or `std::time` clocks in code shared with `vox-world` or `vox-core`. `usize` is 32 bits and release arithmetic wraps.[^s6]
-- Meshing jobs run in place on the main thread.[^s7]
+- Meshing jobs run in place on the main thread.[^s7][^s10]
 - The front page's live view is skipped on narrow screens, with data saver or with reduced motion.[^s4]
 
 # Measured
@@ -86,7 +92,7 @@ On 2026-12-01, Chrome 158 on Linux with a Radeon 890M, local servers: about 60 f
 
 A browser client must generate the same ground as the server. `tools/dev/wasm_golden.sh` compares seven planet generator hashes between native and wasm (it needs node).[^s9]
 
-Older notes gave about 50 MB and tests only on a software renderer. The 2026-12-01 run used a real GPU.[^s8]
+Older notes gave about 50 MB and tests only on a software renderer. The 2026-12-01 run used a real GPU.[^s8][^s11]
 
 [^s1]: [The browser build](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/dev/build_web.sh)
 [^s2]: [The wasm-release profile](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml#L77-L83)
@@ -97,6 +103,8 @@ Older notes gave about 50 MB and tests only on a software renderer. The 2026-12-
 [^s7]: [Jobs run in place in the browser](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/client/jobs.rs#L19-L50)
 [^s8]: [Browser measurements](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/browser-measurements-2026-12-01.md)
 [^s9]: [Native and wasm determinism check](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/dev/wasm_golden.sh#L1-L16)
+[^s10]: [Meshing runs as these jobs](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L485-L486)
+[^s11]: [The older note on size and software rendering](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/technologies/webassembly-webgpu.md#L14-L16)
 
 ## Related
 

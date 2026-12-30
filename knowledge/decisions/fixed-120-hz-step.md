@@ -33,6 +33,9 @@ sources:
   - id: s7
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/app/sim.rs#L150-L165"
     title: The same-motion test
+  - id: s8
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/pose.rs#L16-L17"
+    title: The tick rate that stamps poses
 links:
   - rel: relates-to
     to: avatar-runtime
@@ -67,7 +70,7 @@ The drawn picture is at most one tick, 8.3 ms, behind.[^s2]
 
 Tests compare 30, 60 and 144 fps.[^s7] It had not been checked by eye on a real display at those rates.[^s6]
 
-The rate is the same constant that stamps network poses.[^s1]
+The rate is the same constant that stamps network poses.[^s1][^s8]
 
 [^s1]: [The simulation clock](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/app/sim.rs#L1-L20)
 [^s2]: [What runs at 120 Hz and what stays per frame](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L143)
@@ -76,6 +79,7 @@ The rate is the same constant that stamps network poses.[^s1]
 [^s5]: [Spring substeps](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/character/jiggle.rs#L34-L37)
 [^s6]: [What was checked](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L474)
 [^s7]: [The same-motion test](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-stream/src/app/sim.rs#L150-L165)
+[^s8]: [The tick rate that stamps poses](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-world/src/pose.rs#L16-L17)
 
 ## Related
 

@@ -31,7 +31,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/sim_tick.rs#L775-L800"
     title: Lightning
   - id: s7
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/lightning.rs#L9-L16"
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/lightning.rs#L7-L16"
     title: Lightning limits
   - id: s8
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/ground-relief.md#L1-L22"
@@ -54,6 +54,9 @@ sources:
   - id: s14
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/weather.rs#L18-L32"
     title: A world with no weather
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L550-L553"
+    title: Sound effects are real CC0 recordings
 links:
   - rel: relates-to
     to: planet-generator
@@ -106,7 +109,7 @@ The dips are drawn only, per pixel. Meshes and collision stay flat; geometric di
 
 The relief function exists twice: in `vox_core::relief` and as `relief_depth` in `block.wesl`, with bit-for-bit the same lattice hashes. Change both together. A different function needs a new `relief::VERSION`, because it changes how every world with relief looks; a world asking for another version gets no relief.[^s10][^s11][^s12]
 
-Still open: whether 6 cm is the right deepest dip, whether puddles do anything such as splash sounds (they must be [real CC0 recordings](../constraints/real-sound-recordings.md)), whether players can change relief, and whether snow fills the dips first.[^s13]
+Still open: whether 6 cm is the right deepest dip, whether puddles do anything such as splash sounds (they must be [real CC0 recordings](../constraints/real-sound-recordings.md)), whether players can change relief, and whether snow fills the dips first.[^s13][^s15]
 
 [^s1]: [The simulation](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/weather.rs#L1-L52)
 [^s2]: [Climate presets](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/weather.rs#L105-L126)
@@ -114,7 +117,7 @@ Still open: whether 6 cm is the right deepest dip, whether puddles do anything s
 [^s4]: [Server stepping and keyframes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world.rs#L171-L186)
 [^s5]: [Step and keyframe intervals](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/lib.rs#L1100-L1101)
 [^s6]: [Lightning](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/sim_tick.rs#L775-L800)
-[^s7]: [Lightning limits](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/lightning.rs#L9-L16)
+[^s7]: [Lightning limits](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/lightning.rs#L7-L16)
 [^s8]: [Relief and puddles](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/ground-relief.md#L1-L22)
 [^s9]: [Puddles as built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/ground-relief.md#L116-L130)
 [^s10]: [The relief function](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/relief.rs#L1-L22)
@@ -122,6 +125,7 @@ Still open: whether 6 cm is the right deepest dip, whether puddles do anything s
 [^s12]: [The shader's copy of the relief function](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/assets/shaders/block.wesl#L162-L205)
 [^s13]: [Open questions on relief](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/ground-relief.md#L166-L174)
 [^s14]: [A world with no weather](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/weather.rs#L18-L32)
+[^s15]: [Sound effects are real CC0 recordings](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L550-L553)
 
 ## Related
 

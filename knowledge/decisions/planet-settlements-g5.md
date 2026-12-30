@@ -70,7 +70,7 @@ x-vox-state: built
 
 The first cut of planet buildings, 0.5.7, has farmsteads (a house and a well), cabins and ruins, each on a levelled pad. They are a pure function of the seed and the tile, and are never stored. Only player edits are stored.[^s1][^s3][^s6]
 
-- The switch is `settlement_permille` in `planet.ron`. 0 is the default; Home sets 1000.[^s3][^s4]
+- The switch is `settlement_permille` in `planet.ron`. 0 is the default; Home sets 1000.[^s1][^s3][^s4]
 - The planet's generator version was not raised, so 0.5.x clients kept working.[^s1]
 - The host listed every tile made before the release, and those tiles get no buildings.[^s1]
 - The skip list is all or nothing: if it holds more than 256 tiles or can't be read, the planet makes no settlements at all, villages included, and the host only logs a warning.[^s7][^s8][^s10] The village list has the same rule with a cap of 4,096 tiles, and turns off only villages and towns.[^s7][^s8] Each list is filled once, at the first host start that has the feature (for villages, on generator 5), not when a switch is turned on, so check the planet's tile count before that start.[^s8][^s9]

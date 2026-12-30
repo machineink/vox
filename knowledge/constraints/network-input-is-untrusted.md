@@ -52,6 +52,9 @@ sources:
   - id: s13
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/project-audit-2026-11-28.md#L32-L40"
     title: The audit's advice to fuzz
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/connection.rs#L88"
+    title: A name being cleaned
 links:
   - rel: relates-to
     to: world-wire-protocol
@@ -105,7 +108,7 @@ A client, a peer world or a web page can send anything. The wasm32 build also ha
 | Reject NaN and infinity | Pose positions and movement checks[^s4][^s5] |
 | Clamp decoder state | The ADPCM voice decoder[^s6] |
 | Guard outbound fetches | Loopback, private and similar addresses are refused after name resolution[^s7] |
-| Strip control characters | Names on the server, values in the settings file[^s3][^s8] |
+| Strip control characters | Names on the server, values in the settings file[^s3][^s8][^s14] |
 
 # Open: no fuzzer
 
@@ -131,6 +134,7 @@ No coverage-guided fuzzer (such as cargo-fuzz) runs on the decoders for untruste
 [^s11]: [Random and mutated input tests for tiles](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/octree.rs#L1502-L1580)
 [^s12]: [Crafted zone blob test](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-format/src/zone.rs#L658-L681)
 [^s13]: [The audit's advice to fuzz](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/project-audit-2026-11-28.md#L32-L40)
+[^s14]: [A name being cleaned](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/connection.rs#L88)
 
 ## Related
 

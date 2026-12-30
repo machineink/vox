@@ -46,6 +46,9 @@ sources:
   - id: s11
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-dist/src/bin/vox-dist.rs#L56-L158"
     title: Which commands read the seed
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/Cargo.toml#L15-L15"
+    title: The directory depends on it
 links:
   - rel: supports
     to: download-index
@@ -91,7 +94,7 @@ The crate also builds the `vox-dist` command that CI uses to make the release ke
 
 ## Who uses it
 
-The launcher, [vox-format](vox-format.md) (for content pack zips), [vox-world](vox-world.md), the client, the server and the directory. The host uses it only in tests.[^s9][^s10]
+The launcher, [vox-format](vox-format.md) (for content pack zips), [vox-world](vox-world.md), the client, the server and the directory. The host uses it only in tests.[^s9][^s10][^s12]
 
 The formats are described in [the download index](../formats/download-index.md) and [content packs](../formats/content-pack-format.md).[^s1][^s4]
 
@@ -106,6 +109,7 @@ The formats are described in [the download index](../formats/download-index.md) 
 [^s9]: [Who uses it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L89-L96)
 [^s10]: [A dev-dependency only](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/Cargo.toml#L29-L31)
 [^s11]: [Which commands read the seed](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-dist/src/bin/vox-dist.rs#L56-L158)
+[^s12]: [The directory depends on it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/Cargo.toml#L15-L15)
 
 ## Related
 

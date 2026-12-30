@@ -99,7 +99,7 @@ The politically specific Vox Stream props (placards, vote cards, rally signs) st
 
 # Checks
 
-At most 64 voxels a side, 20,000 voxels, 24 colours and 4 lights; floating parts, pivot and footprint are errors, thin walls are checked too.[^s4] The designed triangle budget, silhouette and proportion checks are not in the checker.[^s4][^s7] A person judges those.
+At most 64 voxels a side, 20,000 voxels, 24 colours and 4 lights; floating parts, pivot and footprint are errors, thin walls are checked too.[^s4][^s7] The designed triangle budget, silhouette and proportion checks are not in the checker.[^s4][^s7] A person judges those.
 
 # MagicaVoxel lane
 
