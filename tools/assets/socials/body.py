@@ -1,0 +1,43 @@
+"""Tired, resting, and the body having its say."""
+from .base import *  # noqa: F403
+
+G = "Tired"
+GAPE = dict(RH=(0.14, 0.0, 0.42), Rp=(1, -0.5, 0), Lp=(1, 0, 0))
+move("Yawn", G, [(0, {}), (0.6, {**GAPE, "L": (0.56, 0.76, 0.04), "head": (-16, 0, 6), "hip": (-8, 0, 0)}), (1.5, {**GAPE, "L": (0.5, 0.9, 0.0), "head": (-20, 0, 6), "hip": (-10, 0, 0)}), (2.1, dict(head=(12, 0, 0), hip=(6, 0, 0), off=(0, -0.03, 0))), (2.5, {})],
+     [(0, f("squint")), (0.4, f("shut", "raised", "open")), (1.8, f("squint", "worried"))], show("palm", 0.4, 1.8))
+TALL = dict(A=(0.45, 0.98, 0.04), Ap=(1, 0, 0))
+move("Stretch", G, [(0, {}), (0.6, {**TALL, "hip": (-8, 0, 0), "head": (-14, 0, 0)}), (1.2, {**TALL, "hip": (-4, 0, 16), "head": (-6, 0, 8), "off": (-0.03, 0, 0)}), (1.8, {**TALL, "hip": (-4, 0, -16), "head": (-6, 0, -8), "off": (0.03, 0, 0)}), (2.3, dict(A=(0.7, 0.5, 0.0))), (2.7, {})], JOY)
+move("Rub eyes", G, hold(dict(AH=(0.15, 0.2, 0.38), Ap=(1, -0.6, 0), head=(12, 0, 0), hip=(4, 0, 0)), 0.35, 1.7, 2.1), [(0, f("squint", "worried")), (0.3, f("shut", "worried")), (1.8, f("wide", "raised"))], wobble=[("A", 0, 0.03, 2.4, 0.35, 1.7), ("A", 1, 0.03, 2.4, 0.35, 1.7, 0.25)])
+NOD_R, NOD_L = dict(head=(36, 0, 8), hip=(12, 0, 0), off=(0, -0.03, 0)), dict(head=(34, 0, -8), hip=(10, 0, 0), off=(0, -0.03, 0))
+move("Doze off", G, [(0, {}), (1.0, dict(head=(24, 0, 6), hip=(6, 0, 0))), (1.6, NOD_R), (1.75, dict(head=(-8, 0, 0), hip=(-4, 0, 0), A=(0.44, 0.1, 0.12))), (2.2, dict(head=(4, 0, 0))), (3.0, NOD_L), (3.6, NOD_L), (4.0, {})], [(0, f("squint")), (0.7, DOZE), (1.65, SHOCK), (2.1, f("squint")), (2.6, DOZE), (3.7, f("squint", "worried"))])
+move("Snore", G, still(dict(head=(-16, 0, 10), hip=(-6, 0, 0), A=(0.33, 0.0, 0.08)), 2.4), [(0, DOZE), (0.6, f("shut", "normal", "open")), (1.5, f("shut", "normal", "wavy"))], loop=True, wobble=[("hip", 0, 4, 1 / 2.4, 0, 2.4, 0, 1), ("head", 0, 6, 1 / 2.4, 0, 2.4, 0.1, 1), ("off", 1, 0.01, 1 / 2.4, 0, 2.4, 0, 1)])
+move("Sit", G, still({**SIT, "hip": (-6, 0, 0), "A": (0.36, 0.02, -0.14), "Ap": (0.4, 0.2, -1), "head": (4, 0, 0)}, 3.0), CALM, loop=True, wobble=[("hip", 0, 1.4, 1 / 3, 0, 3, 0, 1), ("kR", 1, 6, 2 / 3, 0, 3, 0, 1), ("kL", 1, 6, 2 / 3, 0, 3, 0.5, 1)])
+move("Sit cross-legged", G, still({**CROSSLEG, "hip": (4, 0, 0), "A": (0.3, 0.08, 0.3), "Ap": (1, -0.4, 0)}, 3.0), SMILE, loop=True, wobble=[("hip", 0, 1.5, 1 / 3, 0, 3, 0, 1), ("head", 1, 6, 1 / 3, 0, 3, 0, 1)])
+move("Lie down", G, still(supine(AH=(0.3, 0.34, -0.2), Ap=(1, 0.2, 0.2), head=(14, 0, 0)), 3.0), f("up", "normal", "grin"), loop=True, wobble=[("hip", 0, 0.8, 1 / 3, 0, 3, 0, 1), ("kR", 1, 5, 1 / 3, 0, 3, 0, 1)])
+move("Curl up", G, still(dict(off=(0, -0.3, 0), hip=(50, 0, 88), kR=(-112, 0, 0, 112), kL=(-104, 0, 0, 106), A=(0.08, 0.3, 0.36), head=(26, 0, -10)), 3.0), DOZE, loop=True, wobble=[("head", 0, 2, 1 / 3, 0, 3, 0, 1), ("kR", 0, 1.5, 1 / 3, 0, 3, 0, 1), ("tail", 0, 14, 1 / 3, 0, 3, 0, 1)])
+DEAD = supine(A=(0.4, 0.4, 0.36), Ap=(1, -0.4, 0))
+move("Play dead", G, [(0, {}), (0.35, dict(L=(0.02, 0.3, 0.3), R=(0.6, 0.6, 0.1), hip=(-8, 0, 6), head=(-14, 0, 8), kR=(6, 0, 0, 0), kL=(6, 0, 0, 0))), (0.8, dict(L=(0.02, 0.3, 0.3), R=(0.6, 0.4, 0.1), hip=(-10, 0, -8), head=(-14, 0, -8), kR=(8, 0, 0, 10), kL=(8, 0, 0, 10))), (1.2, DEAD), (3.4, DEAD), (3.9, RISE), (4.4, {})],
+     [(0, OUCH), (0.9, f("x", "normal", "tongue")), (2.6, f("squint", "raised", "tongue")), (3.0, f("x", "normal", "tongue")), (3.5, SMUG)])
+move("Meditate", G, still({**CROSSLEG, "A": (0.42, 0.12, 0.26), "Ap": (1, -0.5, 0), "head": (2, 0, 0), "jump": 0.06}, 4.0), DOZE, loop=True, wobble=[("hip", 0, 1.8, 0.25, 0, 4, 0, 1), ("jump", 0, 0.05, 0.25, 0, 4, -0.25, 1)])
+move("Pant", G, hold(dict(hip=(34, 0, 0), off=(0, -0.1, -0.1), A=(0.2, -0.02, 0.26), Ap=(1, -0.2, 0), head=(-14, 0, 0)), 0.35, 2.1, 2.5), f("squint", "worried", "tongue"), wobble=[("hip", 0, 4, 2.6, 0.35, 2.1), ("head", 0, 4, 2.6, 0.35, 2.1, 0.2)])
+move("Wipe brow", G, [(0, {}), (0.35, dict(RH=(0.3, 0.32, 0.36), Rp=(1, 0, 0), head=(2, 0, 4))), (0.8, dict(RH=(-0.06, 0.34, 0.4), Rp=(1, 0, 0.2), head=(2, 0, -4))), (1.1, dict(R=(0.6, 0.3, 0.2), head=(6, 0, 0), off=(0, -0.03, 0), hip=(4, 0, 0))), (1.5, {})], [(0, f("shut", "worried")), (0.9, f("shut", "raised", "o"))])
+move("Sneeze", G, [(0, {}), (0.4, dict(head=(-12, 0, 0), hip=(-6, 0, 0))), (0.8, dict(head=(-22, 0, 0), hip=(-10, 0, 0), RH=(0.14, 0.0, 0.42))), (0.95, dict(head=(30, 0, 0), hip=(34, 0, 0), off=(0, -0.06, -0.08), RH=(0.1, 0.0, 0.42))), (1.3, dict(head=(20, 0, 0), hip=(20, 0, 0), off=(0, -0.03, -0.05), RH=(0.1, 0.04, 0.42))), (1.8, {})],
+     [(0, f("squint", "worried")), (0.4, f("shut", "raised", "open")), (0.9, f("shut", "angry", "grit")), (1.3, f("squint", "worried", "wavy"))])
+FIST = dict(RH=(0.08, -0.02, 0.42), Rp=(0.8, -1, 0.2))
+move("Cough", G, hold({**FIST, "L": (0.06, 0.28, 0.3), "hip": (14, 0, 0), "head": (12, 0, 0)}, 0.25, 1.3, 1.7), f("shut", "worried", "open"), wobble=[("hip", 0, 8, 3, 0.25, 1.3), ("head", 0, 6, 3, 0.25, 1.3)])
+move("Clear throat", G, hold({**FIST, "head": (6, 12, 0), "hip": (2, 0, 0)}, 0.3, 1.1, 1.5), [(0, DOZE), (0.4, f("shut", "raised", "wavy")), (0.9, f("left", "raised"))], wobble=[("head", 0, 5, 3, 0.35, 1.0)])
+move("Hiccup", G, [(0, {}), (0.3, {}), (0.38, dict(jump=0.05, head=(-10, 0, 0), A=(0.42, 0.12, 0.1))), (0.6, {}), (1.1, {}), (1.18, dict(jump=0.06, head=(-12, 0, 0), A=(0.44, 0.14, 0.1))), (1.45, dict(RH=MOUTH)), (1.9, dict(RH=MOUTH)), (2.3, {})], [(0, CALM), (0.34, SHOCK), (0.6, CALM), (1.14, SHOCK), (1.4, f("left", "worried"))], show("palm", 1.3, 2.1))
+move("Burp", G, [(0, {}), (0.4, dict(R=(0.04, 0.12, 0.27), hip=(4, 0, 0), head=(6, 0, 0))), (0.75, dict(R=(0.04, 0.16, 0.27), hip=(-6, 0, 0), head=(-14, 0, 0), jump=0.02)), (1.2, dict(R=(0.04, 0.14, 0.27), hip=(-4, 0, 0), head=(-10, 0, 0))), (1.6, {})], [(0, f("squint", "worried")), (0.65, LAUGH), (1.2, f("left", "raised", "smirk"))])
+move("Blow nose", G, hold(dict(AH=(0.05, 0.08, 0.44), Ap=(1, -0.6, 0), head=(16, 0, 0), hip=(12, 0, 0)), 0.3, 1.5, 1.9), f("shut", "angry", "grit"), wobble=[("head", 2, 4, 7, 0.4, 0.8), ("head", 2, 4, 7, 1.0, 1.4)])
+move("Scratch", G, hold(dict(L=(0.46, 0.7, 0.02), Lp=(1, 0.4, 0), R=(0.24, 0.24, -0.2), Rp=(1, 0, -0.4), hip=(6, 0, 6), head=(0, 0, -12)), 0.3, 1.9, 2.3), f("shut", "raised", "tongue"), wobble=[("R", 1, 0.06, 4.5, 0.3, 1.9), ("L", 1, 0.03, 4.5, 0.3, 1.9), ("hip", 2, 4, 2.2, 0.3, 1.9), ("tail", 0, 20, 2.2, 0.3, 1.9)])
+move("Shudder", G, hold(dict(A=(0.38, 0.1, 0.14), hip=(4, 0, 0), head=(4, 0, 0), off=(0, -0.02, 0)), 0.2, 1.1, 1.5), f("shut", "worried", "tongue"), wobble=[("hip", 1, 12, 5, 0.2, 1.1), ("head", 1, 14, 5, 0.2, 1.1, 0.3), ("A", 0, 0.04, 5, 0.2, 1.1)])
+HEAVE = dict(A=(0.2, 0.0, 0.26), hip=(56, 0, 0), off=(0, -0.08, -0.16), head=(14, 0, 0))
+move("Be sick", G, [(0, {}), (0.4, dict(A=(0.12, 0.12, 0.28), hip=(16, 0, 0), head=(6, 0, 0))), (0.9, dict(A=(0.12, 0.12, 0.28), hip=(4, 0, 0), head=(-8, 0, 0))), (1.15, HEAVE), (2.0, HEAVE), (2.6, dict(RH=MOUTH, hip=(10, 0, 0))), (3.0, {})], [(0, f("squint", "worried", "wavy")), (1.05, f("shut", "worried", "open")), (2.1, f("x", "worried", "wavy"))], wobble=[("hip", 0, 5, 3.5, 1.15, 2.0)])
+move("Rub tummy", G, hold({**LHIP, "R": (0.0, 0.16, 0.27), "Rp": (1, -0.3, 0), "head": (6, 0, 6)}, 0.3, 1.9, 2.3), f("shut", "raised", "tongue"), wobble=[("R", 0, 0.09, 1.25, 0.3, 1.9), ("R", 1, 0.06, 1.25, 0.3, 1.9, 0.25)])
+move("Lick lips", G, hold(dict(head=(2, 0, 6), hip=(6, 0, 0), A=(0.1, 0.24, 0.36)), 0.3, 1.5, 1.9), [(0, GLAD), (0.3, f("wide", "raised", "tongue")), (0.7, f("shut", "raised", "tongue")), (1.1, f("open", "raised", "smirk"))], wobble=[("A", 0, 0.04, 2.5, 0.3, 1.5), ("head", 2, 6, 1.2, 0.3, 1.5)])
+MEAL, BITE = dict(A=(0.09, 0.3, 0.42), Ap=(1, -0.6, 0)), dict(AH=(0.08, -0.02, 0.44), Ap=(1, -0.6, 0), head=(4, 0, 0))
+CHEW, SHUT = f("shut", "normal", "grin"), DOZE
+move("Eat", G, [(0, {}), (0.35, {**MEAL, "head": (10, 0, 0)}), (0.6, BITE), (0.9, MEAL), (1.6, MEAL), (1.85, BITE), (2.15, MEAL), (2.8, MEAL), (3.2, {})],
+     [(0, SMILE), (0.45, f("open", "raised", "open")), (0.75, CHEW), (1.0, SHUT), (1.2, CHEW), (1.4, SHUT), (1.65, f("open", "raised", "open")), (2.0, CHEW), (2.25, SHUT), (2.45, CHEW), (2.7, JOY)], wobble=[("head", 0, 3, 4, 0.9, 1.6), ("head", 0, 3, 4, 2.15, 2.8)])
+CUP = dict(R=(0.24, 0.36, 0.42), Rp=(1, -0.6, 0))
+move("Drink", G, [(0, {}), (0.4, CUP), (0.75, dict(RH=(0.08, 0.02, 0.44), Rp=(1, -0.4, 0), head=(-10, 0, 0))), (1.7, dict(RH=(0.08, 0.06, 0.44), Rp=(1, -0.1, 0), head=(-28, 0, 0), hip=(-6, 0, 0))), (2.1, {**CUP, "head": (4, 0, 0)}), (2.5, CUP), (2.9, {})], [(0, SMILE), (0.7, f("shut", "raised", "o")), (1.9, LAUGH), (2.3, JOY)], wobble=[("head", 0, 2.5, 3, 0.9, 1.7)])

@@ -87,6 +87,7 @@ PLAN = [
     ("data", "data", "json", False),
     ("data/props", "data/props", "tree", False),
     ("assets/models", "models", "glb", False),
+    ("assets/emotes", "emotes", "glb", False),
     ("assets/props", "props", "tree", False),
     ("assets/sounds/ambience", "sounds/ambience", "tree", False),
     ("assets/fonts", "fonts", "tree", True),

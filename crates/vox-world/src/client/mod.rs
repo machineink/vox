@@ -421,6 +421,8 @@ pub struct WorldClient {
     /// a scripted walk (automation): stick direction until a time, and a jump to make
     auto: Option<(Vec2, f64)>,
     auto_jump: bool,
+    /// an emote a command asked for (`world:emote:bow`), until the emote module takes it
+    pub(crate) asked_emote: Option<String>,
     // ---- portals
     /// this world's portals (from its settings), and a number that changes with each world
     pub portals: Vec<crate::portals::PortalDef>,
@@ -625,6 +627,7 @@ impl Default for WorldClient {
             notice: None,
             auto: None,
             auto_jump: false,
+            asked_emote: None,
             portals: Vec::new(),
             edges: Vec::new(),
             biome_shift: [0.0, 0.0],

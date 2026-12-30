@@ -78,6 +78,7 @@ pub mod packs;
 pub mod signed_packs;
 pub mod shadows;
 pub mod sky_hud;
+pub mod socials;
 pub mod talk;
 pub mod telegraph;
 pub mod plants;
@@ -186,7 +187,8 @@ pub struct LocalAvatar {
     pub gait: Gait,
     /// the playback speed for the gait's clip (1 is the clip's own pace); 0 until the world sets it
     pub gait_rate: f32,
-    /// set by the emote wheel: play this clip once (the host takes it); walking stops it
+    /// set by the emote wheel or the Emotes screen: play this clip once, or over and over if it is one
+    /// that goes on (`socials::loops`). The host takes it; walking stops it
     pub emote: Option<String>,
     /// the character's clips by name, as the host has them: the Emotes screen offers these
     pub clips: Vec<String>,

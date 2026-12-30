@@ -1,4 +1,4 @@
-//! The rows of the menu's list screens (Settings, Voice, Emotes, Travel): a label, a value and
+//! The rows of the menu's list screens (Settings, Voice, Travel): a label, a value and
 //! buttons each. Moved out of `menu.rs` verbatim (its file budget), with the Travel rows added.
 
 use std::collections::HashSet;
@@ -9,7 +9,7 @@ use super::{Choice, INK, VoiceItem, button_node, choice, text, theme};
 use crate::input::hints::HintStyle;
 use crate::client::WayId;
 use vox_core::entity::EntityId;
-use crate::{emote::EmoteSettings, voice::plugin::VoiceSettings};
+use crate::voice::plugin::VoiceSettings;
 use vox_core::wire::VOICE_PARTY;
 
 pub(super) type Row = (String, String, Vec<(Choice, String)>);
@@ -58,25 +58,6 @@ pub(super) fn draw_rows(parent: &mut ChildSpawnerCommands, rows: Vec<Row>, style
                     });
             });
     }
-}
-
-/// The Emotes screen's rows: each slot of the wheel, its emote, and buttons to step it.
-pub(super) fn emote_rows(e: &EmoteSettings) -> Vec<Row> {
-    e.slots
-        .iter()
-        .enumerate()
-        .map(|(i, name)| (format!("Emote {}", i + 1), name.clone(), vec![(Choice::Emote(i, -1), "<".into()), (Choice::Emote(i, 1), ">".into())]))
-        .collect()
-}
-
-/// The emote `step` places along `clips` from `current` (round the end); with no clips known
-/// (the character isn't loaded), the defaults.
-pub fn step_emote(current: &str, step: i8, clips: &[String]) -> String {
-    let fallback: Vec<String> = crate::emote::DEFAULT_EMOTES.iter().map(|s| s.to_string()).collect();
-    let list = if clips.is_empty() { &fallback } else { clips };
-    let n = list.len() as i32;
-    let at = list.iter().position(|c| c == current).map(|i| i as i32).unwrap_or(if step > 0 { -1 } else { 0 });
-    list[(at + i32::from(step)).rem_euclid(n) as usize].clone()
 }
 
 /// What the Voice screen says in place of its rows on the browser, which has no voice yet.
