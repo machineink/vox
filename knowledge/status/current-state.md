@@ -8,8 +8,8 @@ tags:
   - release
   - snapshot
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-30T18:30:00Z
 status: stable
 stale_after: 2027-01-30
 sources:
@@ -102,7 +102,7 @@ links:
 | Release | 0.9.3 (tag `v0.9.3`; its date is not in these sources)[^s1][^s7] |
 | World protocol / neighbour link | 22 / 3[^s2][^s3] |
 | Launcher | 0.3.7[^s4] |
-| Official pack `vox` | version 13[^s6] |
+| Official pack `vox` | version 13 in 0.9.3;[^s6] version 14 is signed for the next release |
 
 # What ships
 

@@ -9,8 +9,8 @@ tags:
   - streaming
   - backlog
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-30T18:30:00Z
 status: stable
 sources:
   - id: s1
@@ -19,12 +19,9 @@ sources:
   - id: s2
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/convention/hard-constraints.md#L28-L29"
     title: The owner's condition, as the old note records it
-  - id: s3
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/lead_manifest.json#L305-L470"
-    title: The lead's Capitol story clips
-  - id: s4
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/lead_manifest.json#L319"
-    title: A clip written as the level's opening beat
+  - id: s5
+    resource: "https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/docs/avatar/manual.md#L887-L904"
+    title: The shared clips
 links:
   - rel: relates-to
     to: roadmap
@@ -55,7 +52,7 @@ Invented characters only, with no likeness of any real person. No poses or gamep
 
 # What already exists
 
-The world does not. Some material for the theme does: the lead has clips such as "Flag rally", "Scale the scaffold", "Lectern heist", "Tear gas" and "Perp walk".[^s3] One clip note calls itself the opening beat of the Capitol level.[^s4] I found no record that the platform rules were checked for these clips.
+The world does not. Some material for the theme does: the clips every character shares include "Flag rally", "Scale the scaffold", "Lectern heist", "Tear gas" and "Perp walk".[^s5] They were made for the first main character, who was removed on 2026-12-30. I found no record that the platform rules were checked for these clips.
 
 # How to follow it
 
@@ -64,8 +61,7 @@ The world does not. Some material for the theme does: the lead has clips such as
 
 [^s1]: [The Capitol world backlog item](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L657-L661)
 [^s2]: [The owner's condition, as the old note records it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/convention/hard-constraints.md#L28-L29)
-[^s3]: [The lead's Capitol story clips](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/lead_manifest.json#L305-L470)
-[^s4]: [A clip written as the level's opening beat](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/lead_manifest.json#L319)
+[^s5]: [The shared clips](https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/docs/avatar/manual.md#L887-L904)
 
 ## Related
 

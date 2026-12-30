@@ -9,8 +9,8 @@ tags:
   - animation
   - police
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-30T18:30:00Z
 status: stable
 sources:
   - id: s1
@@ -31,18 +31,12 @@ sources:
   - id: s6
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/cast_manifest.json#L1078-L1090"
     title: The riot officer's shield bash
-  - id: s7
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md#L881"
-    title: All characters share the lead's clips
-  - id: s8
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/lead_manifest.json#L305-L470"
-    title: The lead's Capitol story clips
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/convention/hard-constraints.md#L19"
     title: The rule as the old note records it
-  - id: s10
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md#L908-L909"
-    title: The attack clips
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/docs/avatar/manual.md#L887-L912"
+    title: The shared clips
 links:
   - rel: relates-to
     to: character-catalogue
@@ -86,7 +80,7 @@ No poses that depict assaulting police.[^s1][^s2] A reviewer checks that no clip
 
 "Shield bash" is an officer striking with a shield.[^s5][^s6] It is not a pose of assaulting police, but someone reading "defensive only" strictly could question it.[^s4][^s9] I found no recorded ruling.
 
-Every character can also play the lead's shared clips, which include punches and kicks.[^s7][^s10] The lead's story clips about the Capitol show things such as climbing the scaffold, taking the lectern, tear gas and arrest. I found no police in their names, notes or props.[^s8]
+Every character can also play the shared clips, which include punches and kicks.[^s11] Some of them come from the first main character's story about the Capitol, such as climbing the scaffold, tear gas and arrest. He was removed on 2026-12-30; the clips stayed.[^s11]
 
 # How to follow it
 
@@ -100,10 +94,8 @@ Every character can also play the lead's shared clips, which include punches and
 [^s4]: [Rules for the Capitol world](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L660)
 [^s5]: [Police characters and their clips](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md#L937-L940)
 [^s6]: [The riot officer's shield bash](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/cast_manifest.json#L1078-L1090)
-[^s7]: [All characters share the lead's clips](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md#L881)
-[^s8]: [The lead's Capitol story clips](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/lead_manifest.json#L305-L470)
 [^s9]: [The rule as the old note records it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/convention/hard-constraints.md#L19)
-[^s10]: [The attack clips](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md#L908-L909)
+[^s11]: [The shared clips](https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/docs/avatar/manual.md#L887-L912)
 
 ## Related
 

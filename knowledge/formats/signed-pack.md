@@ -9,8 +9,8 @@ tags:
   - signing
   - security
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-30T18:30:00Z
 status: stable
 sources:
   - id: s1
@@ -50,7 +50,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L423-L447"
     title: The /packs/ route
   - id: s13
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/packs/vox.signed#L1-L1"
+    resource: "https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/data/packs/vox.signed#L1-L1"
     title: "First bytes of the official base pack: format 1, name vox, version byte 0x0d (13)"
   - id: s14
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/packs/vox-textures.signed#L1-L1"
@@ -127,7 +127,7 @@ Kinds are a closed list: blocks, shapes, reactions, materials, texture, prop, mo
 
 The official private key stays in a file on the owner's machine; CI only verifies.[^s9][^s15] `vox-pack` builds, lists, verifies and signs. It never uploads: `upload --dry-run` prints the commands.[^s8] The edge Worker serves `/packs/<hash>` and `/packs/heads/<publisher>/<name>`.[^s12]
 
-The committed files are `vox` version 13 and `vox-textures` version 2.[^s13][^s14] The design's status line still says `vox` 5.[^s17] Uploading to R2 is the owner's step.[^s16] A status note from late December 2026 records `vox` 13 on R2 with the head pointer naming it.[^s18][^s20] No record was found for `vox-textures` 2.[^s16]
+The committed files are `vox` version 14 and `vox-textures` version 2.[^s13][^s14] The design's status line still says `vox` 5.[^s17] Uploading to R2 is the owner's step.[^s16] A status note from late December 2026 records `vox` 13, the version before, on R2 with the head pointer naming it.[^s18][^s20] No record was found for `vox-textures` 2.[^s16]
 
 This is a different format from [content packs](content-pack-format.md).[^s11]
 
@@ -143,7 +143,7 @@ This is a different format from [content packs](content-pack-format.md).[^s11]
 [^s10]: [Hosting, heads and high-water mark](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L173-L215)
 [^s11]: [How a world names packs](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L263-L320)
 [^s12]: [The /packs/ route](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L423-L447)
-[^s13]: [First bytes of the official base pack: format 1, name vox, version byte 0x0d (13)](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/packs/vox.signed#L1-L1)
+[^s13]: [First bytes of the official base pack: format 1, name vox, version byte 0x0d (13)](https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/data/packs/vox.signed#L1-L1)
 [^s14]: [First bytes of the official texture pack: format 1, name vox-textures, version byte 0x02](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/packs/vox-textures.signed#L1-L1)
 [^s15]: [Owner-run signing](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/sign_official.sh#L1-L13)
 [^s16]: [Upload is the owner's step](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L325-L340)

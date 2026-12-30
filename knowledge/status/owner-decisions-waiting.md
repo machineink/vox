@@ -9,8 +9,8 @@ tags:
   - decisions
   - adr
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-30T18:30:00Z
 status: stable
 stale_after: 2027-01-30
 sources:
@@ -164,7 +164,7 @@ links:
 - Animals: plant drops or crafting first; whether they respawn.[^s6]
 - What vox.haus is.[^s11]
 - Whether to model a January 6 world, after platform rules are settled.[^s12]
-- Listed as open long ago and still listed: the slogan cap on a public store page, viewer questions beyond Twitch, a hosted relay.[^s17][^s65] Until the question about that material is settled, political props stay out of the shared library ([Author a prop](../playbooks/author-a-prop.md)).[^s64]
+- Listed as open long ago and still listed: viewer questions beyond Twitch, a hosted relay.[^s17][^s65] The character with the slogan cap was removed on 2026-12-30. Whether the executive's cap and the shared satire clips stay is open ([the rule](../constraints/no-real-likenesses.md)). Until that is settled, political props stay out of the shared library ([Author a prop](../playbooks/author-a-prop.md)).[^s64]
 - From the 2026-12-19 audit: (a) the character file format, one rigid-skinned mesh per character with clips stored once per rig instead of 39 to 44 separate meshes, which changes the model builders, the avatar workflow and the review bot; (b) a column-shaped `View` message, which needs a protocol bump.[^s61][^s62][^s69]
 - Who may run the generated-art tool on a public world (the tool is not built), and whether player builds may enter the shared library, which needs consent and moderation.[^s63][^s70]
 

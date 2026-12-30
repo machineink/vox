@@ -8,12 +8,12 @@ tags:
   - characters
   - licences
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-30T18:30:00Z
 status: stable
 sources:
   - id: s1
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/characters.json
+    resource: https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/data/characters.json
     title: The character list, with groups and families
   - id: s2
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/wearable-outfits.md#L10-L44"
@@ -45,6 +45,9 @@ sources:
   - id: s11
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/lib.rs#L9-L11"
     title: The game takes its characters from the file
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/bins/vox-directory/src/retired.rs"
+    title: Accounts of a removed character become Blue
 links:
   - rel: relates-to
     to: avatar-model
@@ -74,12 +77,12 @@ links:
 
 # What it is
 
-`data/characters.json` lists 67 characters. The game and Vox Stream use them. Each entry has a model (`assets/models/*.glb`) and a portrait.[^s1][^s3][^s10][^s11]
+`data/characters.json` lists 66 characters. The game and Vox Stream use them. Each entry has a model (`assets/models/*.glb`) and a portrait.[^s1][^s3][^s10][^s11]
 
 | Group | Count | Holds |
 | --- | --- | --- |
 | Main | 1 | Blue, an American pit bull terrier |
-| Cast | 31 | officials, agents, police, rally-goers, a reporter, the lead, Pub, Yuzu the capybara, the Brain and more |
+| Cast | 30 | officials, agents, police, rally-goers, a reporter, Pub, Yuzu the capybara, the Brain and more |
 | Animals | 35 | 25 cats, peanut and 6 roasted peanuts, dog, donkey, rhino |
 
 [^s1]
@@ -103,11 +106,11 @@ Every player character is rigid voxel parts on one rig: hips, head, upper and lo
 
 # Rules
 
-No likeness of a real person (one exception: Pub, a real person who agreed) and no trademarked character.[^s5] The lead wears a cap with a political slogan, part of the owner's parody game.[^s3]
+No likeness of a real person (one exception: Pub, a real person who agreed) and no trademarked character.[^s5] The first main character, whose cap had a political slogan, was removed on 2026-12-30.[^s12]
 
-The avatar project document still gives older counts (37 character models).[^s3] Use `data/characters.json`.[^s1]
+For the current list and counts, use `data/characters.json`.[^s1]
 
-[^s1]: [The character list, with groups and families](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/characters.json)
+[^s1]: [The character list, with groups and families](https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/data/characters.json)
 [^s2]: [The shared rig and body shapes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/wearable-outfits.md#L10-L44)
 [^s3]: [Where content comes from and its licences](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L315-L351)
 [^s4]: [Sound sources](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/assets/sounds/README.md)
@@ -118,6 +121,7 @@ The avatar project document still gives older counts (37 character models).[^s3]
 [^s7]: [Finer parts](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/build_animals.py#L93-L93)
 [^s10]: [Vox Stream shows these characters](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L22)
 [^s11]: [The game takes its characters from the file](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/lib.rs#L9-L11)
+[^s12]: [Accounts of a removed character become Blue](https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/bins/vox-directory/src/retired.rs)
 
 ## Related
 
