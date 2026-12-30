@@ -1,7 +1,7 @@
 # The 64-tree for the GPU (`vox_core::tree64`)
 
-Contract for `vox-cti.18`. Reasons: [chunk-streaming.md](chunk-streaming.md) §6 and okf
-`decisions/far-field-svo-and-raymarch`. The far octree ([far-field-octree.md](far-field-octree.md))
+Contract for `vox-cti.18`. Reasons: [chunk-streaming.md](chunk-streaming.md) §6 and knowledge
+`decisions/far-field-octree-and-raymarch`. The far octree ([far-field-octree.md](far-field-octree.md))
 is the source; the 64-tree is built from it on the client and read only by the ray-march shader.
 
 ## Geometry

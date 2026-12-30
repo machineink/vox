@@ -70,7 +70,7 @@ Read before this design was written; each line says what is there and what is mi
   GitHub issue. Limits: title 120, description 4000, one field 2000, 8000 characters in all
   (`reports.rs:44-50`). Text is cleaned, fenced and defused (`reports.rs:154-190`). Rate limits are
   per address, per account and for everyone (`reports.rs:286-292`). There is no attachment. This
-  follows the decision `decisions/alpha-reports-to-github` (in the project's okf memory, which the lead
+  follows the decision `decisions/alpha-reports-to-github` (in the project's knowledge base, which the lead
   reads; not read for this note).
 - **The browser client.** `bins/vox-client` sets no panic hook of its own for the browser. Bevy's
   `PanicHandlerPlugin`, part of `DefaultPlugins` (`lib.rs:226`), sets `console_error_panic_hook`

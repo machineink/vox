@@ -78,7 +78,7 @@ Every one of them ends in the same call, `send_on`, and the same client step, `W
 
 The 2026-12-06 playtest reported stalls, loops and a jump of the clock on the drop. They were
 traced and fixed. In 0.5.3 a `Hello` was held behind a pack load, a client did not redial after a
-`Bye`, and statuses were held; the record is the okf concepts `decisions/playtest-2026-12-06-plan`
+`Bye`, and statuses were held; the record is the knowledge notes `decisions/playtest-plan-in-six-goals`
 and `decisions/reconnect-and-hello-rules`. The jump of the clock was fixed in 0.5.6 (above). The
 2026-12-02 fall playtest recorded the fall itself as working, and its follow-ups are in that note.
 What is left is the cost of a crossing that works: the socket setup, the holds and the pack jobs.

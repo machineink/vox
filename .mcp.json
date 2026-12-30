@@ -1,8 +1,8 @@
 {
   "mcpServers": {
-    "okf-memory": {
-      "command": "okf",
-      "args": ["mcp", "knowledge"]
+    "akb": {
+      "command": "akb",
+      "args": ["mcp", "--bundle", "knowledge", "--memory", "knowledge"]
     }
   }
 }

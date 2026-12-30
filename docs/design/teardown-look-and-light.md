@@ -48,7 +48,7 @@ Teardown's look is four things stacked. Taking them one at a time:
 
 | Teardown | Vox today |
 | --- | --- |
-| Voxels at about 0.1 m, everything made of them, props included | `BLOCK_M` is 0.25 m (`vox-core`), 32³ chunks; props and characters may already be finer (okf `decisions/fine-voxel-parts-and-jar-fluid`: the Brain's head is at 1.25 cm) |
+| Voxels at about 0.1 m, everything made of them, props included | `BLOCK_M` is 0.25 m (`vox-core`), 32³ chunks; props and characters may already be finer (knowledge `decisions/fine-voxel-parts`: the Brain's head is at 1.25 cm) |
 | A ray-traced voxel renderer: real occlusion, soft shadows, one bounce of colour, reflections, denoised | A greedy triangle mesher with a 20-byte packed vertex (`blocks::ATTRIBUTE_BLOCK_FACE`), a directional light with two to four cascades, and a 64-tree ray-march pass used **only** for the far field, off by default (`detail.rs`, [far-bench-2026-11-28.md](far-bench-2026-11-28.md)) |
 | Light as the subject: dark interiors, strong emissives, shafts, heavy bloom, depth of field, a dirty palette | `TonyMcMapface` tonemapping, `Bloom::NATURAL` at Medium and High, `VolumetricFog`, per-vertex corner shading (`pack_face`, 8 bits), a "charged" bit for lit faces, a crude sky-exposed-top bit. **No sky light and no block light** (AGENTS.md, "Known gaps") |
 | Destruction: voxel debris, dust, splinters | Nothing. Not a rendering feature: simulation and networking |

@@ -20,13 +20,13 @@ check, other players seeing it) with one car in one world.
 
 ### Exception to hard constraint 1 (owner's decision)
 
-Hard constraint 1 (`knowledge/convention/hard-constraints.md`) bans trademarked characters.
+Hard constraint 1 (`knowledge/constraints/no-real-likenesses.md`) bans trademarked characters.
 The owner chose, on 2026-11-28, a close replica of the S550's shape with every name, badge
 and logo removed, knowing that the shape is the maker's trade dress and that vox.fail is
 public. To keep that decision cheap to undo, the car's look lives only in its two recipes
 (`source/props/car_body.json`, `car_wheel.json`); nothing else depends on the shape, so it
-can be redrawn as an original design without touching code. The okf constraint concept is
-to record this exception (lead, at close).
+can be redrawn as an original design without touching code. The knowledge note
+`decisions/fastback-likeness-exception` records this exception.
 
 Keeping the risk small:
 - It is the **Fastback** everywhere: kind `"fastback"`, HUD, help, file names, commits and

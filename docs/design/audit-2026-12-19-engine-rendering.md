@@ -257,7 +257,7 @@ runs HDR, bloom, depth of field, 4x MSAA and three shadow cascades by default.
 | --- | --- | --- | --- |
 | Chunk (32 blocks, 8 m) | 1 parent plus 1 child per part (solid, glass, flame, water) | a chunk with no visible face gets no mesh | `client/chunks.rs:681-703`, `blocks.rs:1045-1069` |
 | Chunks in a desktop view | 8,957 held, 2,046 meshed (landing tile, 128 m) (**measured-in-repo**, `load-performance.md`) | | |
-| Far rings | about 11,500 on the planet's ground (**measured-in-repo**, okf `status/orbit-fall-capture-2026-12-09`) | one block material shared with the chunks | `client/far_rings.rs:352-356` |
+| Far rings | about 11,500 on the planet's ground (**measured-in-repo**, knowledge `systems/far-field`) | one block material shared with the chunks | `client/far_rings.rs:352-356` |
 | Tree or shrub | 1 parent and 1 to 2 children per size; the far size is always held | shared per (species, variant, size, look) | `plants.rs:93`, `:109-114`, `:663-689` |
 | Ground cover | at most 800 plants, 1 to 2 entities each | | `cover.rs:32`, `:324-334` |
 | Prop | 1 entity, shared mesh, at most 50,000 quads | | `props.rs:72`, `:795-801` |
@@ -1371,7 +1371,7 @@ co-analysts' notes and not re-read.
 
 ## 9. Related documents
 
-In okf: `status/engine-rendering-audit-2026-12-19` (this audit), `status/topdown-frame-measurements-2026-12-19`
+In `knowledge/`: `measurements/audit-2026-12-19` (this audit), `measurements/topdown-frame-times`
 (the numbers in section 4). Beads: epic `vox-p2k`.
 
 - [audit-2026-12-05.md](audit-2026-12-05.md): the previous audit (engine, look, vox.pet).

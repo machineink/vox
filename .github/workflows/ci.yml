@@ -7,7 +7,7 @@ name: CI
 #   site   the site's typecheck, tests and build, and the edge Worker's tests, typecheck and build
 #   launcher the launcher page's typecheck, tests and build (apps/launcher), and the launcher's Rust
 #          tests (bins/vox-launcher, its own workspace; Tauri's Linux packages are installed)
-#   docs   markdown links, okf validate, the lint of the workflow files and shell scripts, the
+#   docs   markdown links, the knowledge base's checks (akb), the lint of the workflow files and shell scripts, the
 #          Steam upload's dry run (tools/ci/steam_dry_run.sh: no upload), the release
 #          packaging's tests and dry run (tools/release/test_pack.py, tools/ci/release_dry_run.sh,
 #          tools/release/publish.sh --self-test),
@@ -150,32 +150,31 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-        with:
-          # okf's drift check reads the git history.
-          fetch-depth: 0
       - name: Markdown links
         run: bash tools/dev/check_links.sh
-      - name: Install okf v0.9.0 (checked against a sha256 pinned here)
-        env:
-          OKF_RELEASE: https://github.com/okf-memory/okf-agent-memory/releases/download/v0.9.0
+      # akb has no published binaries yet, so it is built from the commit in tools/dev/akb.rev.
+      - name: Cached akb
+        id: akb
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/akb
+          key: akb-${{ runner.os }}-${{ hashFiles('tools/dev/akb.rev') }}
+      - name: Build akb
+        if: steps.akb.outputs.cache-hit != 'true'
+        # outside the repository, so its rust-toolchain.toml does not pull in the wasm target
         run: |
-          work="$RUNNER_TEMP/okf"
-          mkdir -p "$work" "$RUNNER_TEMP/bin"
-          curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors -o "$work/okf" "$OKF_RELEASE/okf-linux-amd64"
-          # The sha256 is pinned in this file. A checksum fetched from the same release would
-          # not catch a replaced binary.
-          echo "9f866288c53c9acf157b3875aecb5d3acc6de118782b7d76a503a0251a83977f  $work/okf" | sha256sum -c -
-          install -m 0755 "$work/okf" "$RUNNER_TEMP/bin/okf"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      - name: okf validate
-        run: okf validate knowledge --strict --drift
+          rev=$(cat tools/dev/akb.rev)
+          cd "$RUNNER_TEMP"
+          cargo install --git https://github.com/machineink/akb --rev "$rev" --locked akb
+      - name: The knowledge base (knowledge/)
+        run: tools/dev/knowledge.sh check
       - name: Install actionlint v1.7.12 (checked against a sha256 pinned here)
         run: |
           base=https://github.com/rhysd/actionlint/releases/download/v1.7.12
           work="$RUNNER_TEMP/actionlint"
           mkdir -p "$work" "$RUNNER_TEMP/bin"
           curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors -o "$work/actionlint.tar.gz" "$base/actionlint_1.7.12_linux_amd64.tar.gz"
-          # The sha256 is pinned in this file (see the okf step).
+          # The sha256 is pinned in this file (a checksum from the same release would not catch a replaced binary).
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $work/actionlint.tar.gz" | sha256sum -c -
           tar -xzf "$work/actionlint.tar.gz" -C "$work" actionlint
           install -m 0755 "$work/actionlint" "$RUNNER_TEMP/bin/actionlint"
