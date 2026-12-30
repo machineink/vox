@@ -247,6 +247,13 @@ fn follow(locked: &Target, from: Vec3, candidates: &[Target]) -> Option<Target> 
     candidates.iter().find(|t| same(t, locked) && t.at.distance(from) <= reach).cloned()
 }
 
+/// Passes on an emote a command asked for (`world:emote:bow`), once your character is there to do it.
+fn asked(mut w: ResMut<WorldClient>, mut av: ResMut<crate::LocalAvatar>) {
+    if w.asked_emote.is_some() && av.ready {
+        av.emote = w.asked_emote.take();
+    }
+}
+
 /// The emote wheel: open while its button is held; letting go plays what is pointed at.
 #[allow(clippy::too_many_arguments)]
 pub fn emote_wheel(
@@ -361,7 +368,7 @@ pub struct EmotePlugin;
 
 impl Plugin for EmotePlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(load()).init_resource::<EmoteWheel>().add_systems(Update, save_emotes);
+        app.insert_resource(load()).init_resource::<EmoteWheel>().add_systems(Update, (save_emotes, asked));
     }
 }
 

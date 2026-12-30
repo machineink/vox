@@ -52,7 +52,7 @@ bundle:type\/Decision a skos:Concept ;
 	skos:prefLabel "Decision" ;
 	skos:inScheme bundle:scheme ;
 	skos:topConceptOf bundle:scheme ;
-	skos:note "concept count: 89" ;
+	skos:note "concept count: 91" ;
 	skos:exactMatch vox:Decision .
 bundle:type\/Dungeon a skos:Concept ;
 	skos:prefLabel "Dungeon" ;
@@ -203,7 +203,7 @@ bundle:tag\/ai a skos:Concept ;
 bundle:tag\/alpha a skos:Concept ;
 	skos:prefLabel "alpha" ;
 	skos:inScheme bundle:scheme ;
-	skos:note "concept count: 1" .
+	skos:note "concept count: 2" .
 bundle:tag\/animals a skos:Concept ;
 	skos:prefLabel "animals" ;
 	skos:inScheme bundle:scheme ;
@@ -211,7 +211,7 @@ bundle:tag\/animals a skos:Concept ;
 bundle:tag\/animation a skos:Concept ;
 	skos:prefLabel "animation" ;
 	skos:inScheme bundle:scheme ;
-	skos:note "concept count: 2" .
+	skos:note "concept count: 3" .
 bundle:tag\/api a skos:Concept ;
 	skos:prefLabel "api" ;
 	skos:inScheme bundle:scheme ;
@@ -359,7 +359,7 @@ bundle:tag\/character a skos:Concept ;
 bundle:tag\/characters a skos:Concept ;
 	skos:prefLabel "characters" ;
 	skos:inScheme bundle:scheme ;
-	skos:note "concept count: 2" .
+	skos:note "concept count: 3" .
 bundle:tag\/chat a skos:Concept ;
 	skos:prefLabel "chat" ;
 	skos:inScheme bundle:scheme ;
@@ -404,6 +404,10 @@ bundle:tag\/combat a skos:Concept ;
 	skos:prefLabel "combat" ;
 	skos:inScheme bundle:scheme ;
 	skos:note "concept count: 11" .
+bundle:tag\/compatibility a skos:Concept ;
+	skos:prefLabel "compatibility" ;
+	skos:inScheme bundle:scheme ;
+	skos:note "concept count: 1" .
 bundle:tag\/constraints a skos:Concept ;
 	skos:prefLabel "constraints" ;
 	skos:inScheme bundle:scheme ;
@@ -555,7 +559,7 @@ bundle:tag\/editor a skos:Concept ;
 bundle:tag\/emotes a skos:Concept ;
 	skos:prefLabel "emotes" ;
 	skos:inScheme bundle:scheme ;
-	skos:note "concept count: 2" .
+	skos:note "concept count: 3" .
 bundle:tag\/engine a skos:Concept ;
 	skos:prefLabel "engine" ;
 	skos:inScheme bundle:scheme ;
@@ -751,7 +755,7 @@ bundle:tag\/licences a skos:Concept ;
 bundle:tag\/licensing a skos:Concept ;
 	skos:prefLabel "licensing" ;
 	skos:inScheme bundle:scheme ;
-	skos:note "concept count: 1" .
+	skos:note "concept count: 2" .
 bundle:tag\/light a skos:Concept ;
 	skos:prefLabel "light" ;
 	skos:inScheme bundle:scheme ;
@@ -1023,7 +1027,7 @@ bundle:tag\/props a skos:Concept ;
 bundle:tag\/protocol a skos:Concept ;
 	skos:prefLabel "protocol" ;
 	skos:inScheme bundle:scheme ;
-	skos:note "concept count: 16" .
+	skos:note "concept count: 17" .
 bundle:tag\/publisher a skos:Concept ;
 	skos:prefLabel "publisher" ;
 	skos:inScheme bundle:scheme ;

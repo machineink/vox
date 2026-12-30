@@ -26,6 +26,7 @@ Code: `crates/vox-world/src/menu/theme.rs` (colours, faces, card, tag, logo) and
 | Pause | A side panel over the dimmed world: the place's name and hour, the old pause choices (plus Worlds), and cards for the time and who else is here | built |
 | Worlds | The planets as cards (Home, Tempest, Ember, Lumen, Moon, Orbit); the focused one's page: what it is, block size, ground, the way in | built; choosing a card travels there (from Limbo, once the respawn wait is over, it is where you spawn) |
 | Settings | Tabs (Controls, Settings, Graphics) and the rows in the new look; the chosen option in amber | built |
+| Emotes | The wheel's eight places down the side, and every emote the character has, a group at a time ([socials.md](socials.md)) | built |
 | Graphics | Detail (Standard, High, Handheld), window mode, frame limit, brightness, the studio intro; written to `settings.toml`, taking effect at the next start; desktop only | built |
 
 Travel from the menu (the owner's choice, 2026-12-16): choosing a planet's card sends

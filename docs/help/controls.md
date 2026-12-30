@@ -170,6 +170,11 @@ Hold the D-pad left (or **B**) for the emote wheel: eight emotes in a circle.
 3. Let go of the wheel. You turn to face what you locked on to and play the emote. With no
    lock, you play it where you face. Walking stops it.
 
-Everyone nearby sees it. Choose the eight on the **Emotes** screen of the menu (Esc, then
-Emotes): **<** and **>** step each one through your character's animations. They are kept on
-this device.
+Everyone nearby sees it. Some emotes (sitting, dancing, snoring) go on until you walk.
+
+Choose the eight on the **Emotes** screen of the menu (Esc, then Emotes). Choose a place in the
+wheel on the left, then a group and an emote on the right. **Do it now** closes the menu and plays
+the emote in the chosen place. The wheel is kept on this device.
+
+There are about 180 emotes in twelve groups, from Greetings to Respect. The last group, **Moves**,
+has your character's own animations.

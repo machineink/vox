@@ -142,6 +142,11 @@ pub(super) fn run_command(w: &mut WorldClient, cmd: &str) {
             }
         }
         "jump" => w.auto_jump = true,
+        // emote:rofl, emote:Grand bow — a social emote or any other clip, by its name or a word for it
+        "emote" => match parts.get(1).map(|p| p.trim()).filter(|p| !p.is_empty()) {
+            Some(p) => w.asked_emote = Some(crate::socials::catalogue().asked(p).unwrap_or(p).to_string()),
+            None => w.notice("world:emote:name"),
+        },
         // ask to respawn (ADR 0008); the world says whether it may
         "respawn" => w.respawn(),
         "slot" => {

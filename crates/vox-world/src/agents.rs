@@ -446,6 +446,7 @@ pub fn animate(
     camera: Query<&GlobalTransform, With<WorldCamera>>,
     detail: Option<Res<Detail>>,
     mut commands: Commands,
+    socials: Option<Res<crate::socials::Socials>>,
 ) {
     let cap = detail.map_or_else(|| Profile::native().animated_agents(), |d| d.profile.animated_agents());
     let eye = camera.iter().next().map(GlobalTransform::translation);
@@ -462,7 +463,7 @@ pub fn animate(
         if let Some(name) = v.clip.take()
             && !walking
         {
-            start_clip = clip_node(m, &name, &graph, &gltfs, &mut graphs);
+            start_clip = clip_node(m, &name, &graph, &gltfs, socials.as_ref().and_then(|s| s.gltf(&gltfs)), &mut graphs);
         }
 
         let Some(mut t) = transitions else {
@@ -527,12 +528,13 @@ fn nearest(agents: impl Iterator<Item = (u32, Option<Vec3>)>, eye: Option<Vec3>,
 }
 
 /// The graph node of the clip a brain names `name`, adding it from the model the first time; `None`
-/// when the model has no such clip or the agent already has [`MAX_CLIPS`].
+/// when there is no such clip or the agent already has [`MAX_CLIPS`].
 fn clip_node(
     m: &mut Model,
     name: &str,
     graph: &Handle<AnimationGraph>,
     gltfs: &Assets<Gltf>,
+    socials: Option<&Gltf>,
     graphs: &mut Assets<AnimationGraph>,
 ) -> Option<AnimationNodeIndex> {
     let key = clip_key(name);
@@ -542,10 +544,18 @@ fn clip_node(
     if m.clips.len() >= MAX_CLIPS {
         return None;
     }
-    let found = m.source.as_ref().and_then(|h| gltfs.get(h)).and_then(|gltf| {
+    let model = m.source.as_ref().and_then(|h| gltfs.get(h));
+    let mut add = |gltf: Option<&Gltf>, key: &str| {
         let mut g = graphs.get_mut(graph)?;
-        crate::clips::add_clips(&mut g, gltf, |n| clip_key(n) == key).into_iter().next().map(|c| c.node)
-    });
+        crate::clips::add_clips(&mut g, gltf?, |n| clip_key(n) == key).into_iter().next().map(|c| c.node)
+    };
+    // the model's own clip first; then, for a character on the shared rig, a social emote by its name or
+    // by a word for it (`bow`, `rofl`)
+    let asked = crate::socials::catalogue().asked(&key).map(clip_key).filter(|_| model.is_some_and(|g| g.named_nodes.contains_key("Hips")));
+    let found = add(model, &key).or_else(|| add(model, asked.as_ref()?)).or_else(|| add(socials, asked.as_ref()?));
+    if found.is_none() && asked.is_some() && socials.is_none() {
+        return None; // their file is still loading: look again next time
+    }
     m.clips.insert(key, found);
     found
 }

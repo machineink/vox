@@ -35,6 +35,7 @@ mod bag;
 mod blocks;
 mod graphics;
 mod rows;
+mod emotes;
 mod scroll;
 mod scenes;
 mod theme;
@@ -45,7 +46,6 @@ use graphics::{sync_dlss, sync_frame_generation};
 pub use scenes::{PLANETS, place_name};
 use theme::{BUTTON, BUTTON_FOCUS, CLEAR, EDGE, EDGE_FOCUS, INK, PANEL, QUIET};
 use rows::*;
-pub use rows::step_emote;
 
 /// A screen of the menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,6 +118,9 @@ pub struct Menus {
     print_main: HashMap<usize, u16>,
     /// the group (tab) the Blocks screen shows; any number, wrapped to the groups there are when drawn
     block_group: i32,
+    /// the place in the emote wheel, and the group of emotes, the Emotes screen is on
+    emote_slot: usize,
+    emote_group: usize,
     /// open the title screen when the player is first in a world (set by vox-client at a desktop start)
     pub title_once: bool,
 }
@@ -233,8 +236,14 @@ pub enum Choice {
     Drop(crate::items::ItemKey),
     /// make this quick slot the current one
     Slot(usize),
-    /// step the emote in this slot of the emote wheel through the character's clips
-    Emote(usize, i8),
+    /// this place in the emote wheel is the one to fill (the Emotes screen)
+    EmoteSlot(usize),
+    /// show this group of emotes
+    EmoteGroup(usize),
+    /// put this emote of the group shown in the wheel's chosen place
+    EmotePick(usize),
+    /// close the menu and do the emote in the chosen place
+    EmotePlay,
     /// travel to this waypoint (the Travel screen)
     Travel(crate::client::WayId),
     /// give this animal (its agent id) this order (`vox_core::wire::ORDER_*`; the Companions screen)
@@ -279,6 +288,8 @@ struct Seen {
     companions: Vec<vox_core::wire::Companion>,
     /// the bag the Bag screen drew, to redraw when the server says a new one
     bag: Option<crate::items::InventoryView>,
+    /// how many clips the Emotes screen listed: none until your character has loaded
+    clips: usize,
 }
 
 fn text(s: impl Into<String>, style: &HintStyle, size: f32, colour: Color) -> impl Bundle {
@@ -408,7 +419,7 @@ pub fn open_close(
 // ---- drawing
 
 /// The voice and emote settings, the props and the shape families, for `build`: one parameter, to stay within Bevy's sixteen.
-type Extra<'w> = (Option<Res<'w, VoiceSettings>>, Option<Res<'w, EmoteSettings>>, Option<ResMut<'w, PropMenu>>, Option<ResMut<'w, ShapeMenu>>, Option<Res<'w, crate::entities::WorldEntities>>, ResMut<'w, GraphicsFile>, Option<Res<'w, crate::agents::AgentViews>>, Res<'w, scroll::Kept>);
+type Extra<'w> = (Option<Res<'w, VoiceSettings>>, Option<Res<'w, EmoteSettings>>, Option<ResMut<'w, PropMenu>>, Option<ResMut<'w, ShapeMenu>>, Option<Res<'w, crate::entities::WorldEntities>>, ResMut<'w, GraphicsFile>, Option<Res<'w, crate::agents::AgentViews>>, Res<'w, scroll::Kept>, Option<Res<'w, crate::LocalAvatar>>);
 
 #[allow(clippy::too_many_arguments)]
 fn build(
@@ -429,7 +440,7 @@ fn build(
     choices: Query<(Entity, &Choice)>,
     mut seen: Local<Seen>,
 ) {
-    let (voice, emotes, mut props, mut shapes, entities, mut gfx, views, scroll_kept) = extra;
+    let (voice, emotes, mut props, mut shapes, entities, mut gfx, views, scroll_kept, avatar) = extra;
     // a copy, so the screen's closures do not borrow the menus
     // the controls screen shows the device in use: redraw when it changes
     let device_changed = seen.device != Some(active.generation);
@@ -451,7 +462,11 @@ fn build(
     if bag_changed {
         seen.bag = w.items.inventory.clone();
     }
+    let clips = avatar.as_ref().map_or(0, |a| a.clips.len());
+    let clips_changed = menus.top() == Some(Screen::Emotes) && clips != seen.clips;
+    seen.clips = clips;
     let redraw = menus.dirty
+        || clips_changed
         || bag_changed
         || roster_changed
         || companions_changed
@@ -625,7 +640,12 @@ fn build(
                             .id();
                         note(e, Choice::ResetAll);
                     }
-                    Screen::Settings | Screen::Voice | Screen::Emotes | Screen::Travel | Screen::Companions | Screen::Graphics => {
+                    Screen::Emotes => {
+                        if let Some(e) = emotes.as_deref() {
+                            emotes::page(panel, &menus, e, avatar.as_ref().map(|a| a.clips.as_slice()).unwrap_or_default(), &style, &mut note);
+                        }
+                    }
+                    Screen::Settings | Screen::Voice | Screen::Travel | Screen::Companions | Screen::Graphics => {
                         let rows: Vec<Row> = if screen == Screen::Companions {
                             panel.spawn(text(companions::line(companions.is_empty()), &style, 14.0, QUIET));
                             companions::rows(&companions)
@@ -650,9 +670,6 @@ fn build(
                                     .with_children(|list| draw_rows(list, rows, &style, &mut note));
                             });
                             Vec::new()
-                        } else if screen == Screen::Emotes {
-                            panel.spawn(text("Emote wheel: hold B, or D-pad left on a controller. Saved on this device.", &style, 14.0, QUIET));
-                            emotes.as_deref().map(emote_rows).unwrap_or_default()
                         } else if screen == Screen::Voice {
                             if let Some(line) = voice_browser_line(cfg!(target_arch = "wasm32")) {
                                 // the browser has no voice yet, so the line is all it shows
@@ -910,7 +927,7 @@ fn choose(
     mut bindings: ResMut<Bindings>,
     mut settings: ResMut<InputSettings>,
     mut voice: Option<ResMut<VoiceSettings>>,
-    emotes: (Option<ResMut<EmoteSettings>>, Option<Res<crate::LocalAvatar>>),
+    emotes: (Option<ResMut<EmoteSettings>>, Option<ResMut<crate::LocalAvatar>>),
     mut w: ResMut<WorldClient>,
     mut shapes: Option<ResMut<ShapeMenu>>,
     active: Res<ActiveDevice>,
@@ -1069,14 +1086,24 @@ fn choose(
             }
             menus.dirty = true;
         }
-        Choice::Emote(i, step) => {
+        Choice::EmoteSlot(i) => {
+            menus.emote_slot = i;
+            menus.dirty = true;
+        }
+        Choice::EmoteGroup(g) => {
+            menus.emote_group = g;
+            menus.dirty = true;
+        }
+        Choice::EmotePick(k) => {
             // (EmotePlugin saves the change)
-            let (mut e, avatar) = emotes;
-            if let Some(e) = e.as_deref_mut()
-                && let Some(current) = e.slots.get(i).cloned()
-            {
-                let clips = avatar.as_ref().map(|a| a.clips.as_slice()).unwrap_or_default();
-                e.slots[i] = step_emote(&current, step, clips);
+            if let (Some(mut e), Some(a)) = emotes {
+                emotes::put(&mut e, menus.emote_slot, menus.emote_group, k, &a.clips);
+            }
+        }
+        Choice::EmotePlay => {
+            if let (Some(e), Some(mut a)) = emotes {
+                a.emote = e.slots.get(menus.emote_slot).cloned();
+                menus.close();
             }
         }
     }
@@ -1555,16 +1582,5 @@ mod tests {
         }
         let expected = listed.iter().filter(|(_, n, _)| variant_of(n, &fams, &names).is_none()).count();
         assert_eq!(bases, expected, "every base is in a group, once");
-    }
-
-    #[test]
-    fn emotes_step_round_the_clips() {
-        let clips: Vec<String> = ["Sleep", "Talk", "Victory"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(step_emote("Talk", 1, &clips), "Victory");
-        assert_eq!(step_emote("Victory", 1, &clips), "Sleep", "round the end");
-        assert_eq!(step_emote("Sleep", -1, &clips), "Victory");
-        assert_eq!(step_emote("Gone", 1, &clips), "Sleep", "one it doesn't have starts at the beginning");
-        assert_eq!(step_emote("Gone", -1, &clips), "Victory");
-        assert_eq!(step_emote("Victory", 1, &[]), crate::emote::DEFAULT_EMOTES[1], "no clips known: the defaults");
     }
 }

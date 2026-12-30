@@ -256,6 +256,8 @@ struct Me {
     clip: Option<AnimationNodeIndex>,
     /// every clip of the character, by name, in its animation graph (the emotes play these)
     clips: std::collections::HashMap<String, AnimationNodeIndex>,
+    /// the social emotes that go on until you move (a pack's emote of the same name does not)
+    loops: std::collections::HashSet<AnimationNodeIndex>,
     /// the emote playing, if one is
     emoting: Option<AnimationNodeIndex>,
     player: Option<Entity>,
@@ -445,7 +447,7 @@ pub fn app(start: Start, assets: String) -> App {
     .add_plugins(vox_world::rubble::RubblePlugin)
     // the agents the server moves (ai-navigation.md section 6): a call of its own, the tuple above is full
     .add_plugins(vox_world::agents::AgentsPlugin)
-    .add_plugins(vox_world::looks::LooksPlugin)
+    .add_plugins((vox_world::looks::LooksPlugin, vox_world::socials::SocialsPlugin))
     .add_plugins(vox_world::spell_fx::SpellFxPlugin)
     .add_plugins(vox_world::talk::TalkPlugin)
     // the quest tracker, top right (vox-client only: Vox Stream has no quests)
@@ -867,14 +869,15 @@ fn load_me(
     assets: Res<AssetServer>,
     gltfs: Res<Assets<Gltf>>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
-    pack_emotes: Res<vox_world::looks::PackEmotes>,
+    (pack_emotes, socials): (Res<vox_world::looks::PackEmotes>, Res<vox_world::socials::Socials>),
     mut commands: Commands,
 ) {
     if me.spawned {
         return;
     }
-    // installed packs' emote clips join the graph, so they wait until those files have loaded
-    if !pack_emotes.settled(&assets) {
+    // the social emotes and installed packs' emote clips join the graph, so this waits until those files
+    // have loaded
+    if !pack_emotes.settled(&assets) || !socials.settled(&assets) {
         return;
     }
     let h = me.gltf.get_or_insert_with(|| assets.load::<Gltf>(local.model.clone())).clone();
@@ -888,8 +891,13 @@ fn load_me(
         me.clips.insert(c.name.clone(), c.node);
     }
     let mut names: Vec<String> = clips.iter().map(|c| c.name.clone()).collect();
-    let taken: std::collections::HashSet<String> = names.iter().cloned().collect();
-    for (name, node) in vox_world::looks::add_pack_emotes(&mut graph, &pack_emotes, &gltfs, &taken) {
+    // a pack's emote comes before a social one of the same name: you chose to install it
+    let mut taken: std::collections::HashSet<String> = names.iter().cloned().collect();
+    let packs = vox_world::looks::add_pack_emotes(&mut graph, &pack_emotes, &gltfs, &taken);
+    taken.extend(packs.iter().map(|(name, _)| name.clone()));
+    let socials = socials.add(&mut graph, &gltfs, &taken);
+    me.loops = socials.iter().filter(|(name, _)| vox_world::socials::loops(name)).map(|(_, node)| *node).collect();
+    for (name, node) in packs.into_iter().chain(socials) {
         me.clips.insert(name.clone(), node);
         names.push(name);
     }
@@ -963,20 +971,26 @@ impl Me {
 }
 
 /// Play the clip for the character's gait (standing, walking, running, falling), at the speed
-/// the world sets; play an emote once when the wheel asks, until it ends or you move.
+/// the world sets; play an emote when one is asked for, until it ends or you move.
 fn walk(
     mut me: ResMut<Me>,
     mut local: ResMut<LocalAvatar>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
-    // an emote asked for before the character is there is dropped, not played late
+    // one the wheel asks for before the character is there is dropped, not played late (a command's waits:
+    // `vox_world::emote::asked`)
     let asked = local.emote.take();
     let Some(e) = me.player else { return };
     let Ok((mut p, mut t)) = players.get_mut(e) else { return };
     if let Some(name) = asked {
         match me.clips.get(&name).copied() {
             Some(c) => {
-                t.play(&mut p, c, Duration::from_millis(180));
+                let playing = t.play(&mut p, c, Duration::from_millis(180));
+                // from the start, though it be the one that is playing
+                playing.replay();
+                if me.loops.contains(&c) {
+                    playing.repeat();
+                }
                 me.emoting = Some(c);
                 // the gait's clip is not the one playing now; it comes back after the emote
                 me.clip = None;
@@ -985,8 +999,10 @@ fn walk(
         }
         return;
     }
-    // an emote that has played out goes back to standing (or the gait's clip)
-    let ended = me.emoting.is_some_and(|c| p.animation(c).is_none_or(|a| a.is_finished()));
+    // an emote that has played out goes back to standing (or the gait's clip); one that goes on for ever
+    // also ends if you were already moving when it began
+    let moving = local.gait != vox_world::Gait::Idle;
+    let ended = me.emoting.is_some_and(|c| p.animation(c).is_none_or(|a| a.is_finished() || (moving && a.repeat_mode() == bevy::animation::RepeatAnimation::Forever)));
     if local.gait != me.gait || ended {
         me.emoting = None;
         me.gait = local.gait;

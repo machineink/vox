@@ -41,7 +41,7 @@
       "name": "relates-to",
       "inverse": "relates-to",
       "definition": "Generic association (symmetric).",
-      "count": 939
+      "count": 945
     },
     {
       "name": "superseded-by",
