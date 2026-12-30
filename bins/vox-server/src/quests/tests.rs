@@ -482,3 +482,96 @@ async fn quest_office_loads_saves_and_reports_a_conflict() {
     // a wrong secret is a 401: refused, not retried
     assert!(matches!(ask(&http, &url, "wrong", QuestCall::Load { account: 1 }).await, Answer::Loaded { rows: None, .. }));
 }
+
+/// Lets a book's next read come due.
+fn age(rt: &mut QuestRuntime, secs: u64) {
+    let c = rt.books.get_mut(&1).unwrap();
+    c.read_at = c.read_at.map(|t| t - Duration::from_secs(secs));
+    c.retry_at = c.retry_at.map(|t| t - Duration::from_secs(secs));
+}
+
+/// The planet reads the rows before the instance's save of the kill lands: it reads them again.
+#[test]
+fn quest_a_save_that_lands_after_the_first_read_is_seen_without_a_rejoin() {
+    let (mut rt, mut rx) = loaded(vec![row("crypt_heart", json!({ "step": 1, "count": 0, "held": {}, "done": false, "paid": false }), 2)]);
+    rt.pump_all();
+    assert!(rx.try_recv().is_err(), "not read again at once");
+    age(&mut rt, 3);
+    rt.pump_all();
+    assert_eq!(rx.try_recv().unwrap(), QuestCall::Load { account: 1 });
+    let after = json!({ "step": 2, "count": 0, "held": { "crypt_heart": 1 }, "done": false, "paid": false });
+    rt.answer(Answer::Loaded { account: 1, rows: Some(vec![row("crypt_heart", after, 3)]) });
+    assert_eq!(rt.book(1).unwrap().quests["crypt_heart"].step, 2);
+    // less often from then on, and still while a quest is under way
+    age(&mut rt, 3);
+    rt.pump_all();
+    assert!(rx.try_recv().is_err());
+    for _ in 0..12 {
+        age(&mut rt, 60);
+        rt.pump_all();
+        assert_eq!(rx.try_recv().unwrap(), QuestCall::Load { account: 1 });
+        rt.answer(Answer::Loaded { account: 1, rows: Some(Vec::new()) });
+    }
+    assert_eq!(rt.book(1).unwrap().quests["crypt_heart"].step, 2, "a read without the row takes nothing away");
+}
+
+#[test]
+fn quest_a_book_with_nothing_under_way_is_not_read_for_ever() {
+    let (mut rt, mut rx) = loaded(Vec::new());
+    let mut reads = 0;
+    for _ in 0..20 {
+        age(&mut rt, REREAD_MOST.as_secs() + 1);
+        rt.pump_all();
+        if rx.try_recv().is_ok() {
+            reads += 1;
+            rt.answer(Answer::Loaded { account: 1, rows: Some(Vec::new()) });
+        }
+    }
+    assert_eq!(reads, usize::from(REREADS_ALWAYS));
+}
+
+#[test]
+fn quest_a_talk_reads_the_book_again_and_a_reread_that_fails_changes_nothing() {
+    let (mut rt, mut rx) = loaded(vec![row("crypt_heart", fresh(), 1)]);
+    rt.asked_about(1);
+    assert!(rx.try_recv().is_err(), "read a moment ago");
+    age(&mut rt, 2);
+    rt.asked_about(1);
+    rt.asked_about(1);
+    assert_eq!(rx.try_recv().unwrap(), QuestCall::Load { account: 1 });
+    assert!(rx.try_recv().is_err(), "one read at a time");
+    // what is done here meanwhile is kept, and so is the book when no answer comes
+    rt.event(1, reached("generated-1"));
+    rt.answer(Answer::Loaded { account: 1, rows: None });
+    assert_eq!(rt.book(1).unwrap().quests["crypt_heart"].step, 1);
+}
+
+/// The boss falls before the book has loaded: the step that waits for the player to be here is done first.
+#[test]
+fn quest_a_kill_before_the_load_counts_after_the_step_that_brought_them_here() {
+    let (mut rt, mut rx) = world();
+    rt.join(Some(1), false);
+    rx.try_recv().unwrap();
+    assert!(!rt.reach(1, 0.0, reached("generated-1")));
+    rt.event(1, QuestEvent::Killed { def: "crypt_lord".into() });
+    rt.answer(Answer::Loaded { account: 1, rows: Some(vec![row("crypt_heart", fresh(), 1)]) });
+    let q = &rt.book(1).unwrap().quests["crypt_heart"];
+    assert_eq!((q.step, q.held.get("crypt_heart")), (2, Some(&1)));
+}
+
+#[test]
+fn quest_a_book_that_will_not_load_is_asked_for_as_long_as_the_player_stays() {
+    let (mut rt, mut rx) = world();
+    rt.join(Some(1), false);
+    for n in 0..12 {
+        assert_eq!(rx.try_recv().unwrap(), QuestCall::Load { account: 1 }, "try {n}");
+        rt.answer(Answer::Loaded { account: 1, rows: None });
+        rt.pump_all();
+        assert!(rx.try_recv().is_err(), "waits between tries");
+        age(&mut rt, 301);
+        rt.pump_all();
+    }
+    rx.try_recv().unwrap();
+    rt.answer(Answer::Loaded { account: 1, rows: Some(vec![row("crypt_heart", fresh(), 1)]) });
+    assert!(rt.book(1).is_some());
+}

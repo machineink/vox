@@ -71,6 +71,9 @@ pub const SPAWN_RADIUS: f32 = crate::in_blocks(SPAWN_RADIUS_M);
 /// [`SPAWN_RADIUS`] in metres.
 pub const SPAWN_RADIUS_M: f32 = 1.0;
 
+/// The most a player may be owed for pushes at once, blocks: ten of the longest knocks (40 m).
+const PUSHED_MOST: f32 = crate::in_blocks(40.0);
+
 /// One player's movement so far.
 #[derive(Clone, Debug, Default)]
 pub struct Moves {
@@ -80,6 +83,10 @@ pub struct Moves {
     up: f32,
     down: f32,
     falling: Falling,
+    /// how far (blocks, sideways) the server has pushed them and they have not yet gone
+    given: f32,
+    /// when the last push is over, gone or not
+    given_until: f64,
 }
 
 impl Moves {
@@ -100,6 +107,15 @@ impl Moves {
         self.accept(at, now);
     }
 
+    /// The server pushed them `far` blocks along the ground at `now` (a blow's knock-back): that much
+    /// more than they could walk is not held against them, for [`SLACK_SECONDS`].
+    pub fn pushed(&mut self, far: f32, now: f64) {
+        if far.is_finite() && far > 0.0 {
+            self.given = (far + if now < self.given_until { self.given } else { 0.0 }).min(PUSHED_MOST);
+            self.given_until = now + f64::from(SLACK_SECONDS);
+        }
+    }
+
     /// A reported position at time `now` (seconds). `Ok` if they could have got there; `Err`
     /// with where they should be instead. Without [`Moves::start`], the first position is taken
     /// as it is (a world with no sign-in, where a portal's arrival point isn't known).
@@ -118,6 +134,9 @@ impl Moves {
         let up = (self.up + MAX_RISE * per_block * elapsed).min(MAX_RISE * cap);
         let down = (self.down + self.falling.max_fall * per_block * elapsed).min(self.falling.max_fall * cap);
         let flat = ((to[0] - from[0]).powi(2) + (to[2] - from[2]).powi(2)).sqrt();
+        // what the server pushed them is not of their own making
+        let given = if now < self.given_until { self.given.min(flat) } else { 0.0 };
+        let flat = flat - given;
         let rise = to[1] - from[1];
         if flat > sideways || rise > up || -rise > down {
             // Not zeroed for every move by the spawn: that left nothing saved up to leave it with,
@@ -135,6 +154,7 @@ impl Moves {
             self.at = now;
             return Err(from);
         }
+        self.given -= given;
         self.sideways = sideways - flat;
         self.up = up - rise.max(0.0);
         self.down = down - (-rise).max(0.0);
@@ -149,6 +169,7 @@ impl Moves {
         self.sideways = 0.0;
         self.up = 0.0;
         self.down = 0.0;
+        self.given = 0.0;
     }
 }
 
@@ -189,6 +210,31 @@ mod tests {
         m.check([10.0, 0.0, 0.0], 100.0, B, SPAWN).unwrap();
         assert_eq!(m.check([500.0, 0.0, 0.0], 100.1, B, SPAWN), Err([10.0, 0.0, 0.0]));
         assert_eq!(m.last(), Some([10.0, 0.0, 0.0]));
+    }
+
+    #[test]
+    fn a_push_by_the_server_is_not_held_against_them_once_and_not_for_ever() {
+        let start = || {
+            let mut m = Moves::default();
+            m.start([100.0, 0.0, 0.0], 100.0);
+            m
+        };
+        // 4 m in a tenth of a second: far too fast to have walked
+        let to = [100.0 + 4.0 / B, 0.0, 0.0];
+        assert!(start().check(to, 100.1, B, SPAWN).is_err());
+        let mut m = start();
+        m.pushed(4.0 / B, 100.0);
+        assert_eq!(m.check(to, 100.1, B, SPAWN), Ok(()));
+        // used up: the same again is refused
+        assert!(m.check([to[0] + 4.0 / B, 0.0, 0.0], 100.2, B, SPAWN).is_err());
+        // two blows add up, and one never travelled runs out
+        let mut m = start();
+        m.pushed(2.0 / B, 100.0);
+        m.pushed(2.0 / B, 100.0);
+        assert_eq!(m.check(to, 100.1, B, SPAWN), Ok(()));
+        let mut m = start();
+        m.pushed(40.0 / B, 100.0);
+        assert!(m.check([100.0 + 40.0 / B, 0.0, 0.0], 102.5, B, SPAWN).is_err());
     }
 
     #[test]

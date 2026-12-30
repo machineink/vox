@@ -17,6 +17,9 @@
 //! lost again, once, and saves. A second conflict in a row drops them and keeps the other world's
 //! row.
 //!
+//! A loaded book is read again ([`QuestRuntime::reread`]) a few seconds after a join, less and less often
+//! after that, and when a talk begins: the world a player came from may save after this one has read.
+//!
 //! A reward is paid in two phases ([`QuestRuntime::claim`]): the quest is marked paid (and its flags
 //! kept), the rows are saved, and only when the directory has confirmed them does the grant come out
 //! of [`QuestRuntime::take_ready`] for the world to pay. A reward is never paid before its save, so
@@ -55,8 +58,17 @@ const BOOK: &str = "_book";
 const MAX_FLAGS: usize = 64;
 /// How long a failed load or save waits before it is tried again.
 const RETRY_AFTER: Duration = Duration::from_secs(30);
-/// Loads tried for an account before the world goes without its book.
-const MAX_LOAD_TRIES: u8 = 5;
+/// The longest wait between two tries at a load: each failed one doubles [`RETRY_AFTER`] up to this. A
+/// player whose book will not load is asked for as long as they are here.
+const RETRY_MOST: Duration = Duration::from_secs(300);
+/// When a loaded book is read again (each wait doubles, up to [`REREAD_MOST`]). The world a player came
+/// from saves as they leave, and this world's first read may have been served before that save landed.
+const REREAD_FIRST: Duration = Duration::from_secs(3);
+const REREAD_MOST: Duration = Duration::from_secs(60);
+/// Rereads made whatever the book holds: the row that is missing may be the quest itself.
+const REREADS_ALWAYS: u8 = 5;
+/// A talk reads the book again if it was last read longer ago than this.
+const REREAD_TALK: Duration = Duration::from_secs(2);
 /// The most failed saves of one row remembered as maybe stored.
 const MAX_UNCONFIRMED: usize = 4;
 /// Failed saves a player who has left is kept for.
@@ -142,6 +154,15 @@ struct Cache {
     versions: BTreeMap<String, u64>,
     /// what happened before the book loaded, applied after it
     queued: VecDeque<QuestEvent>,
+    /// where the player last was before the book loaded, applied before `queued`: a step that waits for them
+    /// to be here is done before what they did here counts. Right for a goal that names a world, as the
+    /// shipped quests' do; one with a place inside it could be passed or missed by the order
+    here: Option<QuestEvent>,
+    /// when the rows were last read, and the rereads made since the first
+    read_at: Option<Instant>,
+    rereads: u8,
+    /// the read that is out is one of those, not a rejoin's
+    rereading: bool,
     /// the rows with a change not yet sent
     dirty: BTreeSet<String>,
     /// what changed each dirty (or in-flight) row, for a conflict
@@ -181,6 +202,10 @@ impl Cache {
             book: QuestBook::default(),
             versions: BTreeMap::new(),
             queued: VecDeque::new(),
+            here: None,
+            read_at: None,
+            rereads: 0,
+            rereading: false,
             dirty: BTreeSet::new(),
             log: BTreeMap::new(),
             flight: None,
@@ -298,7 +323,9 @@ impl QuestRuntime {
         // again: another world (the one they crossed to) may have changed them meanwhile
         if c.leaving {
             c.leaving = false;
-            c.merging = true;
+            (c.merging, c.rereading) = (true, false);
+            // the other world may save after this read too: the early rereads start over
+            c.rereads = 0;
             c.asked = false;
             c.retry_at = None;
         }
@@ -359,6 +386,10 @@ impl QuestRuntime {
     /// at most every [`REACH_EVERY`] seconds (poses come many times a second). True if it looked.
     pub(crate) fn reach(&mut self, account: u64, now: f64, event: QuestEvent) -> bool {
         let set = self.set;
+        if let Some(c) = self.books.get_mut(&account).filter(|c| !c.loaded) {
+            c.here = Some(event);
+            return false;
+        }
         let Some(c) = self.books.get_mut(&account).filter(|c| c.loaded && !c.leaving) else { return false };
         let wants = c.book.active().any(|(id, s)| set.get(id).and_then(|d| d.steps.get(usize::from(s.step))).is_some_and(|st| matches!(st.goal, Goal::Reach { .. })));
         if !wants || now - c.reach_at < REACH_EVERY {
@@ -478,7 +509,25 @@ impl QuestRuntime {
         self.books.get(&account).filter(|c| c.loaded).map(|c| &c.book)
     }
 
-    /// Each tick: loads and saves that are waiting to be tried again or were held back.
+    /// A talk is about to ask about the player's quests: the rows are read again if they were last read a
+    /// while ago, so a step another world saved since is known by the next line.
+    pub(crate) fn asked_about(&mut self, account: u64) {
+        self.reread(account, REREAD_TALK);
+    }
+
+    /// Reads a loaded book's rows again, to merge them in, if the last read is older than `after`.
+    fn reread(&mut self, account: u64, after: Duration) {
+        let Some(c) = self.books.get_mut(&account) else { return };
+        if !c.loaded || c.leaving || c.merging || c.asked || c.read_at.is_none_or(|t| t.elapsed() < after) {
+            return;
+        }
+        (c.merging, c.rereading) = (true, true);
+        c.rereads = c.rereads.saturating_add(1);
+        self.ask_load(account);
+    }
+
+    /// Each tick: loads and saves that are waiting to be tried again or were held back, and books that
+    /// are due to be read again.
     pub(crate) fn pump_all(&mut self) {
         if self.books.is_empty() {
             return;
@@ -487,12 +536,17 @@ impl QuestRuntime {
         for a in accounts {
             self.ask_load(a);
             self.pump(a);
+            let due = self.books.get(&a).filter(|c| c.rereads < REREADS_ALWAYS || c.book.active().next().is_some());
+            if let Some(c) = due {
+                let after = REREAD_FIRST.saturating_mul(1 << c.rereads.min(5)).min(REREAD_MOST);
+                self.reread(a, after);
+            }
         }
     }
 
     fn ask_load(&mut self, account: u64) {
         let (Some(calls), Some(c)) = (&self.calls, self.books.get_mut(&account)) else { return };
-        if (c.loaded && !c.merging) || c.asked || c.waiting() || c.load_tries >= MAX_LOAD_TRIES {
+        if (c.loaded && !c.merging) || c.asked || c.waiting() {
             return;
         }
         c.asked = calls.try_send(QuestCall::Load { account }).is_ok();
@@ -579,6 +633,10 @@ impl QuestRuntime {
                 c.log.remove(&quest);
                 c.conflicts.remove(&quest);
                 c.unconfirmed.remove(&quest);
+                // not claimed again at every reread, which shows it unpaid
+                if quest != BOOK {
+                    c.refused.insert(quest.clone());
+                }
                 // A refused row cannot be paid on: the quest keeps its paid mark in memory, unpaid.
                 // A refused `_book` drops the claims that wait on it, and their quest rows, which
                 // may be sent with `paid` set, are written again unpaid: the directory must not
@@ -619,21 +677,29 @@ impl QuestRuntime {
         c.asked = false;
         // a rejoin's reload: the rows are merged into a book that is already here
         let merging = std::mem::take(&mut c.merging);
+        let rereading = std::mem::take(&mut c.rereading);
+        c.read_at = Some(Instant::now());
         let Some(rows) = rows else {
             if merging {
                 // what is held stands; a save that disagrees with the directory is a conflict, not an overwrite
-                tracing::warn!("quests: account {account}'s rows could not be read again; the book held stands");
+                if rereading {
+                    tracing::debug!("quests: account {account}'s rows could not be read again; the book held stands");
+                } else {
+                    tracing::warn!("quests: account {account}'s rows could not be read again; the book held stands");
+                }
                 return;
             }
-            c.load_tries += 1;
-            c.retry_at = Some(Instant::now() + RETRY_AFTER);
-            if c.load_tries >= MAX_LOAD_TRIES {
-                tracing::warn!("quests: no book for account {account}: the directory did not answer");
-            }
+            let wait = RETRY_AFTER.saturating_mul(1 << c.load_tries.min(5)).min(RETRY_MOST);
+            c.load_tries = c.load_tries.saturating_add(1);
+            c.retry_at = Some(Instant::now() + wait);
+            tracing::warn!("quests: no book for account {account}: the directory did not answer; asking again in {} s", wait.as_secs());
             return;
         };
-        // a fresh read is a fresh chance for a claim a refused `_book` dropped
-        c.refused.clear();
+        // a join's read is a fresh chance for a claim a refused `_book` dropped (not the rereads: they
+        // come by the minute)
+        if !rereading {
+            c.refused.clear();
+        }
         for r in rows {
             // a row with a change not yet saved, or being saved, is this world's to say
             if merging && (c.dirty.contains(&r.quest) || c.flight.as_ref().is_some_and(|f| f.quest == r.quest)) {
@@ -658,7 +724,7 @@ impl QuestRuntime {
         }
         c.loaded = true;
         c.retry_at = None;
-        for event in std::mem::take(&mut c.queued) {
+        for event in c.here.take().into_iter().chain(std::mem::take(&mut c.queued)) {
             c.apply_event(set, None, &event);
         }
         self.settle(account);

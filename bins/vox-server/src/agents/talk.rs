@@ -165,6 +165,7 @@ impl WorldState {
         }
         // a reward that waited (a full bag, a world that could not keep it) is tried again here
         if let Who::Account(a) = who {
+            self.agents.quests.asked_about(a);
             self.quest_settle(a);
         }
         if let Some(old) = self.agents.talks.remove(&pid)

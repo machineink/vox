@@ -995,3 +995,31 @@ fn death_of_another_def_or_by_an_agent_leaves_the_kill_step() {
     assert_eq!(heart_step(&s), Some(1));
     assert_eq!(s.agents.combat.died_log.len(), 3);
 }
+
+/// A player who dies in a wind-up and is back at the spawn before it is due does not strike from where
+/// they fell; an agent's wind-up ends with it too (vox-1eg.21).
+#[test]
+fn combat_a_wind_up_dies_with_its_caster() {
+    let (mut s, id) = arena("windup-death", true, "dummy", 20.0);
+    assert!(s.cfg.limbo.is_none(), "they respawn here");
+    let _rx = join(&mut s, 1, NEAR);
+    tick(&mut s, 2);
+    let me = Who::Player(s.players[&1].id);
+    use_ability(&mut s, 1, "slam", CHEST, 1, 1.0);
+    assert_eq!(s.agents.combat.pending.len(), 1, "a wind-up is under way");
+    let full = agent_hp(&s, id);
+    s.hurt_now(1, vox_core::health::MAX_HP);
+    assert!(!s.players[&1].dead, "back at the spawn");
+    assert!(s.agents.combat.pending.is_empty());
+    tick(&mut s, 20);
+    assert_eq!(agent_hp(&s, id), full, "no blow from where they fell");
+    // and an agent's
+    let _rx2 = join(&mut s, 2, NEAR);
+    tick(&mut s, 2);
+    use_ability(&mut s, 2, "slam", CHEST, 1, 1.0);
+    let mut theirs = s.agents.combat.pending.pop().expect("a wind-up");
+    theirs.set_caster(Who::Agent(id.0));
+    s.agents.combat.pending.push(theirs);
+    s.on_agent_died(AgentDied { agent: id.0, def: "dummy".into(), at: HOME, killer: Some(me), nearby_conns: Vec::new() });
+    assert!(s.agents.combat.pending.is_empty());
+}

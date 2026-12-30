@@ -1179,7 +1179,8 @@ pub fn mesh_level(cells: &HashMap<IVec3, u16>, pal: &Palette, rects: &HashMap<St
 /// [`mesh_level`] for a level held as chunks ([`load_level_world`]). Faces come chunk by chunk
 /// (each in y, z, x order), not in one order over the whole level as `mesh_level`'s do: the
 /// same faces, listed differently. Every cell of a non-empty chunk is looked at, which costs
-/// more than a map of solid blocks for a thin level, but holds no map.
+/// more than a map of solid blocks for a thin level, but holds no map. Every face is lit as under
+/// open sky, as a chunk with no light yet is: at light 0 the game's block shader draws it black (vox-c2u).
 pub fn mesh_world(world: &vox_core::World, pal: &Palette, rects: &HashMap<String, [f32; 4]>, materials: &MaterialIndex) -> Meshes {
     let mut keys = world.keys();
     keys.sort_by_key(|k| (k.0[1], k.0[2], k.0[0]));
@@ -1191,7 +1192,7 @@ pub fn mesh_world(world: &vox_core::World, pal: &Palette, rects: &HashMap<String
                 id => Some((IVec3::from(p), id)),
             })
     });
-    mesh_cells(cells, |p| world.get(p.to_array()), |_| 0, pal, rects, materials, false)
+    mesh_cells(cells, |p| world.get(p.to_array()), |_| (15 << 4) << 8, pal, rects, materials, false)
 }
 
 /// [`mesh_level`] for some of a bigger world's blocks (a chunk): `cells` are the blocks to
@@ -2998,6 +2999,7 @@ mod tests {
         let (a, b) = (mesh_level(&map, &pal, &rects, &mats), mesh_world(&world, &pal, &rects, &mats));
         assert_eq!((a.opaque.faces(), a.glass.faces()), (b.opaque.faces(), b.glass.faces()));
         assert!(a.opaque.faces() > 0);
+        assert!(b.opaque.light.iter().all(|&l| l == 0xF0), "a portal's echo is under open sky, not black");
         // only a region: the floor's middle, nothing of the hut at x = 28 and beyond
         let part = load_level_world(level, &pal, Some(vox_core::Bounds { lo: [-8, -64, -8], hi: [8, 64, 8] })).unwrap();
         assert_eq!(part.count(), 16 * 7);

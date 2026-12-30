@@ -43,7 +43,8 @@
 //!   gravity and one who stops in mid-air stays there (the pose's path allowed the same).
 //!
 //! The commands are spent against the server's own clock, never faster than real time: a bank
-//! earns [`STEP_HZ`] steps a second (read from the fast tick's step) plus [`BANK_SLACK`] of slack,
+//! earns [`STEP_HZ`] steps a second (read from the fast tick's step) plus [`BANK_SLACK`] of slack ([`BANK_MAX`]
+//! for the first [`ARRIVING_S`] seconds),
 //! so a client that sends more commands than a second holds gets no further. What waits past what
 //! the bank allows by more than [`BACKLOG_MAX`] steps is dropped, oldest first, and counted
 //! (`walk_dropped`), so a late burst cannot leave the body seconds behind. At most [`QUEUE_MAX`]
@@ -135,9 +136,16 @@ use vox_core::walk_shape::FULL_CUBE;
 
 /// The most commands that wait to be stepped; past it the oldest are dropped to make room.
 pub(crate) const QUEUE_MAX: usize = 120;
-/// Steps the bank holds over what the wall clock has earned since the last fast tick, for a message
-/// that comes a little late.
+/// Steps the bank starts with, and holds over what the wall clock has earned since the last fast tick, for
+/// a message that comes a little late.
 pub(crate) const BANK_SLACK: f32 = 6.0;
+/// The most steps the bank saves up just after a player arrives ([`ARRIVING_S`]), half a second's: their
+/// client stands still for a moment as the world comes in and sends the steps of that time at once, and
+/// they are walked, not dropped (vox-hhr). Only time that has passed is saved, so nobody gets further than
+/// the clock allows; and only then, so nobody dodges a blow later by holding their steps back.
+pub(crate) const BANK_MAX: f32 = 30.0;
+/// How long after a walk begins the bank may save up [`BANK_MAX`], seconds.
+pub(crate) const ARRIVING_S: f32 = 5.0;
 /// Steps that may wait beyond what the bank allows this tick; the oldest past it are dropped.
 pub(crate) const BACKLOG_MAX: usize = 12;
 /// A simulated body farther than this from the pose's place (metres) is a teleport (a goto under
@@ -162,7 +170,8 @@ const CLAIMS_MAX: usize = 64;
 pub(crate) const SHOWN_WITHIN_S: f64 = 0.25;
 /// Seconds between the move check's looks at an owned body. Not every tick: a tick may step a
 /// burst of commands, and just after a join or a free move to the spawn the check has nothing saved
-/// up; over a second the budget is well past what the walk's bank allows.
+/// up; over a second the budget is past what the walk's bank allows (an arrival's
+/// first second aside, when only a client that floods could meet it).
 const SANITY_EVERY_S: f64 = 1.0;
 /// Fast ticks a command waits for the push its client felt at it (see [`Walk::ready`]).
 const FELT_TICKS: u8 = 2;
@@ -273,6 +282,8 @@ pub(crate) struct Walk {
     pub(crate) queue: VecDeque<(u32, MoveCmd)>,
     /// steps that may be taken now (see the module doc)
     pub(crate) bank: f32,
+    /// seconds since the walk began (see [`ARRIVING_S`])
+    age: f32,
     /// the number of the last command stepped (before the stream starts or after a break, the one before the stream's first)
     pub(crate) acked: u32,
     /// the last `Pose.at` the client sent, in blocks, kept whether or not the walk goes by it
@@ -319,6 +330,7 @@ impl Walk {
             state: MoveState { body: vox_core::body::Player::at(scale).body(at), vy: 0.0, move_v: [0.0; 2], grounded: true },
             queue: VecDeque::new(),
             bank: BANK_SLACK,
+            age: 0.0,
             acked: 0,
             claimed: None,
             claims: VecDeque::new(),
@@ -544,7 +556,9 @@ impl Walk {
     /// Earns `earn` steps, drops what waits beyond [`BACKLOG_MAX`] over what the bank allows, and
     /// gives the steps to take now.
     fn plan(&mut self, earn: f32) -> usize {
-        self.bank = (self.bank + earn).min(BANK_SLACK + earn);
+        let slack = if self.age < ARRIVING_S { BANK_MAX } else { BANK_SLACK };
+        self.age += earn / STEP_HZ as f32;
+        self.bank = (self.bank + earn).min(slack + earn);
         let allowed = self.bank.max(0.0) as usize;
         while self.queue.len() > allowed + BACKLOG_MAX {
             self.drop_oldest();

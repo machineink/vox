@@ -1,3 +1,6 @@
+## 2026-12-30
+* **Update** [2026-12-30T02:13:26Z]: Updated concept `status/current-state.md`. — 0.9.3 prepared: echoes, arrivals, wind-ups, quest books.
+
 ## 2026-12-29
 * **Update** [2026-12-29T16:24:10Z]: Updated concept `status/m1-outcome-2026-12-24.md`. — The walk gate passes every run since 0.9.2.
 * **Update** [2026-12-29T16:24:10Z]: Updated concept `status/current-state.md`. — 0.9.2 prepared: horizon, pose checks, felt pushes.

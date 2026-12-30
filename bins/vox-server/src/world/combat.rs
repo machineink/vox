@@ -107,6 +107,13 @@ pub(crate) struct Pending {
     id: u32,
 }
 
+#[cfg(test)]
+impl Pending {
+    pub(crate) fn set_caster(&mut self, who: Who) {
+        self.caster.who = who;
+    }
+}
+
 /// Everything combat keeps for a world.
 pub(crate) struct CombatWorld {
     pub(crate) players: BTreeMap<u32, PlayerCombat>,
@@ -142,10 +149,15 @@ impl CombatWorld {
         self.tick += 1;
     }
 
+    /// Drops the wind-ups of `who`: they died, and must not strike from where they fell when they are back.
+    pub(crate) fn drop_windups(&mut self, who: Who) {
+        self.pending.retain(|p| p.caster.who != who);
+    }
+
     /// Forgets a player who has left: their state and any wind-up of theirs. Shots they fired fly on.
     pub(crate) fn forget(&mut self, player: u32) {
         self.players.remove(&player);
-        self.pending.retain(|p| p.caster.who != Who::Player(player));
+        self.drop_windups(Who::Player(player));
     }
 
     /// The next id for a telegraph or a shot (never 0).
@@ -463,6 +475,7 @@ impl WorldState {
     /// The one dispatcher for a death: loot first (C11), then the quest's kill step (D5). Nothing
     /// else reads a death, so a new consumer is added here and nowhere else.
     pub(super) fn on_agent_died(&mut self, died: AgentDied) {
+        self.agents.combat.drop_windups(Who::Agent(died.agent));
         self.drop_loot_for(&died);
         let credited = self.kill_credit(&died);
         if !credited.is_empty() {
@@ -511,9 +524,16 @@ impl WorldState {
     /// the server cannot move it. A blow's slow is not applied to players: the client's walk knows
     /// none and `Moved` carries none, so the server slowing alone would only pull them back.
     fn apply_impulse_to_player(&mut self, conn: u64, knock: [f32; 3]) {
-        let size = self.cfg.block_size;
-        if let Some(w) = self.players.get_mut(&conn).and_then(|p| p.walk.as_mut()).filter(|w| w.owned) {
+        let (size, now) = (self.cfg.block_size, self.started.elapsed().as_secs_f64());
+        let Some(p) = self.players.get_mut(&conn) else { return };
+        if let Some(w) = p.walk.as_mut().filter(|w| w.owned) {
             w.push(knock, size);
+            // the server's own doing: the move check must not count it against them
+            // (a knock that is not a number pushes nobody, and `min` would make it the longest)
+            let far = knock[0].hypot(knock[2]);
+            if far.is_finite() {
+                p.moves.pushed(far.min(vox_core::combat::ability::KNOCK_MAX_M / size), now);
+            }
         }
     }
 
