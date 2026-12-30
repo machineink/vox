@@ -32,7 +32,6 @@ SHELL = ["cc9654", "a06c36", "cc9654", "805026", "cc9654"]
 PEANUT = ["deba80", "be9660", "deba80", "c8a068"]
 # model: (headwear colours, first row of the band, fill colours)
 HEADWEAR = {
-    "scene_all": (["ce282c", "f8f8f6", "961a20"], 9, ["704626"]),
     "executive": (["121216", "1a1a1e", "96969c"], 9, ["261c18"]),
     "officer": (["1e2848", "e8b923", "1a1a1e"], 9, ["1a1a1e"]),
     "rally_hat": (["beaa78", "96845a"], 8, ["e8e8e4"]),

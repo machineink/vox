@@ -39,7 +39,7 @@ pub fn set_for(model: &str) -> Option<&'static str> {
         "roasted_garbage" | "roasted_miami" | "riot_a" | "riot_b" | "roasted_riot" | "officer"
         | "plainclothes" => "night",
         "reporter" | "staffer" => "newsroom",
-        "scene_all" | "rally_hat" | "rally_sign" | "roasted_army" => "rally",
+        "rally_hat" | "rally_sign" | "roasted_army" => "rally",
         _ if m.starts_with("senator")
             || m.starts_with("rep")
             || m.starts_with("agent")

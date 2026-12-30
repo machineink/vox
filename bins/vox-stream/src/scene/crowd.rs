@@ -538,7 +538,7 @@ mod tests {
     #[test]
     fn me_picks_a_character_and_signs_show_subs() {
         let models: Vec<(String, String)> = [
-            ("Lead", "models/scene_all.glb"),
+            ("Blue", "models/blue.glb"),
             ("Dog", "models/dog.glb"),
             ("Senator bob", "models/senator_bob.glb"),
             ("Senator", "models/senator.glb"),

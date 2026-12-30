@@ -14,7 +14,7 @@ pub(super) fn palette_of(images: &Assets<Image>, mat: &StandardMaterial) -> Opti
         .map(|d| (w, h, d))
 }
 
-/// The model file a mesh or material came from ("models/scene_all.glb").
+/// The model file a mesh or material came from ("models/blue.glb").
 pub(super) fn model_of(assets: &AssetServer, id: impl Into<bevy::asset::UntypedAssetId>) -> String {
     assets
         .get_path(id)

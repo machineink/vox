@@ -1,6 +1,6 @@
 """Guesses which palette colours of each character are hair, beard and cloth, for the pixel-art
 detail (src/bevel.rs), and adds them to data/surfaces.json. Entries already in the file win, so
-hand-made lists (the lead's) and corrections are kept.
+hand-made lists and corrections are kept.
 
     python3 tools/assets/guess_surfaces.py           # update data/surfaces.json
     python3 tools/assets/guess_surfaces.py --dry     # just print the guesses
@@ -119,7 +119,7 @@ def main():
     dry = "--dry" in sys.argv
     have = json.loads(OUT.read_text()) if OUT.exists() else {}
     for p in sorted((ROOT / "assets" / "models").glob("*.glb")):
-        if p.stem in SKIP or p.stem == "scene_all":
+        if p.stem in SKIP:
             continue
         key = f"models/{p.name}"
         g = guess(p)

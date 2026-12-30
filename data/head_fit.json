@@ -209,13 +209,6 @@
   "eye_y": 0.25,
   "mouth_y": 0.07
  },
- "scene_all.glb": {
-  "top": 0.675,
-  "width": 0.7,
-  "front": 0.306,
-  "eye_y": 0.25,
-  "mouth_y": 0.07
- },
  "senator.glb": {
   "top": 0.6,
   "width": 0.7,

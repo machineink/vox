@@ -54,7 +54,11 @@ pub fn all_installed() -> Vec<&'static InstalledPack> {
     v
 }
 
-/// The asset path of a model id: a path stays as it is; `<pack>:<character>@<hash>` is that pack's
+/// A character the game no longer has, and who stands in for him. A sign-in token made before he
+/// went can name him for a day, and an older client for longer.
+const RETIRED: (&str, &str) = ("models/scene_all.glb", "models/blue.glb");
+
+/// The asset path of a model id: a path stays as it is (a retired character's is his stand-in's); `<pack>:<character>@<hash>` is that pack's
 /// character if installed. `None` for a pack character this client does not have.
 pub fn model_asset(model: &str) -> Option<String> {
     match WornId::parse(model) {
@@ -62,6 +66,7 @@ pub fn model_asset(model: &str) -> Option<String> {
             let c = installed(pack, hash)?.characters.get(item)?;
             Some(files::look_asset_path(hash, &c.file))
         }
+        _ if model == RETIRED.0 => Some(RETIRED.1.to_string()),
         _ => Some(model.to_string()),
     }
 }
@@ -382,6 +387,7 @@ mod tests {
         assert_eq!(model_asset(&model), Some(format!("lookpack/{hash}/look/characters/elf.glb")));
         assert_eq!(model_asset(&format!("vox-christmas:elf@{}", "e".repeat(64))), None);
         assert_eq!(model_asset("models/blue.glb").as_deref(), Some("models/blue.glb"));
+        assert_eq!(model_asset("models/scene_all.glb").as_deref(), Some("models/blue.glb"), "a retired character has a stand-in");
         assert_eq!(pack_fit(&model).map(|f| f.top), Some(0.9));
     }
 

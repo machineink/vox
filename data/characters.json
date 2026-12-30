@@ -58,14 +58,6 @@
    "about": "Black robe with pleats and wide sleeves, white collar, maroon tie, glasses, grey hair thinning on top."
   },
   {
-   "id": "scene_all",
-   "name": "Lead",
-   "group": "Cast",
-   "model": "models/scene_all.glb",
-   "portrait": "portraits/scene_all.png",
-   "about": "The original lead, no longer the main character: red cap, blue overalls over a white undershirt, short brown beard."
-  },
-  {
    "id": "officer",
    "name": "Officer",
    "group": "Cast",

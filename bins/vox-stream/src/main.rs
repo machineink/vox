@@ -308,17 +308,13 @@ fn find_models() -> Vec<(String, String)> {
         .map(|rd| {
             rd.filter_map(|e| e.ok())
                 .map(|e| e.file_name().to_string_lossy().to_string())
-                .filter(|n| {
-                    n.ends_with(".glb") && !n.contains("stepped") && n != "character_rigged.glb"
-                })
+                .filter(|n| n.ends_with(".glb") && !n.contains("stepped"))
                 .collect::<Vec<String>>()
         })
         .unwrap_or_default()
         .into_iter()
         .map(|n| {
-            let label = if n == "scene_all.glb" {
-                "Lead".to_string()
-            } else if n == "blue.glb" {
+            let label = if n == "blue.glb" {
                 "Blue".to_string()
             } else {
                 let stem = n.trim_end_matches(".glb").replace('_', " ");

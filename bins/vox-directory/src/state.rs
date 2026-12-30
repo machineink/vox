@@ -217,6 +217,10 @@ impl Directory {
         if catalogue.characters.is_empty() {
             return Err(format!("no characters in {}/characters.json (tools/assets/build_catalogue.py makes it)", cfg.data.display()));
         }
+        let replaced = crate::retired::replace(&db)?;
+        if replaced > 0 {
+            tracing::info!("vox-directory: {replaced} characters the game no longer has became Blue");
+        }
         // the cats in outfits put their outfit on once, now the wardrobe is known (docs/design/wearable-outfits.md 4.4)
         let outfitted = crate::outfits::migrate(&db, &catalogue.wardrobe)?;
         if outfitted > 0 {

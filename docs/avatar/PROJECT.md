@@ -83,7 +83,7 @@ There are about 45 user-facing features in eight areas. Almost all of them can b
 
 | Feature | What it does | Trigger | Code |
 | --- | --- | --- | --- |
-| 65 characters | Blue (the main character), the lead, 25 cast, 4 animals, the cat family (25 cats in their own coats and outfits), peanut, 6 roasted peanuts, the Brain, Pub | **Tab**, `model:` | `main.rs`, `startup.rs` |
+| 66 characters | Blue (the main character), 25 cast, 4 animals, the cat family (25 cats in their own coats and outfits), peanut, 6 roasted peanuts, the Brain, Pub | **Tab**, `model:` | `main.rs`, `startup.rs` |
 | Backgrounds | Green, magenta, studio, transparent | **B**, `bg` | `main.rs` |
 | Framing | Head and shoulders, waist up, full body; plus raid-wide and punch-in shots | **V**, `frame` | `camera.rs` (`update_camera`) |
 | Retro sprite mode | Palette-snapped pixel art with outline | **Y**, `retro:N` | `main.rs`, `assets/shaders/` |
@@ -318,8 +318,8 @@ Assets come to 104 MB; voxel models compress well, so the installer is only abou
 
 | Asset | Count | Path | Made by | Licence or origin |
 | --- | --- | --- | --- | --- |
-| Characters (rigged, 100+ clips each for the lead) | 37 | `assets/models/*.glb` | MagicaVoxel sources, `tools/assets/build_animals.py`, `build_roasted.py`, `repack.py` | Original |
-| Variants and early versions | n/a | `assets/models/variants/`, `early/` | `tools/assets/make_stepped.py` | Original |
+| Characters (rigged, 100+ clips each) | 66 | `assets/models/*.glb` | MagicaVoxel sources, `tools/assets/build_animals.py`, `build_roasted.py`, `repack.py` | Original |
+| The plain rig | 1 | `assets/models/variants/rig.glb` | `tools/assets/build_animals.py` starts from it | Original |
 | Props and effects | 124 | `assets/props/{lead,cast,roasted}/` | MagicaVoxel | Original |
 | Dress-up items (hats, face pieces, held items) | 31 items, 19 files | `assets/props/wardrobe/` | `tools/assets/build_wardrobe.py` (also writes `data/head_fit.json`) | Original |
 | Stage sets | 6 | `assets/sets/` | `tools/assets/build_sets.py` (greedy box merge) | Original |
@@ -328,7 +328,7 @@ Assets come to 104 MB; voxel models compress well, so the installer is only abou
 | Sound effects | 6 | `assets/sounds/` | Trimmed and levelled from ESC-50 | CC0 originals on Freesound (credits in the folder README) |
 | Pixel font | 1 | `assets/fonts/PressStart2P-Regular.ttf` | n/a | SIL Open Font License |
 | Speech-bubble art, retro shader | n/a | `assets/ui/`, `assets/shaders/` | n/a | Original |
-| Clip manifests | 2 | `data/lead_manifest.json`, `cast_manifest.json` | n/a | Timing, props and dialogue lines per clip |
+| Clip manifest | 1 | `data/cast_manifest.json` | n/a | Timing, props and dialogue lines per clip |
 
 **Test and demo audio** (all real, unmodified human recordings, per the no-synthetic-voices rule):
 
@@ -347,7 +347,7 @@ Assets come to 104 MB; voxel models compress well, so the installer is only abou
 - No character resembles a real person or a trademarked character.
 - Medical items use a green cross.
 - No clip or pose depicts assaulting police.
-- The lead character wears a cap with a political slogan, as part of the owner's parody game. It was kept off the app icon, so the product's own branding stays neutral.
+- The first main character, whose cap had a political slogan, was removed on 2026-12-30 at the owner's request.
 
 ## Security, privacy and moderation
 
@@ -533,7 +533,7 @@ The largest risk is that the target platform, Windows, has never run the app. Af
 | 23 | Low | World | No voice, names over heads or chat in worlds yet; the show features (hotkeys) are off while in one | Reuse the show's voice path through the world server; draw name tags |
 | 20 | Low | Network | Hats and props a guest wears aren't shown on the host's screen (only the model's own parts travel); a viewer's own hat jiggle runs locally | Send the guest's worn items with its hello; spawn them on the network avatar |
 
-**Open product questions:** whether the lead's slogan cap suits a public product's store page and screenshots; whether viewer questions should support platforms beyond Twitch; and whether a hosted relay should replace the do-it-yourself tunnel for the viewer page.
+**Open product questions:** whether viewer questions should support platforms beyond Twitch; and whether a hosted relay should replace the do-it-yourself tunnel for the viewer page.
 
 ## Review checklist and questions for the reviewer
 

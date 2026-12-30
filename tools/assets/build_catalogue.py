@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 cast = {c["id"]: c for c in json.loads((ROOT / "data/cast_manifest.json").read_text())["characters"]}
 GROUPS = {"blue": "Main", "cat": "Animals", "dog": "Animals", "donkey": "Animals", "rhino": "Animals", "peanut": "Animals", "capybara": "Cast", "brain": "Cast", "pub": "Cast", "pub_firefighter": "Cast", "pub_xmas_firefighter": "Cast"}
-NAMES = {"blue": "Blue", "scene_all": "Lead", "peanut": "Peanut", "roasted_miami": "Miami Travis",
+NAMES = {"blue": "Blue", "peanut": "Peanut", "roasted_miami": "Miami Travis",
          "roasted_army": "Army peanut", "roasted_cook": "Fry cook peanut", "roasted_garbage": "Garbage collector peanut",
          "roasted_medic": "Medic peanut", "roasted_riot": "Riot peanut", "capybara": "Yuzu", "brain": "The Brain", "pub": "Pub",
          "pub_firefighter": "Pub (firefighter)", "pub_xmas_firefighter": "Pub (Christmas firefighter)"}
@@ -24,8 +24,7 @@ NAMES = {"blue": "Blue", "scene_all": "Lead", "peanut": "Peanut", "roasted_miami
 # Vox's main character comes first, and is who a new player starts as
 MAIN = "blue"
 # from each builder's note (build_animals.py, build_roasted.py) and docs/avatar/manual.md
-ABOUT = {"scene_all": "The original lead, no longer the main character: red cap, blue overalls over a white undershirt, short brown beard.",
-         "cat": "Grey tabby cat: striped back and crown, white chest and socks, pink nose, whiskers, tall tail.",
+ABOUT = {"cat": "Grey tabby cat: striped back and crown, white chest and socks, pink nose, whiskers, tall tail.",
          "dog": "Golden-furred dog: cream muzzle and paws, floppy brown ears, red bandana with a gold tag.",
          "donkey": "Donkey in a blue blazer over an open-collar white shirt and jeans; tall ears, dark mane, pale muzzle.",
          "rhino": "Rhino in a navy suit, white shirt, red tie and flag pin; big ivory horn, wrinkled grey hide.",

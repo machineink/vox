@@ -56,11 +56,10 @@ Your block-style characters as a live, mic-driven avatar for streams and videos,
 | Path | What |
 |---|---|
 | `bins/vox-stream/src/` | Vox Stream (Bevy 0.20.1): lip sync, reactions, emotes, control page, webcam output |
-| `assets/models/` | The 67 playable characters (Blue, the lead, 25 cast, 4 animals, 25 cats, peanut, 6 roasted peanuts, the Brain, Pub and his two firefighter outfits); the app loads these |
-| `assets/models/variants/` | Lead without props, and the stepped-timing twins |
-| `assets/models/early/` | The first three voxel versions of the lead, before the rig |
-| `assets/props/` | 128 props, set pieces and effects as `.glb` (lead 91, cast 13, roasted peanut 20, cats 4) |
-| `source/vox/` | MagicaVoxel sources for every character, prop and early version |
+| `assets/models/` | The 66 playable characters (Blue, 25 cast, 4 animals, 25 cats, peanut, 6 roasted peanuts, the Brain, Pub and his two firefighter outfits); the app loads these |
+| `assets/models/variants/rig.glb` | The plain rig: grey boxes with the shared clips and face parts, which the builders start from |
+| `assets/props/` | 127 props, set pieces and effects as `.glb` (`lead/` 90, cast 13, roasted peanut 20, cats 4) |
+| `source/vox/` | MagicaVoxel sources for every character and prop |
 | `data/` | Clip manifests: timing, props used, dialogue lines for the speech bubbles |
 | `tools/assets/` | `build_animals.py`, `build_roasted.py`, `build_cats.py` (rebuild the new characters), `make_stepped.py`, `repack.py` and the other asset builders |
 | `docs/avatar/` | This manual, line-ups, turnarounds and the props catalogue (images) |
@@ -144,7 +143,7 @@ cargo run --release
 The first build takes a while (it compiles Bevy); after that it starts in seconds. On Linux,
 install the audio and input headers first: `sudo apt install libasound2-dev libudev-dev`.
 
-All 67 characters are in `assets/models/`. Press **Tab** to cycle them, or start with one:
+All 66 characters are in `assets/models/`. Press **Tab** to cycle them, or start with one:
 `cargo run --release -- --model president.glb`.
 
 ## Controls
@@ -517,8 +516,8 @@ down the head, also on its sides) and **cloth** (a diagonal twill for denim and 
 64 x 64 texture per block face, drawn from one height field that drives both the colour (darker
 gaps and whiskers, lighter strand tops) and the bump, so the two line up. The block's own
 palette colour lives in the mesh and the detail shades it, so every character keeps its colours.
-`data/surfaces.json` says which palette colours of which model are which (the lead and most of
-the cast are set up; `tools/assets/guess_surfaces.py` makes first guesses for new characters):
+`data/surfaces.json` says which palette colours of which model are which (most of
+the cast is set up; `tools/assets/guess_surfaces.py` makes first guesses for new characters):
 
     "models/dog.glb": { "c8843c": "hair" }
 
@@ -528,8 +527,7 @@ The **Beard, hair, cloth** slider sets their strength (`bevel:detail:<0-100>`).
 no seam line between neighbours, much less per-block tilt, and one wrapping pattern per surface
 so strands and threads run straight across block edges. Turn it off for the separate-blocks look.
 
-**Caps come off for hats.** Ten characters have a cap or hat built into the head (the lead's red
-cap, the officer's, the rally hat, the peanuts'...). Each carries a second, bare head (built by
+**Caps come off for hats.** Nine characters have a cap or hat built into the head (the officer's, the rally hat, the peanuts'...). Each carries a second, bare head (built by
 `tools/assets/build_bare_heads.py`, with hair or shell where the cap was), and a dress-up hat swaps it
 in, so the hat sits on the head instead of on top of the cap. Helmets stay on.
 
@@ -878,8 +876,8 @@ about 1.85 m tall, facing +Z. Swappable parts are children toggled by scale (0 h
 8 eye shapes, 4 brow shapes, 11 mouth shapes, 3 hand shapes, plus face paint, horns and a hi-vis
 vest. All files pass the Khronos glTF validator with no errors or warnings.
 
-**Clips.** Every character has the lead's 100 body clips (0-99, listed below). The lead also has
-24 face-only clips (100-123) that layer over any body clip. Cast members have their own clips from
+**Clips.** Every character has the same 100 body clips (0-99, listed below). Blue, the
+animals and the peanuts also have 24 face-only clips (100-123) that layer over any body clip. Cast members have their own clips from
 100 up, with their props built in.
 
 ### Blue (`assets/models/blue.glb`)
@@ -889,10 +887,9 @@ terrier with a blue nose, a blue-grey coat, a white blaze, chest and paws, rose 
 collar. Built on the shared rig by `tools/assets/build_animals.py` (like the other animals), with the
 100 body clips plus Tail wag, Bark, Beg and Scratch. Source: `source/vox/characters/blue.vox`.
 
-### Lead (`assets/models/scene_all.glb`)
+### Shared clips
 
-The original lead, no longer the main character: red MAGA cap, blue overalls over a white undershirt, short brown beard. 124 clips, and each clip shows only
-the props it uses, so it plays complete in any glTF viewer. Source: `source/vox/characters/lead.vox`.
+In `assets/models/variants/rig.glb`, from which the builders copy them into every character.
 
 - **0-15 Core moves:** Idle, Walk, Run, Jump, Pick up, Carry, Place item, Block, Push, Climb,
   Hammer, Throw, Hurt, Knockout, Victory, Emotes
@@ -1040,43 +1037,25 @@ Rebuild any of these with `python3 tools/assets/build_animals.py`, `python3 tool
 or `python3 tools/assets/build_cats.py` (add names, e.g. `roasted_cook` or `cat_chef`, to rebuild just
 those). Outfits, colours, props and poses are all plain Python in those three files.
 
-### Variants (`assets/models/variants/`)
+### The rig (`assets/models/variants/rig.glb`)
 
-| File | What |
-|---|---|
-| `character_rigged.glb` | The lead without props, same 124 clips. Use it when your game spawns props itself. |
-| `scene_all_stepped.glb` | The lead with props, each pose held until the next sprite frame so motion snaps like the 2D sprites |
-| `character_rigged_stepped.glb` | Stepped twin of the prop-free lead |
-
-The default files are smooth: the engine interpolates poses at any frame rate, with eased combat
-moves. Stepped and smooth share node names and clip indices, so you can mix them per clip.
-`tools/assets/make_stepped.py in.glb out.glb data/lead_manifest.json` makes a stepped twin of any rigged
-model, cast included.
-
-### Early versions (`assets/models/early/`)
-
-| File | What |
-|---|---|
-| `maga_voxel.glb` | First voxel lead, 5 test clips |
-| `maga_voxel_hd.glb` | Denser-voxel lead, 8 test clips |
-| `maga_block.glb` | First block-style lead, 7 test clips |
-
-`source/vox/early/` holds their sources plus `lead-toy-blocks.vox`, the toy-block redesign that
-was compared side by side and not chosen.
+Grey boxes for a body, with the shared joints, face parts and 124 clips. `build_animals.py`, `build_roasted.py`
+and `build_cats.py` start from it. `tools/assets/make_stepped.py in.glb out.glb data/cast_manifest.json` makes a
+twin of a cast member whose own clips snap from frame to frame like 2D sprites.
 
 ### Props and effects (`assets/props/`, sources in `source/vox/props/`)
 
 Origin is the grip point for hand-held items and the base centre for set pieces. See
 `docs/avatar/rig-props-catalog.png`.
 
-- **Lead props and set pieces (`lead/`):** bag, ball, bankbox, bed, binoculars, bleachers, boat,
-  book, brick, burger, can, capstack, card, club, coin, columns, crate, crate_big, cuffs, desk,
+- **Shared props and set pieces (`lead/`, named for the first main character):** bag, ball, bankbox, bed, binoculars, bleachers, boat,
+  book, brick, burger, can, card, club, coin, columns, crate, crate_big, cuffs, desk,
   door_frame, door_panel, easel (+ 3 loop frames), eclipse, egg, flag, flashlight, fries, fryer,
   garage, hammer, height_chart, ladder, lawnchair, lectern, ledge, lid, night_backdrop,
   office_chair, paper, phone, pine, placard, podium, rake, receipt_seg, roll, scaffold,
   selfie_stick, sharpie, sneaker, soda_button, table_burgers, toilet, tomato, trashcan,
   turbine_rotor, turbine_tower, uv_beam, wall_ladder, wall_row0-6, water
-- **Lead effects (`lead/fx_*`):** camflash, chart_crash, chart_up, chart_up2, cough, dust,
+- **Effects (`lead/fx_*`):** camflash, chart_crash, chart_up, chart_up2, cough, dust,
   eggsplat, gas, impact, leaves, live, notes, spark, sparkle, speed, splat, stars, sweat, tears, zzz
 - **Cast props (`cast/`):** badge_wallet, coffee, flag_stand, folder, gavel, judge_bench, mic,
   notepad, pen, pres_podium, riot_shield, sign, votecard
@@ -1092,10 +1071,7 @@ Origin is the grip point for hand-held items and the base centre for set pieces.
 ### Stage sets (`assets/sets/`, sources in `source/vox/sets/`)
 
 rally, pressroom, diner, hospital (green first-aid cross), newsroom, night. 14 m wide, 6 m tall,
-10 cm voxels; the back wall stands 2 m behind the character. See `docs/avatar/stage-sets.png`.
-
-`data/lead_manifest.json` lists, for every lead clip, its timing, which props it uses, its
-dialogue lines (for the 2D speech bubbles) and whether it's a night scene.
+10 cm voxels; the back wall stands 2 m behind the character.
 
 ## Versions
 

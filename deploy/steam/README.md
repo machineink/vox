@@ -120,7 +120,7 @@ nothing, or if the folder lacks `data/blocks.json` or `assets/shaders`.
 
 The list is the files the client loads. Each entry's comment names the code that loads it, and
 the comments also say what is left out and why (Vox Stream's sets, portraits, sounds and
-speech bubbles; the lead's early and variant models). Before you add a file to the client, add it
+speech bubbles; the plain rig). Before you add a file to the client, add it
 to the list too, or the depot won't have it.
 
 Sizes, from a local stage of the release build: the staged `assets/` is 116 MB (the full folder

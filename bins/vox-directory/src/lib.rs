@@ -97,6 +97,7 @@ pub use oauth::{OAuthClient, OAuthKey};
 pub mod packs;
 mod rescale;
 mod outfits;
+mod retired;
 mod bag;
 pub mod reports;
 mod support;

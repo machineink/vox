@@ -240,12 +240,12 @@ mod tests {
         assert_eq!(a.get(&[0xb4, 0x80, 0x5e]), Some(&Surface::Stubble));
         assert_eq!(a.get(&[0x70, 0x46, 0x26]), Some(&Surface::Hair));
         assert_eq!(a.len(), 2, "bad colours and unknown surfaces are skipped");
-        // the real file parses and names the lead's beard
+        // the real file parses and names the executive's beard
         let real = parse_surfaces(
             &crate::files::read_string(&crate::files::base().join("data/surfaces.json")).unwrap(),
         );
         assert_eq!(
-            real["models/scene_all.glb"].get(&[0xb4, 0x80, 0x5e]),
+            real["models/executive.glb"].get(&[0x26, 0x1c, 0x18]),
             Some(&Surface::Stubble)
         );
     }

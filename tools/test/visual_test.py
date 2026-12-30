@@ -4,7 +4,7 @@ mode and compare each picture with its reference in testdata/visual/ref/.
 
     python3 tools/test/visual_test.py              # render, compare, write testdata/visual/out/report.html
     python3 tools/test/visual_test.py --update     # accept the new pictures as the references
-    python3 tools/test/visual_test.py --only night_lead
+    python3 tools/test/visual_test.py --only night_blue
 
 Needs a release build (cargo build --release) and a display. On a Linux machine without one:
     xvfb-run -s "-screen 0 1600x1000x24" python3 tools/test/visual_test.py
@@ -34,18 +34,18 @@ CHANGED_MAX = 0.01
 
 # name: (model, set or None, framing 0-2, background, extra settings)
 CASES = {
-    "diner_lead": ("models/scene_all.glb", "diner", 1, "studio", {}),
-    "night_lead": ("models/scene_all.glb", "night", 1, "studio", {}),
-    "rally_full": ("models/scene_all.glb", "rally", 2, "studio", {}),
+    "diner_blue": ("models/blue.glb", "diner", 1, "studio", {}),
+    "night_blue": ("models/blue.glb", "night", 1, "studio", {}),
+    "rally_full": ("models/blue.glb", "rally", 2, "studio", {}),
     "hospital_judge": ("models/judge.glb", "hospital", 1, "studio", {}),
     "studio_dog": ("models/dog.glb", None, 1, "studio", {}),
     "beard_closeup": ("models/rep_beard.glb", "diner", 0, "studio", {}),
     "green_peanut": ("models/peanut.glb", None, 1, "green", {}),
-    "yard_blocks": ("models/scene_all.glb", "yard", 2, "studio", {"studio_blur": "0"}),
-    "block_gallery": ("models/scene_all.glb", "blocks", 2, "studio", {"studio_blur": "0"}),
-    "bevels_off": ("models/scene_all.glb", "diner", 0, "studio", {"bevel": "false"}),
+    "yard_blocks": ("models/blue.glb", "yard", 2, "studio", {"studio_blur": "0"}),
+    "block_gallery": ("models/blue.glb", "blocks", 2, "studio", {"studio_blur": "0"}),
+    "bevels_off": ("models/blue.glb", "diner", 0, "studio", {"bevel": "false"}),
     # a confetti burst on the 120 Hz clock: fired on the first frame, shot 40 ticks later
-    "confetti_burst": ("models/scene_all.glb", "diner", 2, "studio", {"snapshot_fx": "confetti"}),
+    "confetti_burst": ("models/blue.glb", "diner", 2, "studio", {"snapshot_fx": "confetti"}),
 }
 
 

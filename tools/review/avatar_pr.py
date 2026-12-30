@@ -214,15 +214,15 @@ def _surface_skip():
 def audit():
     """Every character in data/characters.json, checked against its own family: (rows, problems).
 
-    Families: the lead and the characters built on the full block rig (the 100 shared body clips,
+    Families: the characters built on the full block rig (the 100 shared body clips,
     the 24 shared face clips, then their own) and the cast (built from data/cast_manifest.json: the
     100 body clips, then their own). Everyone needs the 23 face parts, a name, a portrait, a voxel
     source, a head fit and their own clips; every prop must be shown by some clip, and every own
     clip should change the face."""
     chars = json.loads((ROOT / "data/characters.json").read_text())
     chars = chars["characters"] if isinstance(chars, dict) else chars
-    lead = _clip_names("scene_all")
-    body, faces = lead[:100], [c for c in lead if c.startswith("Face: ")]
+    shared = _clip_names("variants/rig")
+    body, faces = shared[:100], [c for c in shared if c.startswith("Face: ")]
     cast = {c["id"]: c for c in json.loads((ROOT / "data/cast_manifest.json").read_text())["characters"]}
     fit = json.loads((ROOT / "data/head_fit.json").read_text())
     surfaces = json.loads((ROOT / "data/surfaces.json").read_text())
@@ -234,7 +234,7 @@ def audit():
         nodes = [nd.get("name", "") for nd in j["nodes"]]
         anims = j.get("animations", [])
         clips = [a["name"] for a in anims]
-        own = [a for a in anims if a["name"] not in lead] if cid != "scene_all" else []
+        own = [a for a in anims if a["name"] not in shared]
         props = [n[5:] for n in nodes if n.startswith("prop_")]
         face_parts = [n for n in nodes if n.split("_")[0] in FACE_PARTS]
         shown, faceless = set(), []
@@ -261,14 +261,13 @@ def audit():
         if not c.get("about"):
             bad.append("no 'about' (the character picker shows nothing)")
         # files and data
-        vox = "lead" if cid == "scene_all" else cid
-        for what, f in (("portrait", f"assets/portraits/{cid}.png"), ("voxel source", f"source/vox/characters/{vox}.vox")):
+        for what, f in (("portrait", f"assets/portraits/{cid}.png"), ("voxel source", f"source/vox/characters/{cid}.vox")):
             if not (ROOT / f).exists():
                 bad.append(f"no {what} ({f})")
         if cid + ".glb" not in fit:
             bad.append("no head fit (hats float or sink)")
         # guess_surfaces.py leaves out its SKIP list on purpose (flat-painted on purpose)
-        if f"models/{cid}.glb" not in surfaces and cid != "scene_all" and cid not in _surface_skip():
+        if f"models/{cid}.glb" not in surfaces and cid not in _surface_skip():
             bad.append("no surfaces entry (no fur or cloth texture)")
         # clips
         missing_body = [b for b in body if b not in clips]
@@ -281,7 +280,7 @@ def audit():
             bad.append(f"{len(missing_faces)} of the {len(faces)} shared face clips missing (the review sheet's face row is empty)")
         if len(face_parts) < 23:
             bad.append(f"{len(face_parts)} face parts, not 23 (lip sync and expressions need them all)")
-        if cid != "scene_all" and not own:
+        if not own:
             bad.append("no clips of its own (F9-F12 do nothing)")
         if cid in cast and len(own) != len(cast[cid].get("own_clips", [])):
             bad.append(f"{len(own)} own clips, but data/cast_manifest.json lists {len(cast[cid]['own_clips'])}")
