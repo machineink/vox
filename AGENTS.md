@@ -17,7 +17,7 @@ Orientation for anyone (human or AI agent) working in this repository. Read this
 5. **Prove it:** run the bead's acceptance command, report the real result.
 6. **Hard stops:** (the full list is the "Hard constraints" bullet under "Task tracking and agent memory") no secrets, `*.db` or `directory.key*` in git; no edits to generated assets
    (`assets/models`, `apps/site/public/pkg`, `apps/site/dist`); no commits or pushes unless asked;
-   do not read `knowledge/` with file tools (use `okf_*`, see the end of this file).
+   do not read `knowledge/` with file tools (use the `akb` tools, see the end of this file).
 7. **Merging:** you may merge your own pull request once its checks are green, except the kinds
    listed under [Merging pull requests](#merging-pull-requests); those wait for the owner.
 
@@ -71,19 +71,19 @@ Two products share one Cargo workspace:
 | `assets/` | | Models, props, sets, sounds, fonts, shaders, block materials (`blocks/materials`, with `CREDITS.md`). |
 | `deploy/` | | vox.fail on Cloudflare: `cloudflare-setup.sh` (zone, DNS, R2, secrets), and the container's start (`docker/start.sh`, `vox-supervise`, `litestream.yml`, the args files). Self-hosting: systemd units, a Cloudflare Tunnel config, the container image (`docker/Dockerfile`) and a Helm chart (`helm/vox`). The desktop client on Steam: one Steam app whose depots hold the launcher (the launch entry), `game/` and, on Windows and Linux, `avatar/` (`steam/stage_depot.sh`, `steam/stream-release.txt` naming the avatar release to ship), `steam/upload.sh` and `steam/README.md`. See `deploy/README.md`. |
 | `tools/assets/` | | Python asset builders (models, sets, wardrobe, block tiles, block materials (`build_materials.py`), icons, levels), and the animal rigs (`build_fauna.py` with the `fauna/` package: the four-legged, two-legged and winged rigs, `test_fauna.py`). |
-| `tools/dev/` | | `play-local.sh` (run everything locally), `build_web.sh` (the wasm client), `oxen_probe.sh` (the snapshot store against Oxen), `check_links.sh` (markdown links), `witness.sh` (runs a witness script from `tools/witness/` against local worlds, with `--directory` for the ticket path; docs/design/witness.md), `far_bench.sh` (far-field frame times), `litestream_probe.sh` and `container_probe.sh` (the container's start against a test bucket), `state_shots.sh` (the block-state scenes: burning leaves, char, snow, icicles, drawn by the real client into `/tmp/shots/`), `screenshots.sh` (the README's pictures, drawn by the real client into `docs/screenshots/`; run by hand when the look changes), `support_e2e.sh` (a crash, the Send a report screen, a bundle and its upload and moderator read, on one machine; needs a display), `support_fetch.sh` (reads a support bundle from the private bucket by its id), `appimage_smoke.sh` (starts the launcher's AppImage on a read-only root with the host's webkit and GTK libraries masked, under Xvfb, or inside the Steam Linux Runtime with `--sniper`; checks a window draws; docs/design/launcher-v2.md) `symbolicate.sh` (names a bundle's frames from the symbol store), and `shards.sh` (a witness script against two local shards, routed by `shard_proxy.ts` as the Worker routes; docs/design/crossings-and-shards.md). The `edge-walk` and `edge-run` witnesses in `tools/witness/` exercise the warm ring and a crossing. `loadtest.sh` (bots against a local world, a table of the cost), `m1_accept.sh` (the M1 quest walked as a player), `walk_gate.sh` (the real-client gate of `--authoritative-moves`) and `topdown_bench.sh` (frame times from above). |
+| `tools/dev/` | | `play-local.sh` (run everything locally), `build_web.sh` (the wasm client), `oxen_probe.sh` (the snapshot store against Oxen), `check_links.sh` (markdown links), `witness.sh` (runs a witness script from `tools/witness/` against local worlds, with `--directory` for the ticket path; docs/design/witness.md), `far_bench.sh` (far-field frame times), `litestream_probe.sh` and `container_probe.sh` (the container's start against a test bucket), `state_shots.sh` (the block-state scenes: burning leaves, char, snow, icicles, drawn by the real client into `/tmp/shots/`), `screenshots.sh` (the README's pictures, drawn by the real client into `docs/screenshots/`; run by hand when the look changes), `support_e2e.sh` (a crash, the Send a report screen, a bundle and its upload and moderator read, on one machine; needs a display), `support_fetch.sh` (reads a support bundle from the private bucket by its id), `appimage_smoke.sh` (starts the launcher's AppImage on a read-only root with the host's webkit and GTK libraries masked, under Xvfb, or inside the Steam Linux Runtime with `--sniper`; checks a window draws; docs/design/launcher-v2.md) `symbolicate.sh` (names a bundle's frames from the symbol store), and `shards.sh` (a witness script against two local shards, routed by `shard_proxy.ts` as the Worker routes; docs/design/crossings-and-shards.md). The `edge-walk` and `edge-run` witnesses in `tools/witness/` exercise the warm ring and a crossing. `loadtest.sh` (bots against a local world, a table of the cost), `m1_accept.sh` (the M1 quest walked as a player), `knowledge.sh` (installs akb and checks `knowledge/`), `walk_gate.sh` (the real-client gate of `--authoritative-moves`) and `topdown_bench.sh` (frame times from above). |
 | `tools/ci/` | | `clippy_new.sh <base-ref>`: clippy on the lines a branch adds, read from cargo's JSON (the pull request gate's `rust` job); `--self-test` checks its parsers on canned text, no cargo. |
 | `tools/test/` | | `visual_test.py`, `web_e2e.py`, `editor_e2e.py`, `eval_voice.py`. |
 | `tools/review/` | | Avatar review: `render_sheet.mjs` (the close-up sheet, three.js), `ingame.py` (the in-game sheet, the app's snapshot mode), `avatar_pr.py` (check an avatar, write or check its pull request). See `docs/avatar/avatar-workflow.md`. |
 | `docs/` | | `playtest/checklist.md` (what to try after each release since the 2026-12-06 playtest, with the witness scripts that cover it), `help/` (player help, also shown on the site), `vox/` (worlds), `avatar/` (the avatar manual), `design/` (design documents), `decisions/` (architecture decision records, numbered), `releases/` (release notes, one file per version). |
 | `docs/dev/` | | `profiling.md`: the opt-in profiling builds (Tracy for `vox-client --features tracy`, tokio-console for the servers with `--features console`); neither is in a release. |
 | `.pi/agents/` | | Project subagents: `vox-writer` (haiku) and `vox-reviewer` (sonnet). See [Models and subagents](#models-and-subagents). |
-| `.pi/prompts/`, `.agents/skills/` | | Pi commands (`/new-avatar`, `/review-avatar`) and skills (`new-avatar`, `okf-memory`). |
+| `.pi/prompts/`, `.agents/skills/` | | Pi commands (`/new-avatar`, `/review-avatar`) and skills (`new-avatar`, `knowledge-base`). |
 | `.beads/` | | The beads task database (`bd`). Never edit by hand. |
-| `knowledge/` | | okf project memory. Use the `okf_*` tools, not file tools. |
+| `knowledge/` | | The knowledge base: notes with sources, made with akb. Use its tools, not file tools (see the end of this file). |
 | `source/` | | `vox/`: MagicaVoxel sources for the characters and props; `props/`: prop recipes; `packs/`: an example content pack, `crate-counter` (a pack-only prop and a Luau script). |
 | `testdata/`, `demo/` | | Real recordings and visual-test references; demo material. |
-| `.github/workflows/` | | CI: `ci.yml` on every pull request and push to `main` (the gate: `cargo test --workspace`, `cargo check` and the wasm32 client check, clippy warnings on the lines a pull request adds, the site and Worker tests and builds, markdown links, `okf validate`, actionlint; branch protection should require its `gate` job), `edge.yml` (site build, Worker tests), `visual.yml`, `avatar-review.yml`, `avatar-request.yml` on pull requests; `release.yml`, `steam.yml` (the desktop game) and `servers.yml` (the self-hosting servers, x64 and arm64) on `v*` tags, which `tag.yml` makes when main's CI passes with a workspace version that has no tag yet (and then starts the three), `stream.yml` (vox-stream, Windows and Linux, and its signed `/dl/stream/` index on R2) on `stream-v*` tags, `launcher.yml` (the desktop launcher's installers and its updater files on R2) on `launcher-v*` tags; `steam.yml` also builds the launcher, stages the Steam depots and publishes the launcher's game downloads to R2 (`tools/release/dl_publish.py`); every release file is packed by `tools/release/pack.py`, listed in a cosign-signed SHA256SUMS and attested (`docs/help/verify-downloads.md`). |
+| `.github/workflows/` | | CI: `ci.yml` on every pull request and push to `main` (the gate: `cargo test --workspace`, `cargo check` and the wasm32 client check, clippy warnings on the lines a pull request adds, the site and Worker tests and builds, markdown links, the knowledge base (`tools/dev/knowledge.sh check`), actionlint; branch protection should require its `gate` job), `edge.yml` (site build, Worker tests), `visual.yml`, `avatar-review.yml`, `avatar-request.yml` on pull requests; `release.yml`, `steam.yml` (the desktop game) and `servers.yml` (the self-hosting servers, x64 and arm64) on `v*` tags, which `tag.yml` makes when main's CI passes with a workspace version that has no tag yet (and then starts the three), `stream.yml` (vox-stream, Windows and Linux, and its signed `/dl/stream/` index on R2) on `stream-v*` tags, `launcher.yml` (the desktop launcher's installers and its updater files on R2) on `launcher-v*` tags; `steam.yml` also builds the launcher, stages the Steam depots and publishes the launcher's game downloads to R2 (`tools/release/dl_publish.py`); every release file is packed by `tools/release/pack.py`, listed in a cosign-signed SHA256SUMS and attested (`docs/help/verify-downloads.md`). |
 | `package.json` | | The Bun workspace (`apps/*`). |
 
 Dependency direction: `vox-art`, `vox-dist`, `vox-settings`, `vox-support` and `vox-oauth` depend on nothing of ours (not `vox-core`: no cycle; `vox-support` uses it only as a dev-dependency for its tests); `vox-format` and `vox-graph` use
@@ -197,7 +197,7 @@ enough for a haiku-class model; sonnet-class models review. The roles are pinned
 
 | Role | Model | Does | Must not |
 | --- | --- | --- | --- |
-| Lead | any | Plans, writes beads, picks files, launches subagents, decides, runs `okf_*`, closes beads | Hand a writer a vague task |
+| Lead | any | Plans, writes beads, picks files, launches subagents, decides, keeps `knowledge/`, closes beads | Hand a writer a vague task |
 | `vox-writer` | haiku | Implements **one bead**: code or prose, in the named files | Explore the repo, touch other files, decide design, commit |
 | `vox-reviewer` | sonnet | Reads the diff or prose, checks facts against code and data, reports `PASS` / `PASS WITH FIXES` / `FAIL` | Edit files, run shell commands |
 
@@ -500,13 +500,13 @@ From the code review; none are regressions, but know they exist before relying o
   `vox-world` `far_march`). The shared ones: `vox_art::Rng` (the avatar's particles and
   bevel, the intro), `vox_core::noise` (value noise) and `blocks::insert_part` (the
   opaque, glass, water and flame child meshes).
-- The 2026-11-28 audit (okf `status/project-audit-2026-11-28`, beads under `vox-6iq`, bugs #50-#58)
+- The 2026-11-28 audit (knowledge `measurements/audit-2026-11-28`, beads under `vox-6iq`, bugs #50-#58)
   found, among others: no workflow ran the Rust tests on a pull request (`ci.yml` now does; bead `vox-6iq.1.1`); every pose goes to
-  every player in a world, so a world holds about 25-40 players (okf
-  `status/player-capacity-estimate`, an estimate); Authority can be farmed by placing and breaking
+  every player in a world, so a world holds about 25-40 players (knowledge
+  `measurements/player-capacity`, an estimate); Authority can be farmed by placing and breaking
   one block (#50); the editor's Basic portal limits disagree between world, directory and page
   (#51) and its undo can wedge (#52); no sky light or block light. Scaling and cost options are in
-  okf `architecture/production-scaling-plan`.
+  knowledge `decisions/scale-production-in-steps`.
 - The Linux webcam output does not exist: the `W` virtual camera is Windows-only (it writes
   OBS's DirectShow shared-memory queue). On Linux use OBS window capture and OBS's own
   virtual camera.
@@ -545,40 +545,36 @@ The owner's rule (2026-12-10) for agent sessions:
   reason. The workflow is in [Beads workflow](#beads-workflow). Install: `npm install -g @beads/bd`;
   set up once per clone with `bd init --non-interactive --prefix vox --skip-agents --skip-hooks`
   (this file is the agent instructions; do not let `bd init` rewrite it).
-- **okf** (`knowledge/`) is durable project knowledge: architecture, technologies, decisions and
-  status. Search it before large changes; record decisions in it when you finish.
+- **The knowledge base** (`knowledge/`, made with akb) is durable project knowledge: crates, services,
+  systems, decisions, rules and status. Search it before large changes; record decisions in it when you finish.
 - Hard constraints: no real-person likenesses (one owner's exception: Pub, who agreed) or trademarked characters; no synthetic voices
   (test and demo audio are real recordings); the medic's cross is green; no poses of assaulting
   police; sound effects are real CC0 recordings; stay on Bevy 0.20.1 (upgraded from 0.19.1 on the owner's say-so, 2026-11-27). See
-  `knowledge/convention/hard-constraints.md`.
+  the `Constraint` notes in `knowledge/constraints/`.
 - Before finishing code changes run `cargo test --workspace`, and
-  `okf validate knowledge --strict --drift` when you touched `knowledge/`.
+  `tools/dev/knowledge.sh check` when you touched `knowledge/`.
 - A release updates `README.md` and `knowledge/` before its tag: the checklist is under
   "Releasing" in `deploy/README.md`.
 - Done means: acceptance command passed, review passed, bead closed with a reason, decisions
-  recorded in okf (lead only).
+  recorded in `knowledge/` (lead only).
 
-<!-- BEGIN OKF AGENT MEMORY -->
-## 1. Behavioral Invariants & Constraints (RFC 2119)
-- MUST execute `okf_search(query=keywords, limit=3)` before proposing architecture, new dependencies, or substantial changes.
-- NEVER scan `knowledge/` via `list_dir`, `grep_search`, `find`, or raw file readers.
-- NEVER forge human verification (`verified:` is human-only; declare `generated: { by: "<actor>", at: "<iso-time>" }`).
-- PREFER native `okf_*` MCP tools OVER CLI fallback commands.
+<!-- BEGIN KNOWLEDGE BASE -->
+## The knowledge base (`knowledge/`)
 
-## 2. Guard Clauses & Scope Governance
-- ON edit(@path/):
-    IF first_visit(@path/) => okf_search(for_path=@path/)
-    IF governance == "hold" => STOP("Subsystem frozen by governance. Request explicit human confirmation.")
-    IF governance == "constraint" => MUST adhere to all listed invariants
-    IF governance == "context" => proceed with awareness
-- ON user_query(architecture | requirements | conventions | domain_facts):
-    okf_search(query=keywords, limit=3) => evaluate summary description
-    IF relevant => okf_show(concept_id) ONLY on demand
-    IF updating_existing_concept => PREFER okf_update OVER okf_create
+What Vox is, how it is built and why, as short notes with sources, made with
+[akb](https://github.com/machineink/akb). Install it with `tools/dev/knowledge.sh install`. Use the `akb` MCP
+server's tools (`okf_*`, `memory_*`, `sparql_query`) or the `akb` command; the `knowledge-base` skill
+(`.agents/skills/knowledge-base/SKILL.md`) shows how.
 
-## 3. Completion Pipeline (Sequential Assertion Gates)
-1. IF decisions_made => MUST okf_create(category/*, type="decision", title=..., desc=...)
-2. IF requirements_discovered => MUST okf_update(concept_id)
-3. IF concepts_mutated => MUST sync(knowledge/log.md, knowledge/index.md)
-4. ASSERT(okf_validate(strict=true, drift=true) == {errors: 0, warnings: 0}, ELSE=fix_before_exit)
-<!-- END OKF AGENT MEMORY -->
+- **Search first.** Before proposing architecture, a new dependency or a large change:
+  `okf_search(query, limit=3)`, then `okf_get(id)` for the notes that matter. Do not read the folder with
+  file tools.
+- **Before editing a part of the code you do not know:** `tools/dev/knowledge.sh for <path>` lists the
+  notes that cite it.
+- **`Constraint` notes are rules.** Breaking one is a defect; stop and ask.
+- **Writers do not change `knowledge/`.** The lead records decisions and updates notes the work made wrong.
+- **Every claim has a source**, by commit. Write what the code does, not what a plan says, and say what is
+  not measured. Never record a `human:` verification.
+- **After any change** run `tools/dev/knowledge.sh refresh`, then `tools/dev/knowledge.sh check` (CI runs the
+  check). No errors, no warnings but stale notes and moved files.
+<!-- END KNOWLEDGE BASE -->

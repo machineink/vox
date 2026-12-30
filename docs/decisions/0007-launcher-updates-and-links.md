@@ -11,7 +11,7 @@ The desktop launcher installs and updates `vox-client` itself, outside Steam. It
 trust what it downloads, with no person checking.
 
 Today's release files are listed in a `SHA256SUMS` signed with cosign keyless signing and given
-GitHub build attestations (`decisions/signed-release-downloads` in okf). Those signatures were
+GitHub build attestations (`knowledge/decisions/signed-release-downloads.md`). Those signatures were
 chosen partly so that no long-lived key exists. Checking them inside an app means the Sigstore
 client (`sigstore-rs`), its trust root kept up to date (TUF), and a pinned workflow identity: a
 large dependency for one check.

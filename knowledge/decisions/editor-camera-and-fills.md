@@ -1,46 +1,103 @@
 ---
 type: Decision
-title: "Decision: The Editor Gets Its Own Camera, a Layer Slice and Box Fills"
-description: "The world editor's camera is decoupled from the player's body (orbit/plan, streaming by its focus), gains a layer slice, and block work becomes server-checked box fills (up to 64^3 cells, protocol 14) for editors anywhere and plot builders in their own plots, undone through the Build undo machinery."
-tags: [decision, editor, camera, fill, wire, game-design]
-generated: { by: agent/mcp, at: "2026-12-01T12:57:10Z" }
+id: editor-camera-and-fills
+title: The editor's own camera, and box fills
+description: The editor got a camera separate from the body, a layer slice that hides what is above, and server-checked box fills of up to 64 blocks a side that can be undone.
+tags:
+  - editor
+  - camera
+  - building
+  - protocol
+generated:
+  by: pi-agent/claude-sonnet-5-6
+  at: 2026-12-30T16:00:00Z
 status: stable
+sources:
+  - id: s1
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/editor-camera-and-volumes.md#L1-L50"
+    title: "Design summary: the problem and the changes"
+  - id: s2
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/editor-camera-and-fills.md
+    title: "Old note: rules and what implementation settled"
+  - id: s3
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/edit.rs#L558-L565"
+    title: Fill limits
+  - id: s4
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/lib.rs#L145-L148"
+    title: Fill cells a minute
+  - id: s5
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/help/editor.md#L15-L37"
+    title: "Player help: camera and slice"
+  - id: s6
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/edit.rs#L595-L632"
+    title: Who may fill what
+  - id: s7
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/edit/hand.rs#L8-L28"
+    title: The hand rule
+  - id: s8
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/builds.rs#L299-L341"
+    title: Hand fills on the server and cells left out
+  - id: s9
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.5.0.md#L57-L62"
+    title: "0.5.0: copy and paste in the editor"
+links:
+  - rel: relates-to
+    to: world-editor
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: edit-worlds-live
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: building
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: streaming-by-view
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+x-vox-state: built
 ---
 
-# Decision: editor camera, layer slice and box fills
+# Decision
 
-Design: `docs/design/editor-camera-and-volumes.md` (settles bead `vox-6iq.4.12`). Implementation beads under `vox-6iq.4.12`.
+1. **A free editor camera.** It orbits, pans and zooms round a focus point, has a top-down Plan view, and streams chunks round the focus. The body stays where it was.[^s1]
+2. **A layer slice.** Blocks above a chosen height are not drawn or picked.[^s1][^s5]
+3. **Box fills.** One server-checked message fills, hollows, walls or replaces a box, in any world, for editors anywhere and for plot builders in their own plots. A later hand rule adds an exception for builders (below).[^s1][^s2][^s6]
 
-## Context
-The owner found the editor unusable for two reasons: moving around, and placing blocks one at a time without seeing the layout. Cause: the edit camera was the player's body (flight at `client::FLY`, collision, the server's move check, a fly-to that gets stuck) and every block edit had to be within 8 m of the eyes (`vox_core::edit::REACH`). At 0.25 m blocks a 1 m cube is 64 clicks.
+# Why
 
-## Decision
-- **Editor camera** (`vox-world/src/editor/view.rs`): orbit, pan, zoom and a top-down Plan view round a focus point; the body stays still. `ToServer::View` is sent from the focus; the server already streams by the client's view without checking it against the body, so this needs no server change.
-- **Layer slice**: a uniform in the block and fluid shaders hides everything above a chosen layer; picking ignores it.
-- **Box fills**: `ToServer::Fill { id, min, max, block, mode }` (Solid, Hollow, Walls, Replace) and `ToClient::FillDone`, protocol 13 -> 14. At most 64 blocks a side (262,144 cells). Rules in `vox_core::edit::check_fill`.
-  - `Role::Editor`: anywhere; cells in other people's plots left out (as Build).
-  - `Role::Builder`: **plot builders included** (owner's choice), every column inside their own plots, else `NotYours`.
-  - No reach check; the box must touch a chunk the player's interest holds (`TooFar` otherwise).
-  - Rate: one entity-edit op plus a per-player cell bucket (262,144 burst, 262,144 a minute); one job at a time.
-- Fills run on the Build queue (`BuildJob.node` optional), round-robin so a big fill doesn't block others, small fills (<= 64 cells) applied at once. Undo via `Unbuild`; fills can be redone (resent). `KEPT_CELLS_PER_PLAYER = 1 << 19` bounds undo memory.
-- In edit mode a single block is a 1x1x1 fill: no reach limit, undoable.
-- Play mode (`P`) returns to the follow camera at the body; the body is not teleported.
+The owner found the editor unusable: moving was hard and blocks went in one at a time. The cause was that the edit camera was the player's body, with collision, the move check and an 8 m reach. At 0.25 m blocks a 1 m cube took 64 clicks.[^s1][^s2]
 
-## Not decided
-Teleporting an editor's body to the focus; an orthographic Plan view; copy/paste/rotate; client prediction of fills.
+# Today
 
+| Limit | Value |
+| --- | --- |
+| Side of one fill | 64 blocks (16 m)[^s1][^s3] |
+| Cells a player may fill | 262,144 a minute[^s4] |
 
-## As built (2026-12-01)
-Built on branch `rethink-level-editor-view` (beads `vox-6iq.4.12.1` to `.19`, `vox-6iq.4.10`, `vox-6iq.4.10.1`). What implementation settled:
-- **Rights on the client:** `ToClient::Rights { editor, plots: PlotRect{.., mine} }` (no account ids), sent after join, after the directory answers, and when plots change; an editor's flag is kept when the 5 s cache expires. Ghost and gizmo judge with it.
-- **Entity edits by view:** `vox_core::edit::Ctx::reach` is a predicate; the server uses the player's streamed view (8 m without one). Builders' rights are unchanged.
-- **Brushes place only into air** (`Replace { from: 0 }`); break clears the aligned cube.
-- **Queue:** batches count examined cells; one job per account; fills of at most 64 cells apply at once; a fill whose rights are unknown waits for the directory.
-- **WebGPU limit:** the slice lives in `BlockExt::relief.z`; a separate uniform made the block fragment stage use 13 uniform buffers (WebGPU allows 12) and the browser client stopped drawing. Keep new block-material uniforms packed into existing vectors.
-- **E2E:** `tools/test/editor_e2e.py` (with `--own`) passed locally; not in CI; slow under software WebGPU.
+An editor's fill has no reach check, nor does a builder's fill inside their own plots, but every fill's box must touch a chunk the player holds. A plot builder's box must lie wholly inside their plots, with one exception: a solid box one block thick on some axis, with every corner block within 16 m of their eyes (twice the 8 m reach), may be filled by hand outside them. Such a hand fill places only the water a builder may place block by block, and leaves out cells a prop stands in. Any fill leaves out cells in other people's plots. In edit mode a single block is a 1 x 1 x 1 fill, so it can be undone.[^s1][^s2][^s6][^s7][^s8]
 
-# Related Concepts
-- [Design (proposed): The World Editor on the Web](../architecture/world-editor-design.md): workshops and whole operations; this decision brings fill and replace to every world first.
-- [Decision: A Live In-Browser World Editor Built on World Entities](world-editor.md): the editor this changes.
-- [Decision: The World Editor's Scope](world-editor-scope.md): workshops and review for shipped worlds.
-- [Project Audit (2026-11-28)](../status/project-audit-2026-11-28.md): found no block operations in the editor.
+The slice lives in an existing material uniform. A separate one gave the block shader 13 uniform buffers, past WebGPU's limit of 12, and the browser client stopped drawing.[^s2]
+
+# Left open
+
+The old note lists moving the editor's body to the focus, an orthographic Plan view and client prediction of fills as not decided. Copy and paste, also on that list, was built later.[^s2][^s9]
+
+[^s1]: [Design summary: the problem and the changes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/editor-camera-and-volumes.md#L1-L50)
+[^s2]: [Old note: rules and what implementation settled](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/editor-camera-and-fills.md)
+[^s3]: [Fill limits](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/edit.rs#L558-L565)
+[^s4]: [Fill cells a minute](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/lib.rs#L145-L148)
+[^s5]: [Player help: camera and slice](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/help/editor.md#L15-L37)
+[^s6]: [Who may fill what](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/edit.rs#L595-L632)
+[^s7]: [The hand rule](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/edit/hand.rs#L8-L28)
+[^s8]: [Hand fills on the server and cells left out](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/builds.rs#L299-L341)
+[^s9]: [0.5.0: copy and paste in the editor](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.5.0.md#L57-L62)
+
+## Related
+
+- relates-to: [World editor](../game/world-editor.md)
+- relates-to: [The editor edits the running world](edit-worlds-live.md)
+- relates-to: [Building](../game/building.md)
+- relates-to: [Streaming by view radius](streaming-by-view.md)

@@ -1,0 +1,128 @@
+# Curated core of DCMI Metadata Terms (2020-01-20) for akb-ontology.
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<http://purl.org/dc/terms/> a owl:Ontology ;
+    dcterms:title "DCMI Metadata Terms - other" ;
+    dcterms:description "Properties and classes of the Dublin Core Metadata Initiative in the /terms/ namespace." ;
+    owl:versionInfo "2020-01-20" .
+
+dcterms:Agent a rdfs:Class ; rdfs:label "Agent"@en ;
+    rdfs:comment "A resource that acts or has the power to act."@en .
+dcterms:AgentClass a rdfs:Class ; rdfs:label "Agent Class"@en ;
+    rdfs:comment "A group of agents."@en .
+dcterms:BibliographicResource a rdfs:Class ; rdfs:label "Bibliographic Resource"@en ;
+    rdfs:comment "A book, article, or other documentary resource."@en .
+dcterms:FileFormat a rdfs:Class ; rdfs:label "File Format"@en ; rdfs:subClassOf dcterms:MediaType ;
+    rdfs:comment "A digital resource format."@en .
+dcterms:Frequency a rdfs:Class ; rdfs:label "Frequency"@en ;
+    rdfs:comment "A rate at which something recurs."@en .
+dcterms:Jurisdiction a rdfs:Class ; rdfs:label "Jurisdiction"@en ; rdfs:subClassOf dcterms:LocationPeriodOrJurisdiction ;
+    rdfs:comment "The extent or range of judicial, law enforcement, or other authority."@en .
+dcterms:LicenseDocument a rdfs:Class ; rdfs:label "License Document"@en ; rdfs:subClassOf dcterms:RightsStatement ;
+    rdfs:comment "A legal document giving official permission to do something with a resource."@en .
+dcterms:LinguisticSystem a rdfs:Class ; rdfs:label "Linguistic System"@en ;
+    rdfs:comment "A system of signs, symbols, sounds, gestures, or rules used in communication."@en .
+dcterms:Location a rdfs:Class ; rdfs:label "Location"@en ; rdfs:subClassOf dcterms:LocationPeriodOrJurisdiction ;
+    rdfs:comment "A spatial region or named place."@en .
+dcterms:LocationPeriodOrJurisdiction a rdfs:Class ; rdfs:label "Location, Period, or Jurisdiction"@en ;
+    rdfs:comment "A location, period of time, or jurisdiction."@en .
+dcterms:MediaType a rdfs:Class ; rdfs:label "Media Type"@en ; rdfs:subClassOf dcterms:MediaTypeOrExtent ;
+    rdfs:comment "A file format or physical medium."@en .
+dcterms:MediaTypeOrExtent a rdfs:Class ; rdfs:label "Media Type or Extent"@en ;
+    rdfs:comment "A media type or extent."@en .
+dcterms:MethodOfAccrual a rdfs:Class ; rdfs:label "Method of Accrual"@en ;
+    rdfs:comment "A method by which resources are added to a collection."@en .
+dcterms:MethodOfInstruction a rdfs:Class ; rdfs:label "Method of Instruction"@en ;
+    rdfs:comment "A process that is used to engender knowledge, attitudes, and skills."@en .
+dcterms:PeriodOfTime a rdfs:Class ; rdfs:label "Period of Time"@en ; rdfs:subClassOf dcterms:LocationPeriodOrJurisdiction ;
+    rdfs:comment "An interval of time that is named or defined by its start and end dates."@en .
+dcterms:PhysicalMedium a rdfs:Class ; rdfs:label "Physical Medium"@en ; rdfs:subClassOf dcterms:MediaType ;
+    rdfs:comment "A physical material or carrier."@en .
+dcterms:PhysicalResource a rdfs:Class ; rdfs:label "Physical Resource"@en ;
+    rdfs:comment "A material thing."@en .
+dcterms:Policy a rdfs:Class ; rdfs:label "Policy"@en ;
+    rdfs:comment "A plan or course of action by an authority, intended to influence and determine decisions, actions, and other matters."@en .
+dcterms:ProvenanceStatement a rdfs:Class ; rdfs:label "Provenance Statement"@en ;
+    rdfs:comment "Any changes in ownership and custody of a resource since its creation that are significant for its authenticity, integrity, and interpretation."@en .
+dcterms:RightsStatement a rdfs:Class ; rdfs:label "Rights Statement"@en ;
+    rdfs:comment "A statement about the intellectual property rights (IPR) held in or over a resource, a legal document giving official permission to do something with a resource, or a statement about access rights."@en .
+dcterms:SizeOrDuration a rdfs:Class ; rdfs:label "Size or Duration"@en ; rdfs:subClassOf dcterms:MediaTypeOrExtent ;
+    rdfs:comment "A dimension or extent, or a time taken to play or execute."@en .
+dcterms:Standard a rdfs:Class ; rdfs:label "Standard"@en ;
+    rdfs:comment "A reference point against which other things can be evaluated or compared."@en .
+
+dcterms:title a rdf:Property ; rdfs:label "Title"@en ;
+    rdfs:comment "A name given to the resource."@en .
+dcterms:description a rdf:Property ; rdfs:label "Description"@en ;
+    rdfs:comment "An account of the resource."@en .
+dcterms:abstract a rdf:Property ; rdfs:label "Abstract"@en ; rdfs:subPropertyOf dcterms:description ;
+    rdfs:comment "A summary of the resource."@en .
+dcterms:creator a rdf:Property ; rdfs:label "Creator"@en ; rdfs:subPropertyOf dcterms:contributor ; rdfs:range dcterms:Agent ;
+    rdfs:comment "An entity responsible for making the resource."@en .
+dcterms:contributor a rdf:Property ; rdfs:label "Contributor"@en ; rdfs:range dcterms:Agent ;
+    rdfs:comment "An entity responsible for making contributions to the resource."@en .
+dcterms:publisher a rdf:Property ; rdfs:label "Publisher"@en ; rdfs:range dcterms:Agent ;
+    rdfs:comment "An entity responsible for making the resource available."@en .
+dcterms:date a rdf:Property ; rdfs:label "Date"@en ;
+    rdfs:comment "A point or period of time associated with an event in the lifecycle of the resource."@en .
+dcterms:created a rdf:Property ; rdfs:label "Date Created"@en ; rdfs:subPropertyOf dcterms:date ;
+    rdfs:comment "Date of creation of the resource."@en .
+dcterms:modified a rdf:Property ; rdfs:label "Date Modified"@en ; rdfs:subPropertyOf dcterms:date ;
+    rdfs:comment "Date on which the resource was changed."@en .
+dcterms:issued a rdf:Property ; rdfs:label "Date Issued"@en ; rdfs:subPropertyOf dcterms:date ;
+    rdfs:comment "Date of formal issuance of the resource."@en .
+dcterms:valid a rdf:Property ; rdfs:label "Date Valid"@en ; rdfs:subPropertyOf dcterms:date ;
+    rdfs:comment "Date (often a range) of validity of a resource."@en .
+dcterms:identifier a rdf:Property ; rdfs:label "Identifier"@en ;
+    rdfs:comment "An unambiguous reference to the resource within a given context."@en .
+dcterms:license a rdf:Property ; rdfs:label "License"@en ; rdfs:subPropertyOf dcterms:rights ; rdfs:range dcterms:LicenseDocument ;
+    rdfs:comment "A legal document giving official permission to do something with the resource."@en .
+dcterms:rights a rdf:Property ; rdfs:label "Rights"@en ; rdfs:range dcterms:RightsStatement ;
+    rdfs:comment "Information about rights held in and over the resource."@en .
+dcterms:accessRights a rdf:Property ; rdfs:label "Access Rights"@en ; rdfs:subPropertyOf dcterms:rights ;
+    rdfs:comment "Information about who access the resource or an indication of its security status."@en .
+dcterms:source a rdf:Property ; rdfs:label "Source"@en ; rdfs:subPropertyOf dcterms:relation ;
+    rdfs:comment "A related resource from which the described resource is derived."@en .
+dcterms:subject a rdf:Property ; rdfs:label "Subject"@en ;
+    rdfs:comment "A topic of the resource."@en .
+dcterms:type a rdf:Property ; rdfs:label "Type"@en ;
+    rdfs:comment "The nature or genre of the resource."@en .
+dcterms:format a rdf:Property ; rdfs:label "Format"@en ; rdfs:range dcterms:MediaTypeOrExtent ;
+    rdfs:comment "The file format, physical medium, or dimensions of the resource."@en .
+dcterms:language a rdf:Property ; rdfs:label "Language"@en ; rdfs:range dcterms:LinguisticSystem ;
+    rdfs:comment "A language of the resource."@en .
+dcterms:relation a rdf:Property ; rdfs:label "Relation"@en ;
+    rdfs:comment "A related resource."@en .
+dcterms:isPartOf a rdf:Property ; rdfs:label "Is Part Of"@en ; rdfs:subPropertyOf dcterms:relation ;
+    rdfs:comment "A related resource in which the described resource is physically or logically included."@en .
+dcterms:hasPart a rdf:Property ; rdfs:label "Has Part"@en ; rdfs:subPropertyOf dcterms:relation ;
+    rdfs:comment "A related resource that is included either physically or logically in the described resource."@en .
+dcterms:references a rdf:Property ; rdfs:label "References"@en ; rdfs:subPropertyOf dcterms:relation ;
+    rdfs:comment "A related resource that is referenced, cited, or otherwise pointed to by the described resource."@en .
+dcterms:isReferencedBy a rdf:Property ; rdfs:label "Is Referenced By"@en ; rdfs:subPropertyOf dcterms:relation ;
+    rdfs:comment "A related resource that references, cites, or otherwise points to the described resource."@en .
+dcterms:replaces a rdf:Property ; rdfs:label "Replaces"@en ; rdfs:subPropertyOf dcterms:relation ;
+    rdfs:comment "A related resource that is supplanted, displaced, or superseded by the described resource."@en .
+dcterms:isReplacedBy a rdf:Property ; rdfs:label "Is Replaced By"@en ; rdfs:subPropertyOf dcterms:relation ;
+    rdfs:comment "A related resource that supplants, displaces, or supersedes the described resource."@en .
+dcterms:requires a rdf:Property ; rdfs:label "Requires"@en ; rdfs:subPropertyOf dcterms:relation ;
+    rdfs:comment "A related resource that is required by the described resource to support its function, delivery, or coherence."@en .
+dcterms:conformsTo a rdf:Property ; rdfs:label "Conforms To"@en ; rdfs:subPropertyOf dcterms:relation ; rdfs:range dcterms:Standard ;
+    rdfs:comment "An established standard to which the described resource conforms."@en .
+dcterms:audience a rdf:Property ; rdfs:label "Audience"@en ; rdfs:range dcterms:AgentClass ;
+    rdfs:comment "A class of agents for whom the resource is intended or useful."@en .
+dcterms:coverage a rdf:Property ; rdfs:label "Coverage"@en ;
+    rdfs:comment "The spatial or temporal topic of the resource, spatial applicability of the resource, or jurisdiction under which the resource is relevant."@en .
+dcterms:spatial a rdf:Property ; rdfs:label "Spatial Coverage"@en ; rdfs:subPropertyOf dcterms:coverage ; rdfs:range dcterms:Location ;
+    rdfs:comment "Spatial characteristics of the resource."@en .
+dcterms:temporal a rdf:Property ; rdfs:label "Temporal Coverage"@en ; rdfs:subPropertyOf dcterms:coverage ; rdfs:range dcterms:PeriodOfTime ;
+    rdfs:comment "Temporal characteristics of the resource."@en .
+dcterms:provenance a rdf:Property ; rdfs:label "Provenance"@en ; rdfs:range dcterms:ProvenanceStatement ;
+    rdfs:comment "A statement of any changes in ownership and custody of the resource since its creation that are significant for its authenticity, integrity, and interpretation."@en .
+dcterms:bibliographicCitation a rdf:Property ; rdfs:label "Bibliographic Citation"@en ; rdfs:subPropertyOf dcterms:identifier ;
+    rdfs:comment "A bibliographic reference for the resource."@en .
+dcterms:accrualPeriodicity a rdf:Property ; rdfs:label "Accrual Periodicity"@en ; rdfs:range dcterms:Frequency ;
+    rdfs:comment "The frequency with which items are added to a collection."@en .

@@ -1,7 +1,7 @@
 # The render hot path: what it costs and where it will not scale
 
 Measured and read on 2026-11-27 for the far-field work (bead `vox-cti.22`; plan in
-[chunk-streaming.md](chunk-streaming.md), decision in okf `decisions/far-field-svo-and-raymarch`).
+[chunk-streaming.md](chunk-streaming.md), decision in knowledge `decisions/far-field-octree-and-raymarch`).
 The numbers below come from `cargo run --release -p vox-world --example mesh_profile` (all levels, one
 thread, release build, on the machine this was written on; run it on yours). GPU frame times are not in this note: they are taken by the harness bead
 `vox-cti.24`.
@@ -99,7 +99,7 @@ So:
 | `vox-cti.30` | Fewer entities and mesh parts: merge far chunks, or one multi-chunk mesh per column | 3,215 mesh parts and 2,179 chunk entities in the sea |
 | `vox-cti.31` | `remesh`: keep a priority queue instead of sorting all dirty keys every frame | read from `chunks.rs` |
 | `vox-cti.32` | Fold the remap and the cell gather into the copy loop | copy+remap+gather is 12 to 35 % of the per-chunk time |
-| `vox-cti.33` | Far pass: read depth for early-out, and a half-resolution march with a depth upsample | a design note from the opus oracle review (okf `decisions/far-field-svo-and-raymarch`) |
+| `vox-cti.33` | Far pass: read depth for early-out, and a half-resolution march with a depth upsample | a design note from the opus oracle review (knowledge `decisions/far-field-octree-and-raymarch`) |
 | `vox-cti.34` | Far pass: per-root slab uploads with dirty ranges instead of one big buffer | the same oracle review |
 
 Reproduce: `MESH_PROFILE_LEVELS=sea,islands,void cargo run --release -p vox-world --example mesh_profile`.

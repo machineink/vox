@@ -232,12 +232,12 @@ before the tag), by hand or by an agent:
 1. **`README.md`**: the version line, and what Vox is and can do if the release changes that. Keep it
    short: what changed goes in the release notes, and building goes in `docs/development.md`. Redraw the
    pictures (`tools/dev/screenshots.sh`) if the look changed.
-2. **`knowledge/`**, with the `okf` tool, never by hand (see `AGENTS.md`):
-   - `okf changes knowledge --since <the last tag's date>`: what has been recorded since the last
-     release;
-   - `okf update` the status concepts (`status/current-state`, `status/roadmap`) to what ships;
-   - `okf create … --type decision` for decisions made since the last release;
-   - `okf validate knowledge --strict --drift` passes with no errors and no warnings.
+2. **`knowledge/`**, with `akb` (see the end of `AGENTS.md`):
+   - bring the status notes (`current-state`, `roadmap`, `verification-gaps`) up to what ships;
+   - add a `Decision` note for each decision made since the last release (`git log <last tag>.. -- knowledge`
+     shows what is already recorded);
+   - close or change the `Risk` notes the release settles;
+   - `tools/dev/knowledge.sh refresh`, then `tools/dev/knowledge.sh check` passes.
 3. Before the deploy, the witness account `witness-runner` (named in `deploy/docker/directory.args`) must exist on
    production. It has existed since 2026-12-04; its password is the operator's and is not in the repository.
 4. Bump the workspace version (`[workspace.package]` in `Cargo.toml`) in the same pull request,
@@ -455,7 +455,7 @@ GitHub release. Each `stream-v*` tag attaches vox-stream (from `stream.yml`) to 
 
 - `rust`: `cargo test --workspace`, `cargo check --workspace`, `cargo check -p vox-client` for wasm32, and clippy on the lines the pull request adds (`tools/ci/clippy_new.sh`). The check reads cargo's JSON output, not its terminal text, so a colour setting cannot hide a warning. The tree has older clippy warnings; the check ignores those. Its `--self-test` runs in CI too.
 - `site`: the site's typecheck, tests and build, and the edge Worker's tests, typecheck and build.
-- `docs`: the markdown links (`tools/dev/check_links.sh`), `okf validate knowledge --strict --drift`, actionlint on the workflow files, and `bash -n` on the scripts in `tools/ci/` and `deploy/steam/`. The okf and actionlint binaries are pinned by a sha256 literal in `ci.yml`; the step fails when the download does not match it.
+- `docs`: the markdown links (`tools/dev/check_links.sh`), the knowledge base (`tools/dev/knowledge.sh check`), actionlint on the workflow files, and `bash -n` on the scripts in `tools/ci/` and `deploy/steam/`. The actionlint binary is pinned by a sha256 literal in `ci.yml`; the step fails when the download does not match it. akb is built from the commit in `tools/dev/akb.rev` and cached.
 - `gate`: passes only when `rust`, `site` and `docs` all passed.
 
 To stop a pull request from merging until CI passes, a repository owner adds the job `gate` as a required status check in the branch protection (or ruleset) for `main`. Requiring `gate` alone covers the three jobs above. This repository cannot set that rule itself.

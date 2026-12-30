@@ -1,47 +1,147 @@
 ---
-type: Status
-title: Roadmap and Next Steps
-description: "The planned milestones from the project document, updated with what the restructure and follow-on commits already delivered."
-tags: [status, roadmap, planning]
-generated: { by: agent/cli, at: "2026-12-27T13:16:23Z" }
+type: Status Report
+id: roadmap
+title: Roadmap
+description: "As of 2026-12-30: next work is small fixes, then a large step: M2 (the cube-sphere globe, listed as next) or the realm split; plus the backlog."
+tags:
+  - status
+  - roadmap
+  - planning
+  - backlog
+generated:
+  by: pi-agent/claude-sonnet-5-6
+  at: 2026-12-30T16:00:00Z
 status: stable
-stale_after: 2027-01-26
+stale_after: 2027-01-30
+sources:
+  - id: s1
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L42-L46"
+    title: Next items
+  - id: s2
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.3.md#L26-L30"
+    title: Open movement issues
+  - id: s3
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet-scale.md#L165-L178"
+    title: Globe build order
+  - id: s4
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/realms-and-identity.md#L99-L111"
+    title: Realm split build order
+  - id: s5
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/m1-plan.md#L388-L400"
+    title: Deferred from M1
+  - id: s6
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-scaling.md#L1-L12"
+    title: World scaling status
+  - id: s7
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-graph-and-art.md#L1-L12"
+    title: World graph status
+  - id: s8
+    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/project/game-mode-ideas.md
+    title: Game mode ideas
+  - id: s9
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/roadmap.md#L31-L32"
+    title: The Capitol world backlog
+  - id: s10
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/vehicles.md#L1-L10"
+    title: Vehicles, proposed
+  - id: s11
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet-graph.md#L1-L8"
+    title: Planet graph, proposed
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-editor-workshops.md#L1-L8"
+    title: Editor workshops, proposed
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.7.0.md#L1-L12"
+    title: Drag building and block size per world, built
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/vox-directory-build.md#L49-L136"
+    title: Open directory tasks
+links:
+  - rel: part-of
+    to: vox
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: current-state
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: m2-globe
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: adr-0023-engine-realms-and-identity
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: adr-0024-planet-scale
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: owner-decisions-waiting
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: no-real-likenesses
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
+  - rel: relates-to
+    to: real-violent-events-need-platform-rules
+    by: pi-agent/claude-sonnet-5-6
+    at: 2026-12-30T16:00:00Z
 ---
 
-# Roadmap
+# Next
 
-## v0.1.0: first Windows release candidate (gate: a real Windows run)
-1. Tag `avatar-v0.1.0` so `avatar.yml` builds vox-avatar (it has never run). Vox Avatar has its own tag prefix, `avatar-v*`; Vox keeps `v*` (issue #42).
-2. Fix risks 2, 3, 4: hotkey defaults (Ctrl+Shift or F13-F24), delete the firewall section, trust only `CF-Connecting-IP` by default.
-3. Test on a clean Windows 11 VM: install, first-run setup, mic, OBS window capture, virtual camera in Zoom/Discord, hotkeys during a game, a short with sound, uninstall.
-4. Live Twitch test with a second account: throws, dress-up, raid, sub, bits, a viewer question through cloudflared, ban carry-over.
-5. Confirm vox.fail is actually up (DNS did not resolve from the analysis machine).
+1. Movement leftovers: nudges from players on the next planet tile (`vox-6p9`) and a changed client's character of no size (`vox-06l`).[^s1][^s2]
+2. The belt and held tool in the game (`vox-ybi.23`).[^s1]
+3. A large step. The last status note lists the globe (M2) as next and does not mention the realm split. No owner decision on the order is recorded.[^s1]
 
-## v0.2 hardening
-Code signing; Whisper build in CI plus a model download step in setup; a single audio mixer; tests for command parsing and poses; control page moved to a file with a Playwright smoke test; a CI job that runs `cargo test --workspace` and the site's tests.
+| Path | First steps | State |
+| --- | --- | --- |
+| [M2, the globe](m2-globe.md) | Client generation, bake and cube-sphere spikes, then `(face, i, j)` addressing and regions[^s3] | Proposed, not built[^s3] |
+| Realm split (ADR 0023) | OpenID Connect provider, realm accounts, tickets naming the realm, then moving characters and currencies[^s4] | Proposed; each step needs the owner's review[^s4] |
 
-## Candidate features (none started)
-Pre-stream checklist page; main-window live preview; running-app window icon; demo short for a store page; official YouTube/Kick integrations; hosted relay; macOS.
+M1 put both off.[^s5]
 
-## Vox online
-**Done**: core, server (with move checks, snapshots, restore), clients, browser client, directory, portals, weather, economy, controls and HUD phases 1-4, React site. Release 0.2.0 and 0.2.1: plant collision, per-block state (protocol 13), fire, snow, wetness and icicles, the editor (money rules, undo, rules preview), a pull request CI gate (`ci.yml`), production caps (24 players, 20 watchers) and a click-to-watch front page, Steam prep (ticket sign-in on the directory, macOS depot, launch code without a terminal, dry run in CI). Release 0.3.0 (protocol 14): the editor's own camera (orbit, plan, streaming by its focus), a layer slice, server-checked box fills and brushes with undo and redo, rights sent by the world (`ToClient::Rights`), entity edits checked by view, play mode (`decisions/editor-camera-and-fills`). Release 0.4.0 (protocol 17): the photo-textured block catalogue (160 bases, 148 CC0 materials, KTX2 per device), shapes, working blocks, circuits, the `Charged` state and a reaction table (`decisions/block-catalogue-and-resource-packs`); signed packs and the `vox-pack` tool; content packs with ids from 2048 (`decisions/content-packs`); Lua triggers (`decisions/lua-triggers`); the planet, Limbo, respawning and the fall from orbit (`decisions/seamless-transitions`); the desktop launcher (`decisions/desktop-launcher`); the hotbar back with the reference game's default controls (`decisions/hotbar-returns-reference-controls`). **Waiting on the owner**: Steamworks app and depots (issue #35), the publisher key for ticket sign-in (#36), Apple signing, a Steam Deck run and the Valve review, requiring the `gate` check on `main`. **Unmeasured**: a weak GPU or phone in the browser, a real network, Windows and macOS runs, the browser end-to-end tests in CI (`tools/test/editor_e2e.py` passes by hand since 0.3.0).
-**Before the 0.4.0 tag (owner)**: create the `vox-packs` and `vox-dl` R2 buckets (`deploy/cloudflare-setup.sh`) and upload the signed packs (`vox-pack upload ... --dry-run` prints the commands). **Next**: a better Blocks screen grid (bead vox-hhg.108); world format phases 2-7 (entities, levels as files, regions on the wire, client cache, structures, owners' restore UI); health and survival worlds; voice, name tags and text chat in worlds; token audience per world; the first-position trust gap.
-**Designed, not built**: worlds at 60 x 60 km (`architecture/world-scaling-design`); a world graph with recipes written by a language model (`architecture/world-graph-and-art-design`).
+# Also open
 
-## Backlog, not started: January 6 Capitol world
-West Front, platform, scaffolding, barricades, lawn, Reflecting Pool edge, late-afternoon winter light; new models and animations; crowd and police (defensive poses only); no real likenesses. **Open**: what players do there; whether Twitch's and YouTube's rules allow streaming it. Settle both before any modelling. See `convention/hard-constraints`.
+- vox.directory: the move to its own domain, Google and Apple sign-in, name-change waits, an external security review.[^s14]
+- After M1: turn-based combat, block and interrupt, PvP zones, campaigns, the bake tool, federation.[^s5]
 
-## Process
-Install beads and run `bd init`; open GitHub issues for user-facing items; keep this bundle current per `convention/work-tracking`.
+# Backlog
 
-## 2026-12-16: crossings, shards and 0.8.0
-- Built: the warm ring, promoted crossings, a world's resume token (protocol 20) and shards across containers, off by default (`decisions/seamless-crossings-and-shards`, epic `vox-b9h`). World generators steps 1 to 3b are built (`docs/design/world-generators.md`).
-- Next: measure crossing and wake timings on vox.fail after 0.8.0 deploys; links across shards through the container's outbound intercept (`vox-b9h.26`), tried on Cloudflare first; turning `VOX_SHARDS` above 1 when one container is not enough.
+- World scaling and the world graph are partly built; older notes said nothing was built.[^s6][^s7]
+- Vehicles, a generated planet graph and editor workshops are designs only.[^s10][^s11][^s12]
+- Ten game-mode ideas, none decided; some have their own design beads. They are server-judged build puzzles, the keeper (one player editing against a party), time loops, voice loudness as a key, forecast weather to prepare for, a scored orbit drop, courier routes through player portals, a blueprint relay by voice, stream raids, and naming a tile after its first visitor. The idea note suggested the first two first, because both rest on finished systems and need no new art.[^s8]
+- A world about January 6 at the Capitol: not started. No real likenesses, and Twitch's and YouTube's rules must be settled before any modelling.[^s9]
 
-# Related Concepts
-- [Design (proposed): Worlds at 60 km x 60 km](../architecture/world-scaling-design.md): planned scaling work
-- [Design (phase 1 built): The World Format](../architecture/world-format-design.md): next world-format phases
-- [Hard Constraints Set by the Owner](../convention/hard-constraints.md): rules for the backlog Capitol world
-- [Props: Phases and Open Questions](props-phases-and-open-questions.md): The proposed prop pipeline's phases and open questions.
-- [Project Audit (2026-11-28): Engineering Practice, Gameplay, Graphics and the Editor](project-audit-2026-11-28.md): The 2026-11-28 audit's ranked recommendations for engineering practice, gameplay, graphics and the editor.
-- [Project Audit (2026-12-05): A Week On, the Look, and What vox.pet Needs](project-audit-2026-12-05.md): The 2026-12-05 audit's ranked recommendations.
+# Do not re-plan
+
+Drag building, blueprints and half-metre blocks per world shipped in 0.7.0, though design headers may still say proposed.[^s13]
+
+[^s1]: [Next items](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L42-L46)
+[^s2]: [Open movement issues](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.3.md#L26-L30)
+[^s3]: [Globe build order](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet-scale.md#L165-L178)
+[^s4]: [Realm split build order](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/realms-and-identity.md#L99-L111)
+[^s5]: [Deferred from M1](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/m1-plan.md#L388-L400)
+[^s6]: [World scaling status](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-scaling.md#L1-L12)
+[^s7]: [World graph status](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-graph-and-art.md#L1-L12)
+[^s8]: [Game mode ideas](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/project/game-mode-ideas.md)
+[^s9]: [The Capitol world backlog](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/roadmap.md#L31-L32)
+[^s10]: [Vehicles, proposed](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/vehicles.md#L1-L10)
+[^s11]: [Planet graph, proposed](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/planet-graph.md#L1-L8)
+[^s12]: [Editor workshops, proposed](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/world-editor-workshops.md#L1-L8)
+[^s13]: [Drag building and block size per world, built](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.7.0.md#L1-L12)
+[^s14]: [Open directory tasks](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/vox-directory-build.md#L49-L136)
+
+## Related
+
+- part-of: [Vox](../project/vox.md)
+- relates-to: [Current state](current-state.md)
+- relates-to: [M2: the cube-sphere globe](m2-globe.md)
+- relates-to: [ADR 0023: The engine is the product, realms own play](../decisions/adr-0023-engine-realms-and-identity.md)
+- relates-to: [ADR 0024: Planet scale](../decisions/adr-0024-planet-scale.md)
+- relates-to: [Decisions waiting for the owner](owner-decisions-waiting.md)
+- relates-to: [No likenesses of real people, no trademarked characters](../constraints/no-real-likenesses.md)
+- relates-to: [Settle platform rules before modelling real violent events](../constraints/real-violent-events-need-platform-rules.md)

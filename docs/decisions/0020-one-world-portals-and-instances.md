@@ -23,7 +23,7 @@ way down from orbit, Limbo respawn and party instances. Each crossing opens a ne
 can drop the carried scene, a stopped world holds you at the sill, a dungeon door cannot prepare,
 addresses are ports and paths, the way down lands on one tile, and orbit's clock differed from the
 planet's (fixed in 0.5.6: a world with `planet_below` takes the planet's clock). The playtest's stalls and
-loops were traced and fixed in 0.5.3 (okf `decisions/playtest-2026-12-06-plan` and
+loops were traced and fixed in 0.5.3 (knowledge `decisions/playtest-plan-in-six-goals` and
 `decisions/reconnect-and-hello-rules`). Instances exist only for raid parties and are not saved.
 
 ## Decision

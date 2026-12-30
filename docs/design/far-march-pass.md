@@ -1,8 +1,8 @@
 # The far-march pass: data, uniform and shader contract (vox-cti.19)
 
 Builds on [tree64.md](tree64.md) (the buffer and `cast_view`) and the spike in
-`crates/vox-world/src/far_march.rs`. Decided with the opus oracle review (okf
-`decisions/far-field-svo-and-raymarch`).
+`crates/vox-world/src/far_march.rs`. Decided with the opus oracle review (knowledge
+`decisions/far-field-octree-and-raymarch`).
 
 ## Main world
 

@@ -27,7 +27,7 @@ Your task message follows the directed-task template in AGENTS.md ("Directed tas
 ## Hard rules for this repo
 
 - Do not edit generated or binary assets (`assets/models`, `apps/site/public/pkg`, `apps/site/dist`).
-- Do not touch `knowledge/` (use okf tools via the supervisor), `.beads/`, or `.pi/goals/`. Do not run `bd` commands that claim or close beads (the lead closes a bead after review), `git commit` or `git push`.
+- Do not touch `knowledge/` (the lead keeps it), `.beads/`, or `.pi/goals/`. Do not run `bd` commands that claim or close beads (the lead closes a bead after review), `git commit` or `git push`.
 - Do not write secrets, `*.db`, or `directory.key*`.
 - No real-person likenesses or trademarked characters; no synthetic voices.
 - Rust: 2024 edition, Bevy 0.20, no new clippy warnings; mutex locks use `lock().unwrap_or_else(|e| e.into_inner())`; log with `crate::note!` / `crate::problem!`; comments explain why; each module starts with a `//!` doc.

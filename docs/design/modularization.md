@@ -1,8 +1,8 @@
 # Modularization: the rules, and what G2 moved
 
 Status: **built (G2, 2026-12-07)**. Follows the 2026-12-05 audit (`docs/design/audit-2026-12-05.md`:
-"`world.rs` is 13,069 lines… 136 bare prints in the three servers") and the playtest plan (okf
-`decisions/playtest-2026-12-06-plan`). The plan was a sonnet architect's, checked by an opus oracle.
+"`world.rs` is 13,069 lines… 136 bare prints in the three servers") and the playtest plan (knowledge
+`decisions/playtest-plan-in-six-goals`). The plan was a sonnet architect's, checked by an opus oracle.
 
 ## The rules
 
@@ -90,7 +90,7 @@ Status: **built (G2, 2026-12-07)**. Follows the 2026-12-05 audit (`docs/design/a
     `WorldClient::apply` carries out;
   - the per-connection `greeted` flag.
 
-  These are G1's rules (okf `decisions/reconnect-and-hello-rules`), with their tests as its event
+  These are G1's rules (knowledge `decisions/reconnect-and-hello-rules`), with their tests as its event
   table. The HUD's status text stays on `WorldClient`. Typed link events in place of status strings
   are deferred to G6 (bead `vox-f44.2`).
 

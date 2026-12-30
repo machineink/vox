@@ -5,7 +5,7 @@
   a redesigned Character page in the launcher and on vox.fail, an inventory on that page, and
   Collections folded into the launcher's Installations tab.
 - **Builds on:** [ADR 0022](../decisions/0022-one-pack-format-world-and-look-parts.md) (worn ids,
-  six slots, look parts in packs), okf `decisions/cat-family`.
+  six slots, look parts in packs), knowledge `decisions/cat-family`.
 
 ## 1. Survey: what there is today
 

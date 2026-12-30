@@ -1,6 +1,6 @@
 # Open GitHub issues: triage, 2026-11-29
 
-Basis: `knowledge/status/project-audit-2026-11-28.md`, `risks-and-open-issues`, `verification-gaps`,
+Basis: `knowledge/measurements/audit-2026-11-28.md`, `risks-and-open-issues`, `verification-gaps`,
 `roadmap`, the design docs and the beads. Every issue has a bead carrying its `gh-<n>`.
 
 | # | Issue | Bead | Reproduction | Plan |

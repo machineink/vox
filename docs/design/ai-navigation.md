@@ -432,7 +432,7 @@ pose. Every `sane_*` helper caps the counts and lengths, as the other variants h
 
 **Bandwidth.** A `Move` is about 20 bytes. The worst case, 128 awake agents all within 16 m of
 one player, is about 25 KB/s to that player; with the rate by distance and agents spread over a
-village, expect a few KB/s. The player capacity estimate (okf `status/player-capacity-estimate`)
+village, expect a few KB/s. The player capacity estimate (knowledge `measurements/player-capacity`)
 needs this line added when agents land.
 
 The client side is a new `vox-world::agents`: it spawns the character or prop, interpolates

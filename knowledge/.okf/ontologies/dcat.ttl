@@ -1,0 +1,87 @@
+# Curated core of DCAT Version 3 (W3C Recommendation, 2024-08-22) for akb-ontology.
+@prefix dcat: <http://www.w3.org/ns/dcat#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<http://www.w3.org/ns/dcat> a owl:Ontology ;
+    dcterms:title "Data Catalog Vocabulary (DCAT) - Version 3"@en ;
+    dcterms:description "DCAT is an RDF vocabulary designed to facilitate interoperability between data catalogs published on the Web."@en ;
+    owl:versionInfo "3" .
+
+dcat:Resource a owl:Class ; rdfs:label "Catalogued resource"@en ;
+    rdfs:comment "Resource published or curated by a single agent."@en .
+dcat:Catalog a owl:Class ; rdfs:label "Catalog"@en ; rdfs:subClassOf dcat:Dataset ;
+    rdfs:comment "A curated collection of metadata about resources (e.g., datasets and data services in the context of a data catalog)."@en .
+dcat:CatalogRecord a owl:Class ; rdfs:label "Catalog Record"@en ;
+    rdfs:comment "A record in a data catalog, describing the registration of a single dataset or data service."@en .
+dcat:Dataset a owl:Class ; rdfs:label "Dataset"@en ; rdfs:subClassOf dcat:Resource ;
+    rdfs:comment "A collection of data, published or curated by a single source, and available for access or download in one or more representations."@en .
+dcat:DatasetSeries a owl:Class ; rdfs:label "Dataset series"@en ; rdfs:subClassOf dcat:Dataset ;
+    rdfs:comment "A collection of datasets that are published separately, but share some characteristics that group them."@en .
+dcat:Distribution a owl:Class ; rdfs:label "Distribution"@en ;
+    rdfs:comment "A specific representation of a dataset. A dataset might be available in multiple serializations that may differ in various ways."@en .
+dcat:DataService a owl:Class ; rdfs:label "Data service"@en ; rdfs:subClassOf dcat:Resource ;
+    rdfs:comment "A collection of operations that provides access to one or more datasets or data processing functions."@en .
+dcat:Relationship a owl:Class ; rdfs:label "Relationship"@en ;
+    rdfs:comment "An association class for attaching additional information to a relationship between DCAT Resources."@en .
+dcat:Role a owl:Class ; rdfs:label "Role"@en ; rdfs:subClassOf skos:Concept ;
+    rdfs:comment "A role is the function of a resource or agent with respect to another resource, in the context of resource attribution or resource relationships."@en .
+
+dcat:dataset a owl:ObjectProperty ; rdfs:label "dataset"@en ; rdfs:domain dcat:Catalog ; rdfs:range dcat:Dataset ;
+    rdfs:comment "Relates every dataset to its catalog."@en .
+dcat:distribution a owl:ObjectProperty ; rdfs:label "distribution"@en ; rdfs:domain dcat:Dataset ; rdfs:range dcat:Distribution ;
+    rdfs:comment "An available distribution of the dataset."@en .
+dcat:service a owl:ObjectProperty ; rdfs:label "service"@en ; rdfs:domain dcat:Catalog ; rdfs:range dcat:DataService ;
+    rdfs:comment "A site or end-point that is listed in the catalog."@en .
+dcat:catalog a owl:ObjectProperty ; rdfs:label "catalog"@en ; rdfs:domain dcat:Catalog ; rdfs:range dcat:Catalog ;
+    rdfs:comment "A catalog whose contents are of interest in the context of this catalog."@en .
+dcat:record a owl:ObjectProperty ; rdfs:label "record"@en ; rdfs:domain dcat:Catalog ; rdfs:range dcat:CatalogRecord ;
+    rdfs:comment "A record describing the registration of a single dataset or data service that is part of the catalog."@en .
+dcat:accessURL a owl:ObjectProperty ; rdfs:label "access address"@en ; rdfs:domain dcat:Distribution ;
+    rdfs:comment "A URL of a resource that gives access to a distribution of the dataset, e.g. a landing page, feed, or SPARQL endpoint."@en .
+dcat:downloadURL a owl:ObjectProperty ; rdfs:label "download URL"@en ; rdfs:domain dcat:Distribution ;
+    rdfs:comment "The URL of the downloadable file in a given format."@en .
+dcat:accessService a owl:ObjectProperty ; rdfs:label "data access service"@en ; rdfs:domain dcat:Distribution ; rdfs:range dcat:DataService ;
+    rdfs:comment "A site or end-point that gives access to the distribution of the dataset."@en .
+dcat:endpointURL a owl:ObjectProperty ; rdfs:label "service end-point"@en ; rdfs:domain dcat:DataService ;
+    rdfs:comment "The root location or primary endpoint of the service (a Web-resolvable IRI)."@en .
+dcat:endpointDescription a owl:ObjectProperty ; rdfs:label "description of service end-points"@en ; rdfs:domain dcat:DataService ;
+    rdfs:comment "A description of the services available via the end-points, including their operations, parameters etc."@en .
+dcat:servesDataset a owl:ObjectProperty ; rdfs:label "serves dataset"@en ; rdfs:domain dcat:DataService ; rdfs:range dcat:Dataset ;
+    rdfs:comment "A collection of data that this data service can distribute."@en .
+dcat:mediaType a owl:ObjectProperty ; rdfs:label "media type"@en ; rdfs:domain dcat:Distribution ; rdfs:subPropertyOf dcterms:format ;
+    rdfs:comment "The media type of the distribution as defined by IANA."@en .
+dcat:byteSize a owl:DatatypeProperty ; rdfs:label "byte size"@en ; rdfs:domain dcat:Distribution ; rdfs:range xsd:nonNegativeInteger ;
+    rdfs:comment "The size of a distribution in bytes."@en .
+dcat:compressFormat a owl:ObjectProperty ; rdfs:label "compression format"@en ; rdfs:domain dcat:Distribution ;
+    rdfs:comment "The compression format of the distribution in which the data is contained in a compressed form."@en .
+dcat:packageFormat a owl:ObjectProperty ; rdfs:label "packaging format"@en ; rdfs:domain dcat:Distribution ;
+    rdfs:comment "The package format of the distribution in which one or more data files are grouped together."@en .
+dcat:keyword a owl:DatatypeProperty ; rdfs:label "keyword"@en ; rdfs:domain dcat:Resource ;
+    rdfs:comment "A keyword or tag describing a resource."@en .
+dcat:theme a owl:ObjectProperty ; rdfs:label "theme"@en ; rdfs:domain dcat:Resource ; rdfs:range skos:Concept ; rdfs:subPropertyOf dcterms:subject ;
+    rdfs:comment "A main category of the resource. A resource can have multiple themes."@en .
+dcat:themeTaxonomy a owl:ObjectProperty ; rdfs:label "themes"@en ; rdfs:domain dcat:Catalog ;
+    rdfs:comment "A knowledge organization system (KOS) used to classify the resources documented in the catalog."@en .
+dcat:contactPoint a owl:ObjectProperty ; rdfs:label "contact point"@en ; rdfs:domain dcat:Resource ;
+    rdfs:comment "Relevant contact information for the catalogued resource."@en .
+dcat:landingPage a owl:ObjectProperty ; rdfs:label "landing page"@en ; rdfs:domain dcat:Resource ;
+    rdfs:comment "A Web page that can be navigated to in a Web browser to gain access to the catalog, a dataset, its distributions and/or additional information."@en .
+dcat:qualifiedRelation a owl:ObjectProperty ; rdfs:label "qualified relation"@en ; rdfs:domain dcat:Resource ; rdfs:range dcat:Relationship ;
+    rdfs:comment "Link to a description of a relationship with another resource."@en .
+dcat:hadRole a owl:ObjectProperty ; rdfs:label "had role"@en ; rdfs:range dcat:Role ;
+    rdfs:comment "The function of an entity or agent with respect to another entity or resource."@en .
+dcat:inSeries a owl:ObjectProperty ; rdfs:label "in series"@en ; rdfs:domain dcat:Dataset ; rdfs:range dcat:DatasetSeries ;
+    rdfs:comment "A dataset series of which the dataset is part."@en .
+dcat:version a owl:DatatypeProperty ; rdfs:label "version"@en ; rdfs:domain dcat:Resource ;
+    rdfs:comment "The version indicator (name or identifier) of a resource."@en .
+dcat:hasVersion a owl:ObjectProperty ; rdfs:label "has version"@en ; rdfs:domain dcat:Resource ; rdfs:range dcat:Resource ;
+    rdfs:comment "This resource has a more specific, versioned resource."@en .
+dcat:spatialResolutionInMeters a owl:DatatypeProperty ; rdfs:label "spatial resolution (metres)"@en ; rdfs:range xsd:decimal ;
+    rdfs:comment "Minimum spatial separation resolvable in a dataset, measured in meters."@en .
+dcat:temporalResolution a owl:DatatypeProperty ; rdfs:label "temporal resolution"@en ; rdfs:range xsd:duration ;
+    rdfs:comment "Minimum time period resolvable in the dataset."@en .

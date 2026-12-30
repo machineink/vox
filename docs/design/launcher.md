@@ -493,7 +493,7 @@ The directory keeps packs, next to `structures`:
 
 - uploads, versions, and approval by the owner or a moderator;
 - served from R2 by hash;
-- the repo's hard constraints (`knowledge/convention/hard-constraints.md`) become review rules for
+- the repo's hard constraints (`knowledge/constraints/no-real-likenesses.md`) become review rules for
   uploads.
 
 ### Later: scripted mods

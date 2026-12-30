@@ -105,7 +105,7 @@ Profiling is in [dev/profiling.md](dev/profiling.md).
 | `assets/`, `data/` | Models, sounds, shaders and materials; blocks, items, quests, characters and levels |
 | `deploy/` | vox.fail, self-hosting and Steam |
 | `tools/` | Asset builders, dev scripts, test drivers, CI and release tools |
-| `docs/`, `knowledge/` | Documents for people; long-term notes for agents, kept with the `okf` tool |
+| `docs/`, `knowledge/` | Documents for people; the knowledge base: notes with sources for people and agents, made with [akb](https://github.com/machineink/akb) (`tools/dev/knowledge.sh`) |
 
 ## Change something
 

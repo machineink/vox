@@ -1,0 +1,78 @@
+# Ontology registry of this OKF bundle (managed by akb-ontology).
+ontologies:
+  - prefix: skos
+    iri: "http://www.w3.org/2004/02/skos/core#"
+    file: ".okf/ontologies/skos.ttl"
+    title: SKOS Vocabulary
+    version: "2009-08-18"
+    imported_at: "2026-12-30T16:00:00Z"
+  - prefix: dcterms
+    iri: http://purl.org/dc/terms/
+    file: ".okf/ontologies/dcterms.ttl"
+    title: DCMI Metadata Terms - other
+    version: "2020-01-20"
+    imported_at: "2026-12-30T16:00:00Z"
+  - prefix: dcat
+    iri: "http://www.w3.org/ns/dcat#"
+    file: ".okf/ontologies/dcat.ttl"
+    title: Data Catalog Vocabulary (DCAT) - Version 3
+    version: "3"
+    imported_at: "2026-12-30T16:00:00Z"
+  - prefix: prov
+    iri: "http://www.w3.org/ns/prov#"
+    file: ".okf/ontologies/prov.ttl"
+    title: W3C PROVenance Interchange Ontology (PROV-O)
+    version: Recommendation version 2013-04-30
+    imported_at: "2026-12-30T16:00:00Z"
+  - prefix: schema
+    iri: https://schema.org/
+    file: ".okf/ontologies/schema.ttl"
+    title: Schema.org (curated subset)
+    imported_at: "2026-12-30T16:00:00Z"
+  - prefix: okf
+    iri: "https://w3id.org/okf/ns#"
+    file: ".okf/ontologies/okf.ttl"
+    title: Open Knowledge Format (OKF) frontmatter
+    version: "0.3"
+    imported_at: "2026-12-30T16:00:00Z"
+  - prefix: aixf
+    iri: "https://w3id.org/ai-xf/ns#"
+    file: ".okf/ontologies/aixf.ttl"
+    title: AI eXchange Format (AI-XF) frontmatter and manifests
+    version: "0.6.2"
+    imported_at: "2026-12-30T16:00:00Z"
+  - prefix: vox
+    iri: "https://vox.fail/ns#"
+    file: ".okf/ontologies/vox.ttl"
+    title: Vox domain ontology
+    version: "1.0.0"
+    imported_at: "2026-12-30T16:00:00Z"
+type_map:
+  Audit: vox:Audit
+  Catalogue: vox:Catalogue
+  Character: vox:Character
+  Constraint: vox:Constraint
+  Crate: vox:Crate
+  Data Format: vox:DataFormat
+  Decision: vox:Decision
+  Dungeon: vox:Dungeon
+  Event: vox:Event
+  Game System: vox:GameSystem
+  Measurement: vox:Measurement
+  Milestone: vox:Milestone
+  Organization: schema:Organization
+  Pack: vox:Pack
+  Planet: vox:Planet
+  Playbook: vox:Playbook
+  Program: vox:Program
+  Project: vox:Project
+  Protocol: vox:Protocol
+  Quest: vox:Quest
+  Risk: vox:Risk
+  Service: vox:Service
+  Status Report: vox:StatusReport
+  System: vox:System
+  Technology: vox:Technology
+  Term: vox:Term
+  Web App: vox:WebApp
+  World: vox:World

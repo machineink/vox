@@ -1,7 +1,7 @@
 # The far-field octree: exact shape (`vox_core::octree`)
 
 The contract behind `vox-cti.11`. The reasons are in [chunk-streaming.md](chunk-streaming.md) §5
-and okf `decisions/far-field-svo-and-raymarch`; this page is what a writer implements.
+and knowledge `decisions/far-field-octree-and-raymarch`; this page is what a writer implements.
 
 ## Tiles and depths
 

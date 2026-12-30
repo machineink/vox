@@ -14,8 +14,8 @@ Workers Paid plan and Docker to deploy for real. **Phase 5 done** (2026-11-27,
 deploys with Wrangler. The CI token has Containers and Cloudchamber Write, and `v*` tags may
 use the `production` environment. **Phase 7**: the server path is retired (`vox-update.*` and
 `deploy.env` removed, `deploy/README.md` rewritten). The measuring (cold start, memory) is still to
-do. Scaling and cost options for when one basic container is not enough: okf
-`architecture/production-scaling-plan`.
+do. Scaling and cost options for when one basic container is not enough: knowledge
+`decisions/scale-production-in-steps`.
 
 As built:
 - Litestream **0.5.18**, which replicates the whole data folder (`dir`, `watch`, `recursive`).

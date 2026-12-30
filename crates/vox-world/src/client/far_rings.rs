@@ -758,7 +758,7 @@ pub fn far_rings(
 
 /// How many ring jobs may run at once: twice the chunks' share on the desktop. A finished job is
 /// only collected once a frame, so at 30 fps each slot turns over at most 30 times a second; the
-/// orbit fall's capture (okf status/orbit-fall-capture-2026-12-09) showed about 20 rings shown a
+/// orbit fall's capture (knowledge systems/far-field) showed about 20 rings shown a
 /// frame with the ring system using about 1 ms of its 8 ms, the pool's threads idle between
 /// collections, and some 9,000 rings missing at landing taking 30 s to fill. The pool runs the
 /// chunks' jobs first (`remesh` starts them earlier in the frame). In the browser jobs run in place

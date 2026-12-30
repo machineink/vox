@@ -1,0 +1,155 @@
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix aixf: <https://w3id.org/ai-xf/ns#> .
+@prefix dcat: <http://www.w3.org/ns/dcat#> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix okf: <https://w3id.org/okf/ns#> .
+@prefix vox: <https://vox.fail/ns#> .
+@prefix schema: <https://schema.org/> .
+@prefix bundle: <urn:okf:vox/> .
+bundle:ontology a owl:Ontology ;
+	rdfs:label "Vox knowledge base" .
+bundle:type\/Audit a owl:Class ;
+	rdfs:label "Audit" ;
+	rdfs:comment "OKF type `Audit` (3 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:Audit .
+bundle:type\/Catalogue a owl:Class ;
+	rdfs:label "Catalogue" ;
+	rdfs:comment "OKF type `Catalogue` (5 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:Catalogue .
+bundle:type\/Character a owl:Class ;
+	rdfs:label "Character" ;
+	rdfs:comment "OKF type `Character` (2 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:Character .
+bundle:type\/Constraint a owl:Class ;
+	rdfs:label "Constraint" ;
+	rdfs:comment "OKF type `Constraint` (10 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:Constraint .
+bundle:type\/Crate a owl:Class ;
+	rdfs:label "Crate" ;
+	rdfs:comment "OKF type `Crate` (11 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:Crate .
+bundle:type\/Data\%20Format a owl:Class ;
+	rdfs:label "Data Format" ;
+	rdfs:comment "OKF type `Data Format` (10 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:DataFormat .
+bundle:type\/Decision a owl:Class ;
+	rdfs:label "Decision" ;
+	rdfs:comment "OKF type `Decision` (89 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:Decision .
+bundle:type\/Dungeon a owl:Class ;
+	rdfs:label "Dungeon" ;
+	rdfs:comment "OKF type `Dungeon` (2 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:Dungeon .
+bundle:type\/Event a owl:Class ;
+	rdfs:label "Event" ;
+	rdfs:comment "OKF type `Event` (1 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:Event .
+bundle:type\/Game\%20System a owl:Class ;
+	rdfs:label "Game System" ;
+	rdfs:comment "OKF type `Game System` (27 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:GameSystem .
+bundle:type\/Measurement a owl:Class ;
+	rdfs:label "Measurement" ;
+	rdfs:comment "OKF type `Measurement` (3 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:Measurement .
+bundle:type\/Milestone a owl:Class ;
+	rdfs:label "Milestone" ;
+	rdfs:comment "OKF type `Milestone` (2 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:Milestone .
+bundle:type\/Organization a owl:Class ;
+	rdfs:label "Organization" ;
+	rdfs:comment "OKF type `Organization` (1 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf schema:Organization .
+bundle:type\/Pack a owl:Class ;
+	rdfs:label "Pack" ;
+	rdfs:comment "OKF type `Pack` (1 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:Pack .
+bundle:type\/Planet a owl:Class ;
+	rdfs:label "Planet" ;
+	rdfs:comment "OKF type `Planet` (4 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:Planet .
+bundle:type\/Playbook a owl:Class ;
+	rdfs:label "Playbook" ;
+	rdfs:comment "OKF type `Playbook` (12 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:Playbook .
+bundle:type\/Program a owl:Class ;
+	rdfs:label "Program" ;
+	rdfs:comment "OKF type `Program` (12 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:Program .
+bundle:type\/Project a owl:Class ;
+	rdfs:label "Project" ;
+	rdfs:comment "OKF type `Project` (1 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:Project .
+bundle:type\/Protocol a owl:Class ;
+	rdfs:label "Protocol" ;
+	rdfs:comment "OKF type `Protocol` (7 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:Protocol .
+bundle:type\/Quest a owl:Class ;
+	rdfs:label "Quest" ;
+	rdfs:comment "OKF type `Quest` (1 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:Quest .
+bundle:type\/Risk a owl:Class ;
+	rdfs:label "Risk" ;
+	rdfs:comment "OKF type `Risk` (11 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:Risk .
+bundle:type\/Service a owl:Class ;
+	rdfs:label "Service" ;
+	rdfs:comment "OKF type `Service` (7 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:Service .
+bundle:type\/Status\%20Report a owl:Class ;
+	rdfs:label "Status Report" ;
+	rdfs:comment "OKF type `Status Report` (5 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:StatusReport .
+bundle:type\/System a owl:Class ;
+	rdfs:label "System" ;
+	rdfs:comment "OKF type `System` (30 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:System .
+bundle:type\/Technology a owl:Class ;
+	rdfs:label "Technology" ;
+	rdfs:comment "OKF type `Technology` (18 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:Technology .
+bundle:type\/Term a owl:Class ;
+	rdfs:label "Term" ;
+	rdfs:comment "OKF type `Term` (17 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:Term .
+bundle:type\/Web\%20App a owl:Class ;
+	rdfs:label "Web App" ;
+	rdfs:comment "OKF type `Web App` (3 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:WebApp .
+bundle:type\/World a owl:Class ;
+	rdfs:label "World" ;
+	rdfs:comment "OKF type `World` (5 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf vox:World .

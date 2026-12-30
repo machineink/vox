@@ -1,10 +1,22 @@
+Directory: `project/`
+
+# Catalogue
+
+* [Where the old notes went](where-the-old-notes-went.md) - Every note of the knowledge base that this one replaced on 2026-12-30, and the note or notes that now cover it. Use it when an old document or task names an old note.
+
+# Event
+
+* [Project timeline](history.md) - Dated milestones and releases, from the first commit on 2026-11-25 to release 0.9.3 on 2026-12-29. Release dates are those of the git tags.
+
+# Organization
+
+* [Machine Ink](machine-ink.md) - Machine Ink is the studio name the game shows and the GitHub organization that holds Vox. The repository says little else about it, and has no licence file.
+
 # Project
-* [vox.fail: Project Overview](overview.md) - What vox.fail is: a Rust/Bevy voxel project made of the Vox Avatar streaming app and the Vox online block world, sharing one codebase.
-* [Project History and Timeline](history.md) - The 35 git commits so far (2026-11-25 to 26): the Block Avatar snapshot, the Vox online stack, then the 29-commit restructure and follow-on work.
-* [Repository Layout](repository-layout.md) - Every top-level directory of the restructured repository (crates/, bins/, apps/), what it holds, sizes, and the old-to-new path map.
-* [Vox Avatar: Feature Inventory](vox-avatar-features.md) - The roughly 45 user-facing features of the streaming app, grouped by area, with the source file that owns each.
-* [Characters, Props, Sets and Content Licences](characters-and-content.md) - The 65 original rigged characters (including the 25-cat family), the props, sets and sounds, how they share one rig, and where every third-party asset comes from.
-* [Vox Online: Player Journey and Worlds](vox-online.md) - How a player gets from the vox.fail web page into a world, what they can do there, and which worlds exist today.
-* [Prop Catalogue: Seventy Props and the Twelve-Prop First Wave](prop-catalogue.md) - The proposed props by world and purpose, with sizes and behaviours, and the twelve first-wave props chosen to exercise every part of the pipeline.
-* [Game Modes Only This Project Could Do (Ideas, 2026-11-28)](game-mode-ideas.md) - Ten game types and objectives built on what Vox has that other voxel games lack: server-run physics as a judge, a live editor, snapshots, relayed voice, forecastable weather, portals and the streamer app; none started.
-* [The Product Family: vox.pet First, Then vox.haus, vox.fail and vox.directory](product-family.md) - The owner's 2026-12-05 framing: the first launch is vox.pet, one creature you keep and care for, browser and phone first (confirmed), which feeds people on to vox.haus and beyond; vox.fail is the worlds and vox.directory the accounts. vox.haus is still undefined.
+
+* [Vox](vox.md) - Vox is a shared block world (browser and desktop, live at vox.fail) and Vox Stream (a desktop avatar app), built in one Rust workspace. Alpha, version 0.9.3.
+
+# Term
+
+* [Repository layout](repository-layout.md) - The repository's top-level directories and what each holds: Rust libraries in crates/, programs in bins/, web apps in apps/, plus data, assets, deploy, tools and docs.
+* [The product family](product-family.md) - The names vox.fail, vox.directory, vox.pet, vox.haus and Vox Stream: which exist in this repository, which live elsewhere, and which are only an idea.

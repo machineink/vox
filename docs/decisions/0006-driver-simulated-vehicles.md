@@ -48,5 +48,5 @@ touches hard constraint 1 (no trademarked characters).
 - Two driven cars cannot push each other physically (each driver simulates only its own car);
   revisit if cars meet often.
 - Every future vehicle kind (boats, carts) reuses this split: client physics, server budget.
-- The replica's legal exposure is accepted by the owner, not removed; the okf hard-constraints
+- The replica's legal exposure is accepted by the owner, not removed; the knowledge base's
   concept records the exception so it is not taken as a precedent for characters.

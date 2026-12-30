@@ -27,7 +27,7 @@ matched by function, made as our own. Owner decisions, 2026-12-05:
    built ahead of the brains so the models can start; the winged rig serves the second release's
    fliers.
 
-**Hard constraints** (AGENTS.md, okf `convention/hard-constraints`): real animals only. The
+**Hard constraints** (AGENTS.md, knowledge `constraints/no-real-likenesses`): real animals only. The
 reference game's invented creatures (its mushroom cow, glowing squid, sniffer, strider, hoglin and
 allay) are its own characters and are left out. Our models, proportions, colours, animations,
 sounds and names are our own: plain animal names, no copied textures or silhouettes. Every animal
@@ -70,7 +70,7 @@ tadpole) are the second release. The frog's tadpole waits with them: frogs are b
 The animal models today (dog, donkey, rhino, capybara, the cats) stand upright on the shared
 avatar rig (`tools/assets/build_animals.py`, docs/avatar/avatar-workflow.md). Animals get three
 rigs of their own, built by one Python builder, `tools/assets/build_fauna.py`, in the avatar rig's
-style (okf `architecture/asset-pipeline`, "Rig rule"):
+style (knowledge `formats/avatar-model`, "Rig rule"):
 
 - glTF 2.0, no skins: a tree of named joint nodes, each node's origin at its joint, and each body
   part a rigid mesh child of its joint (blocks bend at joints, never inside a part). Facing +Z,
