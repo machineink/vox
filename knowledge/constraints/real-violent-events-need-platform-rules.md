@@ -10,7 +10,7 @@ tags:
   - backlog
 generated:
   by: pi-agent/claude-opus-5-6
-  at: 2026-12-30T18:30:00Z
+  at: 2026-12-30T20:30:00Z
 status: stable
 sources:
   - id: s1
@@ -19,9 +19,9 @@ sources:
   - id: s2
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/convention/hard-constraints.md#L28-L29"
     title: The owner's condition, as the old note records it
-  - id: s5
-    resource: "https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/docs/avatar/manual.md#L887-L904"
-    title: The shared clips
+  - id: s6
+    resource: "https://github.com/machineink/vox/blob/85c0461c31a347cd04ce8e991b215895f04ce3d2/docs/avatar/manual.md#L888-L910"
+    title: The shared clips that are left
 links:
   - rel: relates-to
     to: roadmap
@@ -52,7 +52,7 @@ Invented characters only, with no likeness of any real person. No poses or gamep
 
 # What already exists
 
-The world does not. Some material for the theme does: the clips every character shares include "Flag rally", "Scale the scaffold", "Lectern heist", "Tear gas" and "Perp walk".[^s5] They were made for the first main character, who was removed on 2026-12-30. I found no record that the platform rules were checked for these clips.
+Nothing does. The world was never started. Clips made with it in mind, such as "Scale the scaffold" and "Perp walk", were removed on 2026-12-30 with the other satire clips.[^s6]
 
 # How to follow it
 
@@ -61,7 +61,7 @@ The world does not. Some material for the theme does: the clips every character 
 
 [^s1]: [The Capitol world backlog item](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L657-L661)
 [^s2]: [The owner's condition, as the old note records it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/convention/hard-constraints.md#L28-L29)
-[^s5]: [The shared clips](https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/docs/avatar/manual.md#L887-L904)
+[^s6]: [The shared clips that are left](https://github.com/machineink/vox/blob/85c0461c31a347cd04ce8e991b215895f04ce3d2/docs/avatar/manual.md#L888-L910)
 
 ## Related
 

@@ -9,8 +9,8 @@ tags:
   - characters
   - inventory
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-30T20:30:00Z
 status: stable
 sources:
   - id: s1
@@ -84,7 +84,7 @@ Built as described, with `data/body_fit.json` mapping models to shapes.[^s4] Acc
 
 Not built: the four-slot belt and the held tool inside the game. The Character page can already arrange them.[^s4][^s8]
 
-Other families (agents, senators, roasted peanuts) keep their baked looks, and outfits go over them.[^s7]
+Other families (the roasted peanuts and Pub) keep their baked looks, and outfits go over them.[^s7]
 
 The "as built" notes say the rebuilt pack's files still had to be uploaded to R2. Whether that was done is not recorded there.[^s4]
 

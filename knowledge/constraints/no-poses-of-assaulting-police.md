@@ -2,7 +2,7 @@
 type: Constraint
 id: no-poses-of-assaulting-police
 title: No poses of assaulting police
-description: No animation, pose or gameplay may depict anyone assaulting police. Police characters have their own clips; the riot officers' "Shield bash" is worth knowing about.
+description: No animation, pose or gameplay may depict anyone assaulting police. The human officers were removed on 2026-12-30; one roasted peanut in riot gear is left, with defensive clips.
 tags:
   - constraints
   - content
@@ -10,7 +10,7 @@ tags:
   - police
 generated:
   by: pi-agent/claude-opus-5-6
-  at: 2026-12-30T18:30:00Z
+  at: 2026-12-30T20:30:00Z
 status: stable
 sources:
   - id: s1
@@ -25,18 +25,18 @@ sources:
   - id: s4
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L660"
     title: Rules for the Capitol world
-  - id: s5
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md#L937-L940"
-    title: Police characters and their clips
-  - id: s6
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/cast_manifest.json#L1078-L1090"
-    title: The riot officer's shield bash
   - id: s9
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/convention/hard-constraints.md#L19"
     title: The rule as the old note records it
-  - id: s11
-    resource: "https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/docs/avatar/manual.md#L887-L912"
+  - id: s14
+    resource: "https://github.com/machineink/vox/blob/85c0461c31a347cd04ce8e991b215895f04ce3d2/docs/avatar/manual.md#L888-L910"
     title: The shared clips
+  - id: s12
+    resource: "https://github.com/machineink/vox/blob/85c0461c31a347cd04ce8e991b215895f04ce3d2/crates/vox-dist/src/look.rs#L25-L43"
+    title: The list of removed characters
+  - id: s13
+    resource: "https://github.com/machineink/vox/blob/85c0461c31a347cd04ce8e991b215895f04ce3d2/docs/avatar/manual.md#L993"
+    title: The roasted riot officer
 links:
   - rel: relates-to
     to: character-catalogue
@@ -70,17 +70,9 @@ No poses that depict assaulting police.[^s1][^s2] A reviewer checks that no clip
 
 # What exists
 
-| Character | Own clips |
-| --- | --- |
-| Officer | Escort walk, Halt, Radio check, Arrest |
-| Plain-clothes officer | Badge flash, Blend in, Tail a suspect, Call it in |
-| Riot officers A and B | Shield line, Shield advance, Shield bash, Hold the line |
+The officers and riot officers were removed on 2026-12-30, with their clips.[^s12] The one police character left is a roasted peanut in riot gear. His clips are Shield up, Advance, Hold the line, Kneel and cover, and Radio check.[^s13]
 
-[^s5]
-
-"Shield bash" is an officer striking with a shield.[^s5][^s6] It is not a pose of assaulting police, but someone reading "defensive only" strictly could question it.[^s4][^s9] I found no recorded ruling.
-
-Every character can also play the shared clips, which include punches and kicks.[^s11] Some of them come from the first main character's story about the Capitol, such as climbing the scaffold, tear gas and arrest. He was removed on 2026-12-30; the clips stayed.[^s11]
+Every character can play the shared clips, which include punches and kicks. None names a target.[^s14]
 
 # How to follow it
 
@@ -92,10 +84,10 @@ Every character can also play the shared clips, which include punches and kicks.
 [^s2]: [The owner's wording](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L56)
 [^s3]: [Content rules a reviewer checks](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L345-L349)
 [^s4]: [Rules for the Capitol world](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L660)
-[^s5]: [Police characters and their clips](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/manual.md#L937-L940)
-[^s6]: [The riot officer's shield bash](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/cast_manifest.json#L1078-L1090)
 [^s9]: [The rule as the old note records it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/convention/hard-constraints.md#L19)
-[^s11]: [The shared clips](https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/docs/avatar/manual.md#L887-L912)
+[^s14]: [The shared clips](https://github.com/machineink/vox/blob/85c0461c31a347cd04ce8e991b215895f04ce3d2/docs/avatar/manual.md#L888-L910)
+[^s12]: [The list of removed characters](https://github.com/machineink/vox/blob/85c0461c31a347cd04ce8e991b215895f04ce3d2/crates/vox-dist/src/look.rs#L25-L43)
+[^s13]: [The roasted riot officer](https://github.com/machineink/vox/blob/85c0461c31a347cd04ce8e991b215895f04ce3d2/docs/avatar/manual.md#L993)
 
 ## Related
 

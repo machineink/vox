@@ -9,8 +9,8 @@ tags:
   - assets
   - review
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-30T20:30:00Z
 status: stable
 sources:
   - id: s1
@@ -86,7 +86,7 @@ Original designs only: no real people, no trademarked characters, no likenesses.
 
 # It worked if
 
-The model is under 8 MB with the 124 shared clips plus 1 to 25 of its own, and the portrait, both sheets and data entries exist. The review bot marks the pull request ready and asks the owner.[^s5][^s6]
+The model is under 8 MB with the 89 shared clips plus 1 to 25 of its own, and the portrait, both sheets and data entries exist. The review bot marks the pull request ready and asks the owner.[^s5][^s6]
 
 # Watch out
 

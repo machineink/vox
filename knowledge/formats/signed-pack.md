@@ -10,7 +10,7 @@ tags:
   - security
 generated:
   by: pi-agent/claude-opus-5-6
-  at: 2026-12-30T18:30:00Z
+  at: 2026-12-30T20:30:00Z
 status: stable
 sources:
   - id: s1
@@ -50,7 +50,7 @@ sources:
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L423-L447"
     title: The /packs/ route
   - id: s13
-    resource: "https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/data/packs/vox.signed#L1-L1"
+    resource: "https://github.com/machineink/vox/blob/85c0461c31a347cd04ce8e991b215895f04ce3d2/data/packs/vox.signed#L1-L1"
     title: "First bytes of the official base pack: format 1, name vox, version byte 0x0d (13)"
   - id: s14
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/packs/vox-textures.signed#L1-L1"
@@ -143,7 +143,7 @@ This is a different format from [content packs](content-pack-format.md).[^s11]
 [^s10]: [Hosting, heads and high-water mark](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L173-L215)
 [^s11]: [How a world names packs](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L263-L320)
 [^s12]: [The /packs/ route](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/apps/edge/src/worker.ts#L423-L447)
-[^s13]: [First bytes of the official base pack: format 1, name vox, version byte 0x0d (13)](https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/data/packs/vox.signed#L1-L1)
+[^s13]: [First bytes of the official base pack: format 1, name vox, version byte 0x0d (13)](https://github.com/machineink/vox/blob/85c0461c31a347cd04ce8e991b215895f04ce3d2/data/packs/vox.signed#L1-L1)
 [^s14]: [First bytes of the official texture pack: format 1, name vox-textures, version byte 0x02](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/packs/vox-textures.signed#L1-L1)
 [^s15]: [Owner-run signing](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/sign_official.sh#L1-L13)
 [^s16]: [Upload is the owner's step](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L325-L340)

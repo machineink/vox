@@ -10,7 +10,7 @@ tags:
   - avatars
 generated:
   by: pi-agent/claude-opus-5-6
-  at: 2026-12-30T18:30:00Z
+  at: 2026-12-30T20:30:00Z
 status: stable
 sources:
   - id: s1
@@ -40,12 +40,9 @@ sources:
   - id: s12
     resource: "https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/bins/vox-directory/src/retired.rs"
     title: Accounts of a removed character become Blue
-  - id: s13
-    resource: "https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/data/characters.json#L42-L51"
-    title: The executive in the character list
-  - id: s14
-    resource: "https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/docs/avatar/manual.md#L887-L904"
-    title: The shared clips
+  - id: s15
+    resource: "https://github.com/machineink/vox/blob/85c0461c31a347cd04ce8e991b215895f04ce3d2/crates/vox-dist/src/look.rs#L25-L43"
+    title: The list of removed characters
 links:
   - rel: relates-to
     to: character-catalogue
@@ -92,11 +89,9 @@ It applies to new avatars too, including ones a user asks for in an issue.[^s3]
 
 `AGENTS.md` names only Pub. The vehicle design and ADR 0006 record the second exception.[^s1][^s5][^s6]
 
-# A character removed
+# Characters removed
 
-The first main character, `scene_all`, wore a cap with a political slogan and had clips that quoted a real US president. The owner had him removed on 2026-12-30. Accounts that were him become Blue.[^s12] Do not bring him back.
-
-The business executive still wears a black cap with the same slogan.[^s13] The shared clips, which every character has, keep names from the first character's satire.[^s14] The owner has not ruled on either.
+The first main character, `scene_all`, wore a cap with a political slogan and had clips that quoted a real US president. The owner had him removed on 2026-12-30. The same day the owner had 25 more removed (officials, politicians, police, rally-goers and a business executive with the same slogan on his cap), with 35 shared clips of political satire. Accounts that were any of them become Blue.[^s12][^s15] Do not bring them back.
 
 # How to follow it
 
@@ -113,8 +108,7 @@ The business executive still wears a black cap with the same slogan.[^s13] The s
 [^s7]: [Planned prop checks](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/props.md#L213-L222)
 [^s8]: [The prop checker](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-art/src/check.rs)
 [^s12]: [Accounts of a removed character become Blue](https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/bins/vox-directory/src/retired.rs)
-[^s13]: [The executive in the character list](https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/data/characters.json#L42-L51)
-[^s14]: [The shared clips](https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/docs/avatar/manual.md#L887-L904)
+[^s15]: [The list of removed characters](https://github.com/machineink/vox/blob/85c0461c31a347cd04ce8e991b215895f04ce3d2/crates/vox-dist/src/look.rs#L25-L43)
 
 ## Related
 
