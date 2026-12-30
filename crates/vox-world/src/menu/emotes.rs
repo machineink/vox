@@ -69,7 +69,8 @@ pub(super) fn page(panel: &mut ChildSpawnerCommands, menus: &Menus, e: &EmoteSet
             });
             let list = in_group(group, clips);
             if list.is_empty() {
-                col.spawn(text("Your character is still loading.", style, 15.0, QUIET));
+                let why = if clips.is_empty() { "Your character is still loading." } else { "Your character has none of these." };
+                col.spawn(text(why, style, 15.0, QUIET));
             }
             col.spawn(wrap()).with_children(|r| {
                 for (k, name) in list.into_iter().enumerate() {

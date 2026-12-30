@@ -256,6 +256,8 @@ struct Me {
     clip: Option<AnimationNodeIndex>,
     /// every clip of the character, by name, in its animation graph (the emotes play these)
     clips: std::collections::HashMap<String, AnimationNodeIndex>,
+    /// the social emotes that go on until you move (a pack's emote of the same name does not)
+    loops: std::collections::HashSet<AnimationNodeIndex>,
     /// the emote playing, if one is
     emoting: Option<AnimationNodeIndex>,
     player: Option<Entity>,
@@ -893,7 +895,9 @@ fn load_me(
     let mut taken: std::collections::HashSet<String> = names.iter().cloned().collect();
     let packs = vox_world::looks::add_pack_emotes(&mut graph, &pack_emotes, &gltfs, &taken);
     taken.extend(packs.iter().map(|(name, _)| name.clone()));
-    for (name, node) in packs.into_iter().chain(socials.add(&mut graph, &gltfs, &taken)) {
+    let socials = socials.add(&mut graph, &gltfs, &taken);
+    me.loops = socials.iter().filter(|(name, _)| vox_world::socials::loops(name)).map(|(_, node)| *node).collect();
+    for (name, node) in packs.into_iter().chain(socials) {
         me.clips.insert(name.clone(), node);
         names.push(name);
     }
@@ -967,13 +971,14 @@ impl Me {
 }
 
 /// Play the clip for the character's gait (standing, walking, running, falling), at the speed
-/// the world sets; play an emote once when the wheel asks, until it ends or you move.
+/// the world sets; play an emote when one is asked for, until it ends or you move.
 fn walk(
     mut me: ResMut<Me>,
     mut local: ResMut<LocalAvatar>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
-    // an emote asked for before the character is there is dropped, not played late
+    // one the wheel asks for before the character is there is dropped, not played late (a command's waits:
+    // `vox_world::emote::asked`)
     let asked = local.emote.take();
     let Some(e) = me.player else { return };
     let Ok((mut p, mut t)) = players.get_mut(e) else { return };
@@ -983,7 +988,7 @@ fn walk(
                 let playing = t.play(&mut p, c, Duration::from_millis(180));
                 // from the start, though it be the one that is playing
                 playing.replay();
-                if vox_world::socials::loops(&name) {
+                if me.loops.contains(&c) {
                     playing.repeat();
                 }
                 me.emoting = Some(c);
