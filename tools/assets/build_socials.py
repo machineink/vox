@@ -20,12 +20,12 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_animals as B  # noqa: E402
-from humanoid import body, carry  # noqa: E402
+from humanoid import body, carry, curves  # noqa: E402
 from socials import moves, pose, words  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "assets/emotes"
-FPS = 24
+FPS = curves.RATE
 HANDS = B.HIDDEN_PARTS
 PARENT = {"Rig": "Character", **body.PARENT, "Tail": "Hips", "vest": "Chest", "paint": "Head", "horns": "Head",
           **{h: "Hand_R" for h in ("hand_palm", "hand_point", "hand_thumb")}, **{f: "Head" for f in B.FACE_PARTS}}
@@ -44,7 +44,7 @@ def frames(m):
     out = []
     n = max(2, round(end * FPS) + 1)
     for i in range(n):
-        t = end * i / (n - 1)
+        t = end * i / (n - 1) if i < n - 1 else end
         p = keys[-1][1]
         for (a, x), (b, y) in zip(keys, keys[1:]):
             if t <= b:
@@ -66,17 +66,6 @@ def shake(p, wobbles, t):
     q["jump"] = max(0.0, q["jump"])                             # a hop has no other half under the floor
     q["share"] = carry.bend(q["hip"][0])
     return q
-
-
-def thin(ts, vs, tol):
-    """Drops the keys a straight line between their neighbours already gives."""
-    keep, last = [0], 0
-    for i in range(2, len(ts)):
-        a, b = vs[last], vs[i]
-        if any(np.abs(a + (b - a) * ((ts[k] - ts[last]) / (ts[i] - ts[last])) - vs[k]).max() > tol for k in range(last + 1, i)):
-            keep.append(i - 1)
-            last = i - 1
-    return [*keep, len(ts) - 1]
 
 
 def glb():
@@ -119,10 +108,10 @@ def glb():
                     q = -q                      # the short way round between keys
                 qs.append(q)
                 prev = q
-            k = thin(ts, qs, 0.002)
+            k = curves.thin(ts, qs, curves.TURN)
             add(j, "rotation", [ts[i] for i in k], [qs[i] for i in k])
         at = [a for _, a in solved]
-        k = thin(ts, at, 0.0008)
+        k = curves.thin(ts, at, curves.MOVE)
         add("Hips", "translation", [ts[i] for i in k], [at[i] for i in k])
         add("Rig", "scale", [0.0, end], [(1, 1, 1)] * 2, True)
         # the face and the hands: which part shows, from when

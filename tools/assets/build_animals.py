@@ -29,7 +29,7 @@ JOINTS = ["Hips", "Head", "UpperArm_L", "LowerArm_L", "UpperArm_R", "LowerArm_R"
 # ----------------------------------------------------------------------------------------------
 # glTF in/out
 # ----------------------------------------------------------------------------------------------
-COMP = {5126: ("f4", 4), 5123: ("u2", 2), 5125: ("u4", 4), 5121: ("u1", 1)}
+COMP = {5126: ("f4", 4), 5123: ("u2", 2), 5125: ("u4", 4), 5121: ("u1", 1), 5120: ("i1", 1), 5122: ("i2", 2)}
 NCOMP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 
 
@@ -47,7 +47,8 @@ def read_acc(j, binb, i):
     dt, sz = COMP[a["componentType"]]
     nc = NCOMP[a["type"]]
     off = v.get("byteOffset", 0) + a.get("byteOffset", 0)
-    return np.frombuffer(binb[off:off + a["count"] * nc * sz], dtype=dt).reshape(a["count"], nc).copy()
+    v = np.frombuffer(binb[off:off + a["count"] * nc * sz], dtype=dt).reshape(a["count"], nc).copy()
+    return v / np.iinfo(dt).max if a.get("normalized") else v
 
 
 class Out:
@@ -67,16 +68,21 @@ class Out:
         self.views.append(v)
         return len(self.views) - 1
 
-    def acc(self, arr, kind, comp=5126, target=None, minmax=False):
+    def acc(self, arr, kind, comp=5126, target=None, minmax=False, share=False):
+        """`share`: the numbers are 0 to 1, kept as shares of the type's largest."""
+        if share:
+            arr = np.round(np.asarray(arr) * np.iinfo(COMP[comp][0]).max)
         arr = np.ascontiguousarray(arr, dtype=COMP[comp][0])
         if arr.ndim == 1:
             arr = arr.reshape(-1, 1)
         # the same numbers again (a prop's "hidden" keys in every shared clip) share one accessor
-        key = (arr.tobytes(), kind, comp, target, minmax)
+        key = (arr.tobytes(), kind, comp, target, minmax, share)
         hit = self._seen.get(key)
         if hit is not None:
             return hit
         a = {"bufferView": self.view(arr.tobytes(), target), "componentType": comp, "count": int(arr.shape[0]), "type": kind}
+        if share:
+            a["normalized"] = True
         if minmax:
             a["min"] = [float(x) for x in arr.min(axis=0)]
             a["max"] = [float(x) for x in arr.max(axis=0)]
@@ -1104,7 +1110,7 @@ def osc(t, period, amp, phase=0.0):
     return amp * math.sin(2 * math.pi * (t / period + phase))
 
 
-def keys_every(duration, fps=30):
+def keys_every(duration, fps=120):
     n = max(2, int(round(duration * fps)) + 1)
     return [duration * i / (n - 1) for i in range(n)]
 

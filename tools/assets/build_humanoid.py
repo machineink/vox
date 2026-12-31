@@ -16,12 +16,11 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_animals as B  # noqa: E402
-from humanoid import moves, people  # noqa: E402
+from humanoid import curves, moves, people  # noqa: E402
 from humanoid.body import JOINTS, PARENT, quat, solve  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "assets/models/variants"
-FPS = 30
 
 
 def build(spec):
@@ -80,15 +79,18 @@ def build(spec):
             samplers.append({"input": out.acc(np.array(ts, "f4"), "SCALAR", minmax=True), "output": out.acc(np.array(vs, "f4"), "VEC4" if path == "rotation" else "VEC3"), "interpolation": "STEP" if step else "LINEAR"})
             channels.append({"sampler": len(samplers) - 1, "target": {"node": ids[n], "path": path}})
 
-        ts = [end * i / round(end * FPS) for i in range(round(end * FPS) + 1)]
+        ts = curves.times(end)
         solved = [solve(body, pose(t)) for t in ts]
         for n in JOINTS + (["Tail"] if spec["tail_at"] else []):
             qs = []
             for turns, _ in solved:
                 q = np.array(quat(turns[n]))
                 qs.append(-q if qs and q @ qs[-1] < 0 else q)
-            add(n, "rotation", ts, qs)
-        add("Hips", "translation", ts, [at for _, at in solved])
+            k = curves.thin(ts, qs, curves.TURN)
+            add(n, "rotation", ts[k], np.array(qs)[k])
+        at = np.array([at for _, at in solved])
+        k = curves.thin(ts, at, curves.MOVE)
+        add("Hips", "translation", ts[k], at[k])
         for part in B.FACE_PARTS:
             keys = [(t, part in s) for t, s in faces]
             keys.append((end, keys[-1][1]))

@@ -10,7 +10,7 @@ import math
 
 import numpy as np
 
-from . import moves
+from . import curves, moves
 from .body import JOINTS, PARENT, STANDARD, limb, quat, rot, solve
 
 # clips made anew (moves.py), and clips whose feet are given a roll at the ankle
@@ -153,7 +153,7 @@ def length(name, end):
 def anew(name, end):
     """The tracks of a clip made for this rig (moves.py)."""
     pose = next(m[3] for m in moves.ALL if m[0] == name)
-    ts = np.linspace(0, end, round(end * 30) + 1)
+    ts = curves.times(end)
     solved = [solve(STANDARD, pose(t)) for t in ts]
     out = {("Hips", "translation"): (ts, np.array([at for _, at in solved]), False)}
     for n in JOINTS:
@@ -177,7 +177,7 @@ def matrix(q):
 def ankles(tracks, end):
     """The same stride with feet that roll: each foot keeps half of its shin's tip, the ankle comes down as far
     as that lets it, and the point of the sole that was lowest stays where it was."""
-    ts = np.linspace(0, end, round(end * 30) + 1)
+    ts = curves.times(end)
     hips = [matrix(q) for q in sample(tracks[("Hips", "rotation")], ts)]
     kt, kv, _ = tracks[("Hips", "translation")]
     at = np.stack([np.interp(ts, kt, np.asarray(kv)[:, i]) for i in range(3)], 1)
@@ -211,7 +211,23 @@ def ankles(tracks, end):
     return out
 
 
+LOOPS = ("Idle", "Walk", "Run", "Fall")
+
+
 def clip(tracks, end, name=None):
+    """A clip of the old rig on the new one, its motion smoothed to 120 poses a second."""
+    curved = lambda k, t: (*curves.smooth(t[0], t[1], end, name in LOOPS, k[1] == "rotation"), False)
+    tracks = {k: curved(k, t) if not t[2] and k[1] != "scale" else t for k, t in tracks.items()}
+    out = {}
+    for k, (t, v, step) in carried(tracks, end, name).items():
+        if not step and k[1] != "scale" and len(t) > 2:
+            i = curves.thin(t, v, curves.TURN if k[1] == "rotation" else curves.MOVE)
+            t, v = np.asarray(t)[i], np.asarray(v)[i]
+        out[k] = (t, v, step)
+    return out
+
+
+def carried(tracks, end, name=None):
     """The tracks of a clip on the old rig, {(joint, path): (times, values, stepped)}, on the new one."""
     if name in ANEW:
         return {**tracks, **anew(name, end)}
@@ -226,8 +242,7 @@ def clip(tracks, end, name=None):
     if hips is None or not any(abs(lean(q)) > 1 for q in hips[1]):
         return out
     legs = [k for k in (("UpperLeg_L", "rotation"), ("UpperLeg_R", "rotation")) if k in tracks]
-    n = max(1, round(end * 30))
-    ts = np.unique(np.round(np.concatenate([np.linspace(0, end, n + 1), *(tracks[k][0] for k in [("Hips", "rotation"), *legs])]), 4))
+    ts = np.unique(np.round(np.concatenate([curves.times(end), *(tracks[k][0] for k in [("Hips", "rotation"), *legs])]), 4))
     q = sample(hips, ts)
     share = np.array([bend(lean(v)) for v in q])
     out[("Hips", "rotation")] = (ts, mul(q, pitch_quat(-share)), False)

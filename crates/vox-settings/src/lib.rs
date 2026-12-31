@@ -64,7 +64,7 @@ const FILE_MAX: u64 = 1 << 20;
 /// The window modes `[display] window` takes.
 pub const WINDOW_MODES: [&str; 3] = ["windowed", "borderless", "fullscreen"];
 /// The frame limits `[display] fps` takes; 0 is no limit.
-pub const FPS_LIMITS: [u32; 4] = [30, 60, 144, 0];
+pub const FPS_LIMITS: [u32; 5] = [30, 60, 120, 144, 0];
 /// The brightness range in stops, either way: `[display] brightness` is -2 to 2.
 pub const BRIGHTNESS_STOPS: f64 = 2.0;
 
@@ -351,7 +351,7 @@ impl Display {
                     None => {}
                     Some(toml::Value::Integer(i)) => match u32::try_from(*i).ok().filter(|f| FPS_LIMITS.contains(f)) {
                         Some(f) => d.fps = Some(f),
-                        None => problems.push(format!("display.fps {i} is not 30, 60, 144 or 0; ignored")),
+                        None => problems.push(format!("display.fps {i} is not 30, 60, 120, 144 or 0; ignored")),
                     },
                     Some(_) => problems.push("display.fps is not a whole number; ignored".into()),
                 }
@@ -704,7 +704,7 @@ mod tests {
 
     #[test]
     fn bad_display_fields_drop_alone_and_are_reported() {
-        let text = "[display]\nwindow = \"retro\"\nfps = 120\nbrightness = 2.5\n[graphics]\ndetail = \"mobile\"\n";
+        let text = "[display]\nwindow = \"retro\"\nfps = 90\nbrightness = 2.5\n[graphics]\ndetail = \"mobile\"\n";
         let (d, problems) = Display::parse(text);
         assert_eq!(problems.len(), 3, "{problems:?}");
         assert_eq!(d, Display::default());
@@ -746,7 +746,7 @@ mod tests {
     #[test]
     fn display_save_leaves_out_what_the_client_would_refuse() {
         let dir = temp("display-checked");
-        let bad = Display { window: Some("retro".into()), fps: Some(120), brightness: Some(9.0) };
+        let bad = Display { window: Some("retro".into()), fps: Some(90), brightness: Some(9.0) };
         bad.save(&dir).unwrap();
         assert_eq!(Display::load(&dir), (Display::default(), Vec::new()));
         Display::default().save(&dir).unwrap();

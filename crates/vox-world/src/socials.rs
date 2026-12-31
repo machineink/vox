@@ -170,7 +170,7 @@ mod tests {
     fn the_clips_move_parts_every_character_has() {
         // the tail is the one part some do without (the peanuts, the capybara, the Brain, Pub)
         let moved: Vec<String> = paths(&json_of(&read(CLIPS))).into_iter().filter(|p| !p.ends_with("/Tail")).collect();
-        assert!(moved.contains(&"Character/Rig/Hips/Head".to_string()));
+        assert!(moved.contains(&"Character/Rig/Hips/Chest/Head".to_string()));
         for m in ["blue", "cat", "capybara", "peanut", "brain", "pub", "rhino"] {
             let have = paths(&json_of(&read(&format!("models/{m}.glb"))));
             for p in &moved {

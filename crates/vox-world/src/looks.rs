@@ -405,7 +405,7 @@ mod tests {
         let mut all = builtin();
         all.extend(body_items());
         let p = plan(&["chef".to_string()], Shape::Peanut, &DEFAULT_FIT, None, false, &all);
-        assert_eq!(p.len(), 9);
+        assert_eq!(p.len(), 14);
         assert!(p.iter().all(|x| x.asset == "props/outfits/chef/standard.glb"), "no peanut file: standard");
         assert!(plan(&["loose".to_string()], Shape::Standard, &DEFAULT_FIT, None, false, &all).is_empty(), "no files: skipped");
     }
@@ -415,8 +415,8 @@ mod tests {
         let mut all = builtin();
         all.extend(body_items());
         let p = plan(&["chef".to_string(), "robe".to_string(), "cowboy".to_string()], Shape::Standard, &DEFAULT_FIT, None, false, &all);
-        assert_eq!(p.len(), 9 + 1, "the first body item's nine joints, then the hat");
-        assert!(p[..9].iter().all(|x| x.id == "chef"));
-        assert_eq!((p[9].id.as_str(), p[9].scene), ("cowboy", 0));
+        assert_eq!(p.len(), 14 + 1, "the first body item's fourteen joints, then the hat");
+        assert!(p[..14].iter().all(|x| x.id == "chef"));
+        assert_eq!((p[14].id.as_str(), p[14].scene), ("cowboy", 0));
     }
 }

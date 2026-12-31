@@ -254,7 +254,7 @@ mod tests {
         assert_eq!(s.graphics.detail.as_deref(), Some("deck"));
         step(&mut s, &mut d, Gfx::Window(1));
         assert_eq!(d.window.as_deref(), Some("borderless"));
-        step(&mut s, &mut d, Gfx::Fps(3));
+        step(&mut s, &mut d, Gfx::Fps(4));
         assert_eq!(d.fps, Some(0));
         for _ in 0..20 {
             step(&mut s, &mut d, Gfx::Brightness(1));

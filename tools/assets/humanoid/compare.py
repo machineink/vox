@@ -43,12 +43,15 @@ def report(old_dir, name):
 
     def note(kind, d, clip, t):
         worst[kind] = max(worst[kind], (float(d), f"{clip} at {t:.2f} s"))
-    for clip, (end, _) in a.clips.items():
+    for clip, (end, tracks) in a.clips.items():
         if clip in ANEW + ROLLED:
             continue
         if abs(b.clips[clip][0] - end) > 0.011:
             bad.append(f"{name} {clip}: {end:.2f} s became {b.clips[clip][0]:.2f} s")
-        for t in np.linspace(0, end, 9):
+        # at the poses it was written with: between them the motion is a curve now, and was straight lines
+        keys = [set(np.round(ts, 4)) for n, path, ts, _, step in tracks if not step and path == "rotation" and len(ts) > 2 and n != "Tail"]
+        shared = sorted(set.intersection(*keys)) if keys else [0.0, end]
+        for t in shared[:: max(1, len(shared) // 9)]:
             wa, wb = a.world(clip, t), b.world(clip, t)
             for s in "LR":
                 note("foot", np.linalg.norm(ends(a, ia, wa, f"LowerLeg_{s}", False) - ends(b, ib, wb, f"LowerLeg_{s}", True)), clip, t)
