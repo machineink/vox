@@ -2,15 +2,15 @@
 type: Event
 id: history
 title: Project timeline
-description: Dated milestones and releases, from the first commit on 2026-11-25 to release 0.9.3 on 2026-12-29. Release dates are those of the git tags.
+description: Dated milestones and releases, from the first commit on 2026-11-25 to release 0.10.0 on 2026-12-31. Release dates are those of the git tags.
 tags:
   - event
   - history
   - releases
   - timeline
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T18:00:00Z
 status: stable
 sources:
   - id: s1
@@ -46,6 +46,9 @@ sources:
   - id: s11
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.8.5.md#L28"
     title: Vox Avatar renamed Vox Stream
+  - id: s90
+    resource: "https://github.com/machineink/vox/blob/33823069a7c5b338842ee1956c90a1480d4cb944/docs/releases/0.10.0.md"
+    title: 0.10.0 release notes
 links:
   - rel: part-of
     to: vox
@@ -85,6 +88,7 @@ Release dates below are the dates of the git tags (`git for-each-ref refs/tags` 
 | 2026-12-24 | M1 built[^s7] |
 | 2026-12-27 | 0.9.0 (first quest, protocol 22) and 0.9.1 (solo crypt)[^s3][^s8] |
 | 2026-12-29 | 0.9.2 and 0.9.3 (fixes)[^s3] |
+| 2026-12-31 | 0.10.0 (the humanoid rig, the races, social emotes, protocol 23)[^s90] |
 
 0.4.3 has release notes but no `v0.4.3` tag. This checkout has no `stream-v*` tag, and I found no record of a [Vox Stream](../programs/vox-stream.md) release from this repository.[^s3]
 
@@ -103,6 +107,7 @@ Release dates below are the dates of the git tags (`git for-each-ref refs/tags` 
 [^s9]: [launcher-v0.1.0 has been published](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.4.0.md#L323-L326)
 [^s10]: [The owner's direction of 2026-12-19](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/decisions/0023-engine-realms-and-identity.md#L18)
 [^s11]: [Vox Avatar renamed Vox Stream](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.8.5.md#L28)
+[^s90]: [0.10.0 release notes](https://github.com/machineink/vox/blob/33823069a7c5b338842ee1956c90a1480d4cb944/docs/releases/0.10.0.md)
 
 ## Related
 

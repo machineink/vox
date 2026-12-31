@@ -2,7 +2,7 @@
 type: Pack
 id: official-pack
 title: The official pack (vox)
-description: "The signed pack named vox, version 15: models, block textures for the browser, game data, props, fonts and sounds. The owner signs it offline; its id is pinned in the client."
+description: "The signed pack named vox, version 16: models, block textures for the browser, game data, props, fonts and sounds. The owner signs it offline; its id is pinned in the client."
 tags:
   - packs
   - assets
@@ -10,7 +10,7 @@ tags:
   - release
 generated:
   by: pi-agent/claude-opus-5-6
-  at: 2026-12-31T12:00:00Z
+  at: 2026-12-31T18:00:00Z
 status: stable
 sources:
   - id: s1
@@ -26,8 +26,8 @@ sources:
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/sign_official.sh
     title: How the owner signs it
   - id: s5
-    resource: "https://github.com/machineink/vox/blob/e2b0a1a96869e711dd188946da821780d45f7ebd/bins/vox-client/src/lib.rs#L1122-L1126"
-    title: The pinned pack id
+    resource: "https://github.com/machineink/vox/blob/33823069a7c5b338842ee1956c90a1480d4cb944/bins/vox-client/src/lib.rs"
+    title: "The pack id in the client"
   - id: s6
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L40-L58"
     title: Signing and pinning rules
@@ -81,9 +81,9 @@ links:
 
 # What it is
 
-The official base pack, name `vox`, version 15. It was signed on 2026-12-31 with all characters on the humanoid rig. Version 14 was signed and never uploaded.[^s1] Its id is the BLAKE3 of the signed file:
+The official base pack, name `vox`, version 16. It was signed on 2026-12-31 with the races. Versions 14 and 15 were signed and never uploaded.[^s1] Its id is the BLAKE3 of the signed file:
 
-`d09aa678dccf7f5c417b85ed440f93cc9aff16f415992388d86bcbfc2b6028a2`[^s5]
+`f2fa531c476a0ae0573eb8a86ca4d4438d832893f00e40cc8fc79b7fa2183777`[^s5]
 
 The signed file is a manifest listing each file's path, kind, size and hash, followed by the signature. The files themselves are fetched by hash.[^s1][^s12][^s13]
 
@@ -113,7 +113,7 @@ Any change to a packed file needs a new signed version before the pack matches t
 [^s2]: [What the pack holds and leaves out](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/pack_official.sh#L1-L24)
 [^s3]: [The folders and files packed](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/pack_official.sh#L76-L105)
 [^s4]: [How the owner signs it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/tools/assets/sign_official.sh)
-[^s5]: [The pinned pack id](https://github.com/machineink/vox/blob/e2b0a1a96869e711dd188946da821780d45f7ebd/bins/vox-client/src/lib.rs#L1122-L1126)
+[^s5]: [The pack id in the client](https://github.com/machineink/vox/blob/33823069a7c5b338842ee1956c90a1480d4cb944/bins/vox-client/src/lib.rs)
 [^s6]: [Signing and pinning rules](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/signed-packs.md#L40-L58)
 [^s7]: [Version 13 in release 0.9.0](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.0.md#L40-L45)
 [^s8]: [Where packs are served and how they are uploaded](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/README.md#L325-L342)

@@ -7,7 +7,7 @@ Directory: `status/`
 
 # Status Report
 
-* [Current state](current-state.md) - As of 2026-12-30: release 0.9.3, wire protocol 22, what ships on vox.fail and the desktop, what has not been checked live, and what waits.
+* [Current state](current-state.md) - As of 2026-12-31: release 0.10.0, wire protocol 23, what ships on vox.fail and the desktop, what has not been checked live, and what waits.
 * [Decisions waiting for the owner](owner-decisions-waiting.md) - As of 2026-12-30: what only the owner can settle, including proposed ADRs (0023 and 0024 among them), sign-in accounts and keys, release signing, licence and open design questions.
 * [Risk register](risk-register.md) - As of 2026-12-30: the old risk, hygiene and documentation-drift lists looked at again, with a verdict for most items, a list of what was not re-checked, and links to the current Risk notes.
 * [Roadmap](roadmap.md) - As of 2026-12-30: next work is small fixes, then a large step: M2 (the cube-sphere globe, listed as next) or the realm split; plus the backlog.

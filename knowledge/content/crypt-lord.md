@@ -8,8 +8,8 @@ tags:
   - boss
   - combat
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T18:00:00Z
 status: stable
 sources:
   - id: s1
@@ -48,6 +48,9 @@ sources:
   - id: s12
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/encounters.rs#L12-L14"
     title: The party is counted when a room wakes
+  - id: s92
+    resource: "https://github.com/machineink/vox/blob/33823069a7c5b338842ee1956c90a1480d4cb944/data/worlds/dungeons/generated/agents/defs.json"
+    title: The crypt's agents
 links:
   - rel: part-of
     to: generated-crypt
@@ -72,7 +75,7 @@ links:
 
 | Thing | Value |
 | --- | --- |
-| Def | `crypt_lord`, shown as "Crypt Lord", looks like `cat_royal` |
+| Def | `crypt_lord`, shown as "Crypt Lord", looks like `crypt_lord`, a crowned skeleton[^s92] |
 | Health, one player | 20 half-hearts, the same as a player's maximum |
 | Speed | 1.0 m/s |
 | Notices players at | 14 m |
@@ -109,6 +112,7 @@ With two or more players it gets one skeleton minion for each other monster spot
 [^s10]: [The goal room's one Spawn anchor](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/data/templates/crypt_vault/template.ron#L11-L30)
 [^s11]: [Where mob markers come from](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/generator/dungeon/plan.rs#L809-L863)
 [^s12]: [The party is counted when a room wakes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/encounters.rs#L12-L14)
+[^s92]: [The crypt's agents](https://github.com/machineink/vox/blob/33823069a7c5b338842ee1956c90a1480d4cb944/data/worlds/dungeons/generated/agents/defs.json)
 
 ## Related
 
