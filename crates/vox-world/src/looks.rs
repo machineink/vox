@@ -208,12 +208,15 @@ impl Wardrobe {
     }
 
     /// The body shape a model is fitted to: a pack character's own `shape`, else the game's table by
-    /// file name, else Standard.
+    /// file name, else Standard. A file from a pack is not in the table, whatever it is called.
     pub fn shape_of(&self, model: &str) -> Shape {
         if let Some(WornId::Pack { pack, item, hash }) = WornId::parse(model) {
             return installed(pack, hash).and_then(|p| p.characters.get(item)).and_then(|c| c.shape.as_deref()).and_then(Shape::parse).unwrap_or_default();
         }
-        self.shapes.get(model.rsplit('/').next().unwrap_or("")).copied().unwrap_or_default()
+        match model.rsplit_once('/') {
+            Some((folder, file)) if folder == "models" => self.shapes.get(file).copied().unwrap_or_default(),
+            _ => Shape::Standard,
+        }
     }
 }
 

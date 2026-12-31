@@ -166,18 +166,17 @@ export class Preview {
     }
     this.current = body;
     this.scene.add(body);
-    if (!this.framed) {
-      // frame the first character: all of them, a little above centre
-      this.framed = true;
-      const box = new THREE.Box3().setFromObject(body);
-      const h = box.max.y - box.min.y;
-      this.controls.target.set(0, box.min.y + h * 0.52, 0);
-      const d = (h * 0.62) / Math.tan((this.camera.fov * Math.PI) / 360);
-      this.camera.position.set(d * 0.38, box.min.y + h * 0.62, d * 0.92);
-      this.controls.minDistance = d * 0.5;
-      this.controls.maxDistance = d * 1.8;
-      this.controls.update();
-    }
+    // frame all of them, a little above centre, from the side the view is on: a pixie and a giant both fit
+    const box = new THREE.Box3().setFromObject(body);
+    const h = Math.max(box.max.y - box.min.y, 0.1);
+    const from = this.framed ? this.camera.position.clone().sub(this.controls.target).normalize() : new THREE.Vector3(0.38, 0.1, 0.92).normalize();
+    this.framed = true;
+    const d = (h * 0.62) / Math.tan((this.camera.fov * Math.PI) / 360);
+    this.controls.target.set(0, box.min.y + h * 0.52, 0);
+    this.camera.position.copy(this.controls.target).addScaledVector(from, d);
+    this.controls.minDistance = d * 0.5;
+    this.controls.maxDistance = d * 1.8;
+    this.controls.update();
   }
 
   private frame(time: number) {

@@ -22,9 +22,9 @@ Fifteen joints; the first rig had ten. New ones have a star.
 ## Marked, not guessed
 
 Each model says what it is, in the `extras` of its `Character` node: `"rig": "humanoid", "body": "standard"`.
-`data/body_fit.json` lists the same characters with the cut of clothes that fits each (`standard`, `wide` or
-`peanut`), and that is what the game reads: a character in it is humanoid (`crates/vox-world/src/agents.rs`). A new body
-such as the dwarf's adds a cut. Humanoid means upright, with two arms and two legs. Blue is one. The animals keep their
+`data/body_fit.json` lists the same characters with their bodies, and that is what the game reads: a character in it is
+humanoid (`crates/vox-world/src/agents.rs`). On the standard bones it says which cut of clothes fits (`standard`, `wide` or
+`peanut`); for the rest it names the body (`stout`, `slim`, `small`, `tiny`, `big`, `giant`). Humanoid means upright, with two arms and two legs. Blue is one. The animals keep their
 rigs: `quad`, `biped`, `flier`.
 
 ## One set of moves, every body
@@ -32,13 +32,14 @@ rigs: `quad`, `biped`, `flier`.
 A move says where hands and feet are on Blue. The solver (`tools/assets/humanoid/body.py`) finds the same place
 on another body: a hand on the face lands on that face, and a sole on the floor is flat on it.
 
-- **The social emotes** are solved for each body: `assets/emotes/socials_<body>.glb`, about 3 MB each. A client loads a
-  body's file when it first meets someone with it.
+- **The social emotes** are solved for each body: `assets/emotes/socials_<body>.glb`, about 3 MB each. A client loads the
+  file of its own character's body, and of the bodies of those it meets who are run by the server. Other players need
+  none: their poses are sent.
 - **The 89 shared clips** were made for Blue. `tools/assets/humanoid/fit.py` works out where his hands and feet are and puts
   them in the same place on the body. `python3 -m humanoid.check_races` (from `tools/assets`) measures it: nobody sinks more
-  than 5 cm lower than he does, and hands at his face are at theirs.
-- **Clothes** are the standard cut, stretched. A race's model has a `Fit_<joint>` node on each joint, shaped to turn what
-  fits the standard body into what fits this one, and clothes, hats and held things hang on it. The game, the launcher and
+  than 5 cm lower than he does (the pixie, in the air, is not held to that), and hands at his face are within 10 cm of theirs.
+- **Clothes** are the standard cut, stretched. A model with another body has a `Fit_<joint>` node on each
+  joint, and on the head if that is another size, shaped to turn what fits the standard body into what fits this one, and clothes, hats and held things hang on it. The game, the launcher and
   the site look for that node first. Armour or horns that are part of a race can poke through what it wears.
 
 `python3 tools/assets/build_humanoid.py` builds the trial and fails if, over six clips on both bodies, a foot misses its

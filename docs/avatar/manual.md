@@ -1012,9 +1012,9 @@ looks are ours. The sprite and the pixie are always off the ground.
 | Deep dwarf | `deep_dwarf.glb` | stout | Listen to the stone | A deep dwarf from far under the hills: ash-grey skin, a white beard, dark steel and pale blue studs. |
 | Elf | `elf.glb` | slim | Draw a bow | A wood elf: long pointed ears, honey-blond hair, a green tunic with gold edging and soft boots. |
 | High elf | `high_elf.glb` | slim | Call the starlight | A high elf: silver hair to the shoulders, a gold circlet with a blue stone, white robes and a blue cloak. |
-| Dark elf | `dark_elf.glb` | slim | Two knives | A dark elf: dusk-violet skin, white hair, black leather laced with purple. |
+| Dark elf | `dark_elf.glb` | slim | Step from the shadows | A dark elf: dusk-violet skin, white hair, black leather laced with purple. |
 | Sea elf | `sea_elf.glb` | slim | Ride the wave | A sea elf: green-blue skin, weed-green hair with a crest, and fins at the wrists and calves. |
-| Halfling | `halfling.glb` | small | Second breakfast | A halfling: curly brown hair, bare hairy feet, a mustard waistcoat with brass buttons and rolled-up trousers. |
+| Halfling | `halfling.glb` | small | Pocket snack | A halfling: curly brown hair, bare feet, a blue waistcoat over a cream shirt and rolled-up trousers. |
 | Gnome | `gnome.glb` | small | Tinker | A gnome: a tall red cap, a white beard, a big nose and a blue smock belted at the middle. |
 | Goblin | `goblin.glb` | small | Cackle | A goblin: moss-green, huge ears, a long nose, a scrap of black hair and a patched leather jerkin with one iron shoulder. |
 | Kobold | `kobold.glb` | small | Sniff out a trap | A kobold: rust-red scales, a snout, two small horns, a crest down its back, a long tail and a green neckerchief. |
@@ -1032,7 +1032,7 @@ looks are ours. The sprite and the pixie are always off the ground.
 | Crypt Lord | `crypt_lord.glb` | standard | Rise again | The lord of the crypt: a crowned skeleton in a gold-hemmed purple mantle and iron shoulders, with cold green fire in his eyes. |
 | Orc | `orc.glb` | big | War cry | An orc: grey-green, heavy jaw and tusks, a black crest of hair, studded leather and iron shoulders. |
 | Ogre | `ogre.glb` | big | Belly drum | An ogre: a great belly, one tuft of hair, a flat brow and a hide kilt with a strap over the shoulder. |
-| Troll | `troll.glb` | big | Stone smash | A troll: stone-grey hide, moss on its back and head, a long nose, and arms that nearly touch the floor. |
+| Troll | `troll.glb` | big | Stone smash | A troll: stone-grey hide, moss on its back and head, a long nose and long, heavy arms. |
 | Minotaur | `minotaur.glb` | big | Paw the ground | A minotaur: a bull's head with wide horns and a gold ring, a red kilt, gold wristbands and hooves. |
 | Gnoll | `gnoll.glb` | big | Laugh at the moon | A gnoll: spotted hyena's fur, a dark mane, round ears, a long muzzle and a hide kilt. |
 | Frost giant | `frost_giant.glb` | giant | Cold breath | A frost giant: ice-blue skin, a white beard, a crown of icicles and white fur at the shoulders. |

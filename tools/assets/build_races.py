@@ -19,7 +19,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_animals as B  # noqa: E402
 import build_socials as S  # noqa: E402
-from humanoid import body, carry, curves, fit, races, signature  # noqa: E402
+from humanoid import body, carry, fit, races, signature  # noqa: E402
 
 ROOT = B.ROOT
 SHARED = {}
@@ -128,9 +128,7 @@ def build(cid):
         if f"Wing_{s}" in f.p:
             node(f"Wing_{s}", "Chest", (sign * 0.02, who.neck * 0.6, -who.trunk[1] - 0.01), blocks(f"Wing_{s}", f.p[f"Wing_{s}"]))
 
-    def hang(name, parent, at, **more):
-        node(name, parent, at, **more)
-    carry.points(hang, who)
+    carry.points(node, who)
     for n, (at, k3) in fits(who).items():
         node(f"Fit_{n}", n, at, scale=[float(v) for v in k3])
     face_mouth = getattr(f, "mouth", (0, 0, 0))

@@ -1,5 +1,5 @@
-//! The social emotes (docs/design/socials.md): bow, hug, roll about laughing. Their clips are in one
-//! file for the shared rig (`assets/emotes/socials.glb`, no meshes), added to a character's animation
+//! The social emotes (docs/design/socials.md): bow, hug, roll about laughing. Their clips are in
+//! files with no meshes, one for each body (`assets/emotes/socials.glb` for the first characters'), added to a character's animation
 //! graph beside the clips its own model has, so a new emote needs no change to any model. Others see
 //! them with no message of their own: your pose is streamed.
 //!

@@ -864,7 +864,7 @@ fn setup(
 
 /// Load your character and its clips; spawn it once loaded.
 fn load_me(
-    mut me: ResMut<Me>,
+    (start, mut me): (Res<Start>, ResMut<Me>),
     mut local: ResMut<LocalAvatar>,
     assets: Res<AssetServer>,
     gltfs: Res<Assets<Gltf>>,
@@ -877,7 +877,7 @@ fn load_me(
     }
     // the social emotes and installed packs' emote clips join the graph, so this waits until those files
     // have loaded
-    let shape = wardrobe.shape_of(&local.model);
+    let shape = wardrobe.shape_of(&start.model);
     socials.want(shape, &assets);
     if !pack_emotes.settled(&assets) || !socials.settled(shape, &assets) {
         return;
@@ -1141,7 +1141,7 @@ fn queue_admits(count: usize, bytes: usize, size: usize) -> bool {
 /// hex digits). The test `the_official_pack_is_the_committed_signed_file` checks it against that file,
 /// so a new signed file (signed-packs.md, R6.2) changes this with it.
 #[cfg(any(target_arch = "wasm32", test))]
-const OFFICIAL_VOX_PACK: &str = "5393483721d2733a1bf84cd5b865e23823d5ce43aa9e5cd81b37a0abb2f1a3b5";
+const OFFICIAL_VOX_PACK: &str = "f2fa531c476a0ae0573eb8a86ca4d4438d832893f00e40cc8fc79b7fa2183777";
 
 /// The entry of the manifest `m` for `path`, if the pack holds that file. Its hash names where the
 /// file is fetched from. The pack's paths drop `assets/` (tools/assets/pack_official.sh), so

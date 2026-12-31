@@ -46,7 +46,7 @@ def main():
                 sink = max(sink, (l0 * legs - (l1 - body.hover), clip))
                 if h0 < 0.06:
                     reach = max(reach, (h1 - h0, clip))
-        fault = body is not TINY and (sink[0] > 0.05 or reach[0] > 0.16)
+        fault = body is not TINY and (sink[0] > 0.05 or reach[0] > 0.10)
         bad += fault
         print(f"{body.name:9} ({cid}): at most {sink[0] * 100:.1f} cm lower than Blue ({sink[1]}), hands at most {reach[0] * 100:.1f} cm farther from the head ({reach[1]})", "<-- too far" if fault else "")
     sys.exit(bool(bad))

@@ -227,13 +227,13 @@ def sea_elf():
 def halfling():
     skin, curls = (232, 184, 148), (122, 74, 38)
     f = Figure(SMALL, skin, (236, 226, 200), (108, 84, 52), None, belt=DARK)
-    f.paint("Chest", lambda x, y, z: abs(x + 0.5) > 2 or z < 2, (150, 104, 48)).front("Chest", lambda x, y: x == 0 and y % 2 == 0, GOLD)
+    f.paint("Chest", lambda x, y, z: abs(x + 0.5) > 2 or z < 2, (64, 98, 122))
     f.paint("LowerLeg", lambda x, y, z: True, skin).paint("LowerLeg", lambda x, y, z: y == -1, (108, 84, 52)).paint("Foot", lambda x, y, z: y == -1, curls)
     h = nose(hair(head(skin), curls, fringe=2, back=2, side=4, by=0.3), (222, 160, 128), 1, 2, 1)
     for x, y, z in ((-5, 10, 3), (-2, 10, 5), (2, 10, 2), (4, 10, -3), (-4, 10, -4), (0, 10, -1)):
         h.box(x, x + 2, y, y + 1, z - 1, z + 1, shade(curls, x, y, z, 0.3))
     f.p["Head"] = ears(h, skin, long=2, y=3)
-    return f, "Halfling", "A halfling: curly brown hair, bare hairy feet, a mustard waistcoat with brass buttons and rolled-up trousers."
+    return f, "Halfling", "A halfling: curly brown hair, bare feet, a blue waistcoat over a cream shirt and rolled-up trousers."
 
 
 def gnome():
@@ -447,14 +447,9 @@ def crypt_lord():
     return f, "Crypt Lord", "The lord of the crypt: a crowned skeleton in a gold-hemmed purple mantle and iron shoulders, with cold green fire in his eyes."
 
 
-def brute(body, skin, top, legs, boots, **k):
-    f = Figure(body, skin, top, legs, boots, sleeves=False, **k)
-    return f
-
-
 def orc():
     skin = (96, 126, 78)
-    f = brute(BIG, skin, (84, 66, 54), (66, 56, 50), (52, 42, 36), belt=(140, 110, 70))
+    f = Figure(BIG, skin, (84, 66, 54), (66, 56, 50), (52, 42, 36), belt=(140, 110, 70), sleeves=False)
     f.shoulders(IRON, 3).paint("LowerArm", lambda x, y, z: y in (-1, -5), IRON).front("Chest", lambda x, y: y in (3, 6) and x % 3 == 0, STEEL).skirt((84, 66, 54), 2)
     f.p["Chest"].box(-8, 8, 6, 8, -6, 5, (112, 92, 74))
     h = nose(head(skin, 7, 9), dark(skin, 0.88), 2, 2, 1)
@@ -465,7 +460,7 @@ def orc():
 
 def ogre():
     skin = (206, 164, 112)
-    f = brute(BIG, skin, skin, (112, 84, 56), skin)
+    f = Figure(BIG, skin, skin, (112, 84, 56), skin, sleeves=False)
     f.p["Hips"].box(-8, 8, 1, 5, 5, 7, skin)
     f.p["Chest"].box(-7, 7, 0, 3, 5, 7, skin)
     f.front("Chest", lambda x, y: x in (y - 5, y - 4), (96, 66, 42)).skirt((112, 84, 56), 4).coat((112, 84, 56), 0.3).paint("UpperLeg", lambda x, y, z: y < -4, skin).paint("LowerLeg", lambda *_: True, skin)
@@ -478,7 +473,7 @@ def ogre():
 
 def troll():
     skin, moss = (92, 112, 118), (86, 122, 60)
-    f = brute(BIG, skin, skin, (74, 62, 52), skin)
+    f = Figure(BIG, skin, skin, (74, 62, 52), skin, sleeves=False)
     f.coat(skin, 0.25).skirt((74, 62, 52), 3).paint("LowerLeg", lambda *_: True, lambda x, y, z: shade(skin, x, y, z, 0.25)).paint("UpperLeg", lambda x, y, z: y < -3, lambda x, y, z: shade(skin, x, y, z, 0.25))
     f.paint("Chest", lambda x, y, z: y >= 6 and (x * 3 + z * 5) % 4 < 2, moss).paint("UpperArm", lambda x, y, z: y >= -1 and (x + z) % 2 == 0, moss)
     h = head(skin, 7, 9)
@@ -489,12 +484,12 @@ def troll():
         if h.v[k] == skin:
             h.v[k] = shade(skin, *k, 0.2)
     f.p["Head"] = tusks(ears(h, skin, 7, 5, 2, 0, 3), x=4, tall=2)
-    return f, "Troll", "A troll: stone-grey hide, moss on its back and head, a long nose, and arms that nearly touch the floor."
+    return f, "Troll", "A troll: stone-grey hide, moss on its back and head, a long nose and long, heavy arms."
 
 
 def minotaur():
     fur, pale = (104, 66, 44), (196, 160, 124)
-    f = brute(BIG, fur, fur, (150, 48, 40), (46, 38, 36), belt=GOLD)
+    f = Figure(BIG, fur, fur, (150, 48, 40), (46, 38, 36), belt=GOLD, sleeves=False)
     f.coat(fur, 0.25).skirt((150, 48, 40), 4).paint("LowerLeg", lambda *_: True, lambda x, y, z: shade(fur, x, y, z, 0.25)).paint("UpperLeg", lambda x, y, z: y < -4, lambda x, y, z: shade(fur, x, y, z, 0.25))
     f.paint("LowerArm", lambda x, y, z: y < -2, GOLD).paint("LowerArm", lambda x, y, z: y == -4, dark(GOLD))
     h = head(fur, 7, 9)
@@ -516,7 +511,7 @@ def minotaur():
 
 def gnoll():
     fur, spot, pale = (186, 146, 88), (92, 64, 42), (226, 204, 160)
-    f = brute(BIG, fur, fur, (92, 74, 58), fur, belt=DARK)
+    f = Figure(BIG, fur, fur, (92, 74, 58), fur, belt=DARK, sleeves=False)
     spots = lambda x, y, z: (x * 7 + y * 13 + z * 5) % 9 < 2
     for n in ("Chest", "Hips", "UpperArm", "LowerArm", "UpperLeg", "LowerLeg"):
         f.paint(n, spots, spot)
@@ -534,7 +529,7 @@ def gnoll():
 
 
 def giant(skin, top, legs, boots, locks, trim, eyes=None):
-    f = brute(GIANT, skin, top, legs, boots, belt=trim)
+    f = Figure(GIANT, skin, top, legs, boots, sleeves=False, belt=trim)
     f.skirt(top, 4, 0).shoulders(trim, 3).paint("LowerArm", lambda x, y, z: y >= -3, boots)
     f.p["Chest"].box(-9, 9, 8, 10, -6, 7, trim)
     h = nose(hair(head(skin, 7, 10), locks, 7, 10, back=-3, side=0, by=0.2), dark(skin, 0.92), 1, 3, 1)
@@ -563,6 +558,6 @@ def fire_giant():
     return f, "Fire giant", "A fire giant: skin like cooling rock with embers showing through, and a beard and hair of flame."
 
 
-# id -> its maker, its pose and what it is called
+# id -> its maker
 ALL = {f.__name__: f for f in (dwarf, hill_dwarf, deep_dwarf, elf, high_elf, dark_elf, sea_elf, halfling, gnome, goblin, kobold, pixie, sprite,
                                human, half_elf, vampire, satyr, lizardfolk, birdfolk, demon, skeleton, skeleton_archer, crypt_lord, orc, ogre, troll, minotaur, gnoll, frost_giant, fire_giant)}

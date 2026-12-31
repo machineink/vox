@@ -164,7 +164,7 @@
    "group": "Folk",
    "model": "models/halfling.glb",
    "portrait": "portraits/halfling.png",
-   "about": "A halfling: curly brown hair, bare hairy feet, a mustard waistcoat with brass buttons and rolled-up trousers."
+   "about": "A halfling: curly brown hair, bare feet, a blue waistcoat over a cream shirt and rolled-up trousers."
   },
   {
    "id": "human",
@@ -283,7 +283,7 @@
    "group": "Folk",
    "model": "models/troll.glb",
    "portrait": "portraits/troll.png",
-   "about": "A troll: stone-grey hide, moss on its back and head, a long nose, and arms that nearly touch the floor."
+   "about": "A troll: stone-grey hide, moss on its back and head, a long nose and long, heavy arms."
   },
   {
    "id": "vampire",

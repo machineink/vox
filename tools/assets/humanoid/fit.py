@@ -5,7 +5,7 @@ import numpy as np
 from . import carry, curves
 from .body import HEAD_BOX, JOINTS, PARENT, STANDARD, limb, quat, settle
 
-RATE = 60
+RATE = curves.RATE
 TRUNK = [n for n in JOINTS if n in ("Hips", "Chest") or "Leg" in n or "Foot" in n]
 REST = [n for n in JOINTS if n not in TRUNK]
 

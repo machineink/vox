@@ -139,6 +139,9 @@ pub(super) fn on_model_ready(
                     "UpperArm_R" => Some(Joint::ArmR),
                     _ => None,
                 };
+                if name.as_str() == "Fit_Head" {
+                    commands.entity(e).insert(wardrobe::HatPeg);
+                }
                 if name.as_str() == "Hand_R" {
                     commands.entity(e).insert(wardrobe::HostHand);
                 }
