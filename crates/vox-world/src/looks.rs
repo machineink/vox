@@ -214,7 +214,7 @@ impl Wardrobe {
             return installed(pack, hash).and_then(|p| p.characters.get(item)).and_then(|c| c.shape.as_deref()).and_then(Shape::parse).unwrap_or_default();
         }
         match model.rsplit_once('/') {
-            Some((folder, file)) if folder == "models" => self.shapes.get(file).copied().unwrap_or_default(),
+            Some(("models", file)) => self.shapes.get(file).copied().unwrap_or_default(),
             _ => Shape::Standard,
         }
     }
