@@ -39,9 +39,10 @@ describe("outfitFile", () => {
 
 describe("OUTFIT_JOINTS", () => {
   test("the bones in the order of an outfit's scenes", () => {
-    expect(OUTFIT_JOINTS.length).toBe(10);
+    expect(OUTFIT_JOINTS.length).toBe(15);
     expect(OUTFIT_JOINTS[0]).toBe("Hips");
     expect(OUTFIT_JOINTS[1]).toBe("Head");
     expect(OUTFIT_JOINTS[9]).toBe("LowerLeg_R");
+    expect(OUTFIT_JOINTS[10]).toBe("Chest");
   });
 });

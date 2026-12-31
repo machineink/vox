@@ -6,7 +6,7 @@ An outfit is the `outfit_<name>` function of build_cats.py run on a bare body of
 (standard, wide, peanut): every voxel it paints or adds is the outfit. What it puts on the head
 becomes a hat (or a face piece), placed by head fit like the other hats. The rest is one layer per
 joint, grown 0.6 voxel outwards so it covers the body it sits on, written as one GLB per outfit and
-shape with one scene per joint (in `build_animals.JOINTS` order; an empty scene where the outfit
+shape with one scene per joint (in `humanoid.carry.ORDER`; an empty scene where the outfit
 has nothing).
 
     python3 tools/assets/build_outfits.py            # every outfit: assets/props/outfits/, data/wardrobe.json, data/body_fit.json
@@ -34,6 +34,7 @@ import build_animals as B  # noqa: E402
 import build_cats as C  # noqa: E402
 import build_roasted as R  # noqa: E402
 from build_animals import Vox, V, JOINTS, OFFSETS  # noqa: E402
+from humanoid import carry  # noqa: E402
 
 ROOT = B.ROOT
 SHAPES = ("standard", "wide", "peanut")
@@ -139,13 +140,13 @@ def write_glb(path, scenes, pal, name):
     nodes, meshes, sc = [], [], []
     for i, prims in enumerate(scenes):
         if not prims:
-            sc.append({"name": JOINTS[i] if len(scenes) == len(JOINTS) else name, "nodes": []})
+            sc.append({"name": carry.ORDER[i] if len(scenes) == len(carry.ORDER) else name, "nodes": []})
             continue
         ps = []
         for p, n, u, ix, mat in prims:
             a = {"POSITION": out.acc(p, "VEC3", target=34962, minmax=True), "NORMAL": out.acc(n, "VEC3", target=34962), "TEXCOORD_0": out.acc(u, "VEC2", target=34962)}
             ps.append({"attributes": a, "indices": out.acc(ix, "SCALAR", 5125, target=34963), "material": mat})
-        label = JOINTS[i] if len(scenes) == len(JOINTS) else name
+        label = carry.ORDER[i] if len(scenes) == len(carry.ORDER) else name
         meshes.append({"name": f"{name}_{label}", "primitives": ps})
         nodes.append({"name": f"{name}_{label}", "mesh": len(meshes) - 1})
         sc.append({"name": label, "nodes": [len(nodes) - 1]})
@@ -204,13 +205,15 @@ def build_one(oid, fn, pal_img):
     for shape in SHAPES:
         pal = B.Palette(pal_img)
         lay, before = layers(fn, shape)
+        # written as ten parts, worn on fifteen joints
+        worn, body = carry.parts(lay, core=False), carry.parts(before, core=False)
         scenes = []
-        for nm in JOINTS:
-            if nm == "Head" or not lay[nm].v:
+        for nm in carry.ORDER:
+            if nm == "Head" or not worn[nm].v:
                 scenes.append([])
                 continue
             off = OFFSETS.get(nm, (0, 0, 0))
-            scenes.append(mesh(lay[nm], pal, off, grow_from=box_of(before[nm])))
+            scenes.append(mesh(worn[nm], pal, off, grow_from=box_of(body[nm])))
         src.mkdir(parents=True, exist_ok=True)
         rel = f"props/outfits/{oid}/{shape}.glb"
         sizes[shape] = write_glb(ROOT / "assets" / rel, scenes, pal, f"outfit_{oid}")

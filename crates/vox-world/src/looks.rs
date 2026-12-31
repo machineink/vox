@@ -143,7 +143,7 @@ pub fn plan(wear: &[String], shape: Shape, fit: &Fit, bare_top: Option<f32>, has
                         id: id.clone(),
                         asset: file.to_string(),
                         slot: slot.to_string(),
-                        parent: if kind == Slot::Hand { "LowerArm_R" } else { "Head" }.to_string(),
+                        parent: if kind == Slot::Hand { "Hand_R" } else { "Head" }.to_string(),
                         at,
                         scale,
                         scene: 0,
@@ -392,8 +392,8 @@ mod tests {
         let mut all = builtin();
         all.extend(body_items());
         let p = plan(&["chef".to_string()], Shape::Wide, &DEFAULT_FIT, None, false, &all);
-        assert_eq!(p.len(), 9, "every joint but the head");
-        assert_eq!(p.iter().map(|x| x.scene).collect::<Vec<_>>(), [0, 2, 3, 4, 5, 6, 7, 8, 9]);
+        assert_eq!(p.len(), 14, "every joint but the head");
+        assert_eq!(p.iter().map(|x| x.scene).collect::<Vec<_>>(), (0..15).filter(|i| *i != 1).collect::<Vec<_>>());
         let parents: Vec<&str> = p.iter().map(|x| x.parent.as_str()).collect();
         let want: Vec<&str> = OUTFIT_JOINTS.iter().enumerate().filter(|(i, _)| *i != 1).map(|(_, j)| *j).collect();
         assert_eq!(parents, want);

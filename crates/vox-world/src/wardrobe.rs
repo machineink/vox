@@ -101,9 +101,9 @@ impl Shape {
     }
 }
 
-/// The joints of an outfit GLB, one scene per joint in this order: the same as `JOINTS` in
-/// tools/assets/build_animals.py. A joint the outfit does not cover has an empty scene.
-pub const OUTFIT_JOINTS: [&str; 10] = [
+/// The joints of an outfit GLB, one scene per joint in this order: the same as `ORDER` in
+/// tools/assets/humanoid/carry.py. A joint the outfit does not cover has an empty scene.
+pub const OUTFIT_JOINTS: [&str; 15] = [
     "Hips",
     "Head",
     "UpperArm_L",
@@ -114,6 +114,11 @@ pub const OUTFIT_JOINTS: [&str; 10] = [
     "LowerLeg_L",
     "UpperLeg_R",
     "LowerLeg_R",
+    "Chest",
+    "Hand_L",
+    "Hand_R",
+    "Foot_L",
+    "Foot_R",
 ];
 
 /// data/body_fit.json's entries: model file -> shape name. An entry whose value is not a known
@@ -164,7 +169,7 @@ impl Slot {
 }
 
 /// Where an item sits and how big it is: its offset from its parent (the head, or the right
-/// forearm for a held item) and its scale. For a hat, `fit.top` must be the [`hat_top`].
+/// hand for a held item) and its scale. For a hat, `fit.top` must be the [`hat_top`].
 pub fn placement(slot: Slot, id: &str, fit: &Fit) -> (Vec3, f32) {
     let head_scale = (fit.width / REFERENCE_WIDTH).clamp(0.85, 1.35);
     match slot {
@@ -178,7 +183,7 @@ pub fn placement(slot: Slot, id: &str, fit: &Fit) -> (Vec3, f32) {
             };
             (Vec3::new(0.0, y, fit.front + 0.005), head_scale)
         }
-        Slot::Hand => (Vec3::new(0.0, -0.25, 0.05), 1.0),
+        Slot::Hand => (Vec3::new(0.0, -0.10, 0.05), 1.0),
     }
 }
 
@@ -261,7 +266,7 @@ mod tests {
     #[test]
     fn held_item_sits_in_the_hand() {
         let (p, s) = placement(Slot::Hand, "coffee", &FIT);
-        assert!(close(p, Vec3::new(0.0, -0.25, 0.05)), "{p:?}");
+        assert!(close(p, Vec3::new(0.0, -0.10, 0.05)), "{p:?}");
         assert_eq!(s, 1.0);
     }
 

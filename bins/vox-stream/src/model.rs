@@ -139,7 +139,7 @@ pub(super) fn on_model_ready(
                     "UpperArm_R" => Some(Joint::ArmR),
                     _ => None,
                 };
-                if name.as_str() == "LowerArm_R" {
+                if name.as_str() == "Hand_R" {
                     commands.entity(e).insert(wardrobe::HostHand);
                 }
                 if let Some(j) = joint {

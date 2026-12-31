@@ -116,7 +116,7 @@ def main():
         (OUT / f"humanoid_{name}.glb").write_bytes(data)
         print(f"humanoid_{name}.glb  {len(data) // 1024} KB")
     from humanoid import check
-    bad = [line for name in people.ALL for line in check.report(name)]
+    bad = [line for name, who in people.ALL.items() for line in check.report(name, who()["body"])]
     if bad:
         raise SystemExit("out of place:\n" + "\n".join(bad))
     if "--sheet" in a:

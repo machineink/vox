@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_animals as B
+from humanoid.body import PARENT as RIG  # noqa: E402
 from build_animals import Vox, WHITE
 from build_roasted import write_prop
 from build_wardrobe import ring
@@ -66,8 +67,8 @@ def candy_cane():
 ITEMS = [
     ("festive-hat", "a festive hat", "hat", festive_hat, "Head", (0.0, 0.6, 0.0)),
     ("garland", "a holly garland", "neck", garland, "Head", (0.0, 0.02, 0.0)),
-    ("jumper", "a knitted jumper", "body", jumper, "Hips", (0.0, 0.0, 0.0)),
-    ("candy-cane", "a candy cane", "hand", candy_cane, "LowerArm_R", (0.0, -0.25, 0.05)),
+    ("jumper", "a knitted jumper", "body", jumper, "Chest", (0.0, -0.2, 0.0)),
+    ("candy-cane", "a candy cane", "hand", candy_cane, "Hand_R", (0.0, -0.1, 0.05)),
 ]
 
 
@@ -77,12 +78,16 @@ def quat(axis, deg):
     return [axis[0] * s, axis[1] * s, axis[2] * s, math.cos(h)]
 
 
-BONES = ["Rig", "Hips", "Head", "UpperArm_L", "LowerArm_L", "UpperArm_R", "LowerArm_R", "UpperLeg_L", "LowerLeg_L", "UpperLeg_R", "LowerLeg_R"]
+# the whole skeleton, joint under joint: a clip finds a character's parts by their path from the root
+PARENT = {"Rig": "Character", **RIG}
+BONES = ["Character", *PARENT]
 
 
 def emote_glb(clip, tracks):
     """tracks: {bone: [(time, rotation quaternion)]}. One animation named `clip`, rotations only."""
     nodes = [{"name": b} for b in BONES]
+    for b, p in PARENT.items():
+        nodes[BONES.index(p)].setdefault("children", []).append(BONES.index(b))
     binary = bytearray()
     views, accessors, samplers, channels = [], [], [], []
 
@@ -178,7 +183,7 @@ def main():
             b = p.read_bytes()
             files.append({"path": p.relative_to(OUT).as_posix(), "sha256": hashlib.sha256(b).hexdigest(), "size": len(b)})
     manifest = {"schema": 2, "id": "vox-christmas", "version": "1.0.0", "name": "Christmas", "season": "christmas",
-                "protocol": {"min": 21, "max": 22}, "files": files}
+                "protocol": {"min": 23, "max": 23}, "files": files}
     (OUT / "pack.json").write_text(json.dumps(manifest, indent=1) + "\n")
     print(f"{len(items)} items, {len(emotes)} emotes, {len(files)} files in {OUT}")
 

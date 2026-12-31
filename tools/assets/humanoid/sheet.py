@@ -115,3 +115,19 @@ def compare(out, view=32):
                 pic.paste(draw(m, clip, end * (k + 0.5) / TIMES, view), (c * (TIMES * W + 10) + k * W, r * (H + 18) + 17))
     pic.save(out)
     print(out, pic.size)
+
+
+def clips(model, extra, names, out, per_row=3):
+    """A sheet of clips, five moments of each."""
+    m = Model(model, extra)
+    cell = TIMES * W + 8
+    pic = Image.new("RGB", (cell * per_row, (H + 16) * ((len(names) + per_row - 1) // per_row)), (24, 26, 32))
+    d = ImageDraw.Draw(pic)
+    for i, n in enumerate(names):
+        x, y = i % per_row * cell, i // per_row * (H + 16)
+        end = m.clips[n][0]
+        d.text((x + 4, y + 2), f"{n}  ({end:.1f} s)", fill=(235, 235, 240))
+        for k in range(TIMES):
+            pic.paste(draw(m, n, end * (k + 0.5) / TIMES), (x + k * W, y + 15))
+    pic.save(out)
+    print(out, pic.size)

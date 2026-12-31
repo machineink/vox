@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks the wearable outfits (build_outfits.py, docs/design/wearable-outfits.md): every outfit
 covers the torso on every shape, its layers stand outside the body they sit on, every body GLB has
-one scene per joint in build_animals.JOINTS order with no mesh under Head, and data/wardrobe.json
+one scene per joint in humanoid.carry.ORDER with no mesh under Head, and data/wardrobe.json
 lists each outfit with a file per shape.
 
     python3 tools/assets/test_outfits.py      # prints OK, or the failing check and exits 1
@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_animals as B  # noqa: E402
 import build_outfits as O  # noqa: E402
+from humanoid import carry  # noqa: E402
 
 ROOT = O.ROOT
 
@@ -44,10 +45,11 @@ def main():
         for shape in O.SHAPES:
             lay, before = O.layers(fn, shape)
             check(bool(lay["Hips"].v), f"{oid} on {shape}: nothing on the torso")
+            before = carry.parts(before, core=False)
             j, _ = B.load_glb(ROOT / "assets" / it["files"][shape])
-            check(len(j["scenes"]) == len(B.JOINTS), f"{oid} on {shape}: {len(j['scenes'])} scenes, not {len(B.JOINTS)}")
-            check(not j["scenes"][B.JOINTS.index("Head")].get("nodes"), f"{oid} on {shape}: something under Head")
-            for i, nm in enumerate(B.JOINTS):
+            check(len(j["scenes"]) == len(carry.ORDER), f"{oid} on {shape}: {len(j['scenes'])} scenes, not {len(carry.ORDER)}")
+            check(not j["scenes"][carry.ORDER.index("Head")].get("nodes"), f"{oid} on {shape}: something under Head")
+            for i, nm in enumerate(carry.ORDER):
                 sc = j["scenes"][i]
                 check(sc.get("name") == nm, f"{oid} on {shape}: scene {i} is {sc.get('name')}, not {nm}")
                 if not sc.get("nodes") or not before[nm].v:

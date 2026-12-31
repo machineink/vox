@@ -78,7 +78,9 @@ use serde::{Deserialize, Serialize};
 /// `ToClient::Quests`; and authoritative movement: `ToServer::Input` (the player's move commands,
 /// numbered from `first`) and `ToClient::Moved` (where the server's body for the player is after
 /// a command, for the client to reconcile). A 21 client would not know them, so it must not come in.
-pub const PROTOCOL: u32 = 22;
+/// 23: characters have fifteen joints (docs/design/humanoids.md). A pose names a character's parts by
+/// number, so a 22 client, whose models have ten, would draw everyone's limbs wrong or not at all.
+pub const PROTOCOL: u32 = 23;
 
 /// What a player looks like to others: the model and what they wear, built by the server from
 /// the sign-in token ([`crate::auth::Character`]) and sent as the opaque `avatar` bytes of

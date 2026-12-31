@@ -31,10 +31,10 @@
    "label": "a knitted jumper",
    "slot": "body",
    "file": "look/wardrobe/jumper.glb",
-   "parent": "Hips",
+   "parent": "Chest",
    "offset": [
     0.0,
-    0.0,
+    -0.2,
     0.0
    ],
    "scale": 1.0
@@ -44,10 +44,10 @@
    "label": "a candy cane",
    "slot": "hand",
    "file": "look/wardrobe/candy_cane.glb",
-   "parent": "LowerArm_R",
+   "parent": "Hand_R",
    "offset": [
     0.0,
-    -0.25,
+    -0.1,
     0.05
    ],
    "scale": 1.0

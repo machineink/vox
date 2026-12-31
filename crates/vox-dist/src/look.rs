@@ -47,7 +47,7 @@ pub const WORN_ID_MAX: usize = 32 + 1 + 32 + 1 + 64;
 
 /// The joints of the game's character rig (read from `assets/models/*.glb`), the only nodes an
 /// item may hang on or an emote may move.
-pub const RIG_BONES: [&str; 11] = [
+pub const RIG_BONES: [&str; 16] = [
     "Rig",
     "Hips",
     "Head",
@@ -59,6 +59,11 @@ pub const RIG_BONES: [&str; 11] = [
     "LowerLeg_L",
     "UpperLeg_R",
     "LowerLeg_R",
+    "Chest",
+    "Hand_L",
+    "Hand_R",
+    "Foot_L",
+    "Foot_R",
 ];
 
 /// The joints an item may be attached to: the rig's, without the root.

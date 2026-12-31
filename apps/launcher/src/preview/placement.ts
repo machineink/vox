@@ -17,8 +17,8 @@ export interface HeadFit {
 /** What a character without an entry in the table gets. */
 export const DEFAULT_FIT: HeadFit = { top: 0.62, width: 0.7, front: 0.31, eye_y: 0.25, mouth_y: 0.07 };
 
-/** The joints of an outfit GLB, one scene each, in this order (tools/assets/build_animals.py JOINTS). */
-export const OUTFIT_JOINTS = ["Hips", "Head", "UpperArm_L", "LowerArm_L", "UpperArm_R", "LowerArm_R", "UpperLeg_L", "LowerLeg_L", "UpperLeg_R", "LowerLeg_R"] as const;
+/** The joints of an outfit GLB, one scene each, in this order (tools/assets/humanoid/carry.py ORDER). */
+export const OUTFIT_JOINTS = ["Hips", "Head", "UpperArm_L", "LowerArm_L", "UpperArm_R", "LowerArm_R", "UpperLeg_L", "LowerLeg_L", "UpperLeg_R", "LowerLeg_R", "Chest", "Hand_L", "Hand_R", "Foot_L", "Foot_R"] as const;
 
 /** A body shape: the rig's three builds (data/body_fit.json). */
 export type Shape = "standard" | "wide" | "peanut";
@@ -92,7 +92,7 @@ export function placeFor(item: Worn, fit: HeadFit, bare: number | undefined): Pl
       return { part: "head", position: [0, y, fit.front + 0.005], scale };
     }
     case "hand":
-      return { part: "hand", position: [0, -0.25, 0.05], scale: 1 };
+      return { part: "hand", position: [0, -0.1, 0.05], scale: 1 };
     default:
       // body, back and neck have no tuned place yet: just under the mouth, on the head's frame
       return { part: "head", position: [0, fit.mouth_y - 0.1, 0], scale };

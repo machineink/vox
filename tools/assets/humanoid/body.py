@@ -12,10 +12,14 @@ A pose is a dict; anything left out is at rest. Metres and degrees, on Blue's bo
                (out to its own side, up, forward)
   RH, LH       the same, but from the head's joint and turning with the head
   Rp, Lp       which way an elbow points (out, up, forward)
-  Ra, La       which way a held thing points (out, up, forward), bending the wrist; None leaves it straight
+  Ra, La       which way a held thing points (out, up, forward), bending the wrist; left out, it is straight
   fR, fL       a foot's place, from where it stands at rest: (out, up, forward)
   tR, tL       a foot's tip: + is toes down, on the ball of the foot; - is toes up, on the heel
-  kR, kL       which way a knee points (out, up, forward)
+  nR, nL       which way a knee points (out, up, forward)
+  jR, jL       a leg by its joints instead (hip pitch, hip turn, hip roll out, knee): sitting, lying, flips
+  jump         the whole body off the ground, feet too
+  share        how much of the lean `hip` the chest takes instead (degrees of pitch): the hands, the head and the
+               legs' joints are where they would be if the hips had it all
   tail         the tail's turn, for those who have one
 """
 import math
@@ -47,6 +51,8 @@ class Body:
     ankle: float            # the ankle's height
     foot: tuple             # the sole, from under the ankle: (back, front)
     face: tuple = (0, 0)    # how far the face is from Blue's: (up, forward)
+    leg: float = 0.10       # half the width of a leg
+    front: float = 0.0      # how much farther forward the chest and belly are than Blue's
 
     @property
     def hip(self):
@@ -72,12 +78,12 @@ class Body:
 # Blue's proportions are the ones every character had before, so their looks and clothes carry over
 STANDARD = Body("standard", waist=0.20, neck=0.35, shoulder=(0.325, 0.30, 0.025), upper=0.25, fore=0.15, hand=0.10,
                 leg_x=0.15, thigh=0.25, shin=0.20, ankle=0.10, foot=(-0.10, 0.20))
-STOUT = Body("stout", waist=0.15, neck=0.30, shoulder=(0.40, 0.25, 0.025), upper=0.25, fore=0.15, hand=0.10,
-             leg_x=0.175, thigh=0.15, shin=0.10, ankle=0.10, foot=(-0.15, 0.25), face=(0.0, -0.05))
+STOUT = Body("stout", waist=0.15, neck=0.30, shoulder=(0.40, 0.25, 0.05), upper=0.25, fore=0.15, hand=0.10,
+             leg_x=0.175, thigh=0.15, shin=0.10, ankle=0.10, foot=(-0.15, 0.25), face=(0.0, -0.05), leg=0.15)
 
-REST = {"hip": (0, 0, 0), "chest": (0, 0, 0), "head": (0, 0, 0), "off": (0, 0, 0), "yaw": 0, "tail": 0,
-        "R": (0.38, 0.03, 0.08), "L": (0.38, 0.03, 0.08), "Rp": (0.4, -0.6, -1), "Lp": (0.4, -0.6, -1), "Ra": None, "La": None,
-        "fR": (0, 0, 0), "fL": (0, 0, 0), "tR": 0, "tL": 0, "kR": (0.15, 0, 1), "kL": (0.15, 0, 1)}
+REST = {"hip": (0, 0, 0), "chest": (0, 0, 0), "head": (0, 0, 0), "off": (0, 0, 0), "yaw": 0, "jump": 0, "tail": 0, "share": 0,
+        "R": (0.38, 0.03, 0.08), "L": (0.38, 0.03, 0.08), "Rp": (0.4, -0.6, -1), "Lp": (0.4, -0.6, -1),
+        "fR": (0, 0, 0), "fL": (0, 0, 0), "tR": 0, "tL": 0, "nR": (0.15, 0, 1), "nL": (0.15, 0, 1)}
 
 
 def expand(p):
@@ -89,15 +95,24 @@ def expand(p):
             for n in names:
                 p.setdefault(n, v)
     q = {**REST, **p}
-    # a hand goes to the head by degrees, so a clip can move between the two ways of saying where it is
+    # a hand goes to the head, and a wrist bends, by degrees: a clip can move between having one and not
     for s in "RL":
         q[s + "H"], q[s + "on"] = (p[s + "H"], 1.0) if s + "H" in p else ((0.1, 0.1, 0.42), 0.0)
-    return {k: tuple(map(float, v)) if isinstance(v, (tuple, list)) else v if v is None else float(v) for k, v in q.items()}
+        q[s + "a"], q[s + "bent"] = (p[s + "a"], 1.0) if s + "a" in p else ((0, 0, 1), 0.0)
+    return {k: tuple(map(float, v)) if isinstance(v, (tuple, list)) else float(v) for k, v in q.items()}
 
 
 def between(a, b, u):
     u = ease(u)
-    mix = lambda x, y: x if y is None else y if x is None else tuple(i + (j - i) * u for i, j in zip(x, y)) if isinstance(x, tuple) else x + (y - x) * u
+    # what a hand is not using yet is taken from the pose that uses it
+    a, b = dict(a), dict(b)
+    for s in "RL":
+        for k, w in ((s + "H", s + "on"), (s + "a", s + "bent")):
+            if not a[w]:
+                a[k] = b[k]
+            elif not b[w]:
+                b[k] = a[k]
+    mix = lambda x, y: tuple(i + (j - i) * u for i, j in zip(x, y)) if isinstance(x, tuple) else x + (y - x) * u
     return {k: mix(a[k], b[k]) for k in a}
 
 
@@ -117,60 +132,122 @@ def limb(to, a, b, pole, knee):
     return np.column_stack([f1, f2, np.cross(f1, f2)]) @ np.column_stack([e1, e2, np.cross(e1, e2)]).T, rot((1, 0, 0), side * -math.degrees(bend))
 
 
-def swing(a, b):
-    """The shortest turn that takes direction `a` to `b`."""
+def swing(a, b, share=1.0):
+    """The shortest turn that takes direction `a` to `b`, or a `share` of it."""
     axis, c = np.cross(a, b), float(np.clip(a @ b, -1, 1))
     n = np.linalg.norm(axis)
-    return np.eye(3) if n < 1e-6 else rot(tuple(axis / n), math.degrees(math.acos(c)))
+    return np.eye(3) if n < 1e-6 else rot(tuple(axis / n), share * math.degrees(math.acos(c)))
 
 
-def solve(body, p):
-    """Joint name -> rotation matrix, and the hips' place, for an expanded pose on `body`."""
+def lift(body, tip):
+    """How far a foot tipped by `tip` degrees raises its ankle, and moves it, with the sole's end on the floor."""
+    r = rot((1, 0, 0), tip)
+    pivot = np.array([0.0, -body.ankle, body.foot[1] if tip > 0 else body.foot[0]])
+    return -(r @ pivot)[1], pivot[2] - (r @ pivot)[2]
+
+
+def tipped(body, tip):
+    """The tip that raises this body's ankle as much, for the length of its legs, as `tip` raises Blue's: a
+    long foot under a short leg goes up less far."""
+    want = (lift(STANDARD, tip)[0] - STANDARD.ankle) * body.hip / STANDARD.hip
+    lo, hi = 0.0, abs(tip)
+    side = 1 if tip > 0 else -1
+    if body is STANDARD or lift(body, tip)[0] - body.ankle <= want:
+        return tip
+    for _ in range(24):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if lift(body, side * mid)[0] - body.ankle < want else (lo, mid)
+    return side * lo
+
+
+def hang(body, roots, ankles, y):
+    """The hips' height nearest `y` from which both legs reach their feet, neither over-long nor over-folded."""
+    far, near = body.thigh + body.shin - 1e-3, abs(body.thigh - body.shin) + 0.055
+    ys = y + np.arange(-160, 161) * 0.0025
+    cost = np.abs(ys - y)
+    for root, ankle in zip(roots, ankles):
+        d = np.sqrt((ankle[0] - root[0]) ** 2 + (ankle[2] - root[2]) ** 2 + (ankle[1] - root[1] - ys) ** 2)
+        cost = cost + 1000 * (np.maximum(0, d - far) + np.maximum(0, near - d))
+        cost = cost + np.where(ys + root[1] < ankle[1], 0.5, 0)              # hips under an ankle only if they must be
+    return float(ys[int(np.argmin(cost))])
+
+
+def solve(body, p, missed=None, raised=0.0):
+    """Joint name -> rotation matrix, and the hips' place, for an expanded pose on `body`. `missed` is a
+    dict that is given how far each hand and foot ends from where the pose wants it, in metres. `raised` holds the hips
+    higher than the pose says (it is used here, to keep a kneeling knee out of the floor)."""
     B = STANDARD
+    missed = {} if missed is None else missed
     legs, arms = body.hip / B.hip, body.shoulder[0] / B.shoulder[0]
     spin = rot((0, 1, 0), p["yaw"])
-    out = {"Hips": spin @ euler(*p["hip"]), "Chest": euler(*p["chest"]), "Head": euler(*p["head"]), "Tail": rot((1, 0, 0), -10) @ rot((0, 1, 0), p["tail"])}
+    h = spin @ euler(*p["hip"]) @ rot((1, 0, 0), -p["share"])
+    out = {"Hips": h, "Chest": rot((1, 0, 0), p["share"]) @ euler(*p["chest"]), "Head": euler(*p["head"]), "Tail": rot((1, 0, 0), -10) @ rot((0, 1, 0), p["tail"])}
+    ox, oy, oz = (v * legs for v in p["off"])
+    at = spin @ np.array([ox, 0.0, oz]) + np.array([0.0, body.hip + oy + p["jump"] + raised, 0.0])
+    sides = (("R", -1), ("L", 1))
+    joints = [s for s, _ in sides if "j" + s in p]
     # ---- feet: the ankle goes where it must for the sole to touch, however the foot is tipped
     ankles, flat = {}, {}
-    for s, sign in (("R", -1), ("L", 1)):
+    for s, sign in sides:
         fo, fy, fz = p["f" + s]
-        tip = p["t" + s]
+        tip = tipped(body, p["t" + s])
         flat[s] = spin @ rot((1, 0, 0), tip)
-        back, front = body.foot
-        pivot = np.array([0.0, -body.ankle, front if tip > 0 else back])
-        rise = -(rot((1, 0, 0), tip) @ pivot)[1]
-        # the ball or the heel stays put as the foot tips over it
-        slide = pivot[2] - (rot((1, 0, 0), tip) @ pivot)[2]
-        ankles[s] = spin @ np.array([sign * (body.leg_x + fo * legs), 0.0, fz * legs + slide]) + np.array([0.0, fy * legs + rise, 0.0])
-    ox, oy, oz = (v * legs for v in p["off"])
-    at = spin @ np.array([ox, 0.0, oz]) + np.array([0.0, body.hip + oy, 0.0])
-    # the hips come down as far as the legs need to reach, and stay up as far as they need to fold
-    for _ in range(40):
-        far = [float(np.linalg.norm(ankles[s] - at - out["Hips"] @ np.array([sign * body.leg_x, 0, 0]))) for s, sign in (("R", -1), ("L", 1))]
-        long, close = max(far) - (body.thigh + body.shin - 1e-3), abs(body.thigh - body.shin) + 0.055 - min(far)
-        if long <= 0 and close <= 0:
-            break
-        at = at + np.array([0.0, close if close > 0 else -long, 0.0])
-    for s, sign in (("R", -1), ("L", 1)):
-        o, y, z = p["k" + s]
-        h = out["Hips"]
-        leg = h.T @ (ankles[s] - at) - np.array([sign * body.leg_x, 0.0, 0.0])
-        up, low = limb(leg, body.thigh, body.shin, h.T @ spin @ np.array([sign * o, y, z]), True)
-        out[f"UpperLeg_{s}"], out[f"LowerLeg_{s}"], out[f"Foot_{s}"] = up, low, (h @ up @ low).T @ flat[s]
+        rise, slide = lift(body, tip)
+        ankles[s] = spin @ np.array([sign * (body.leg_x + fo * legs), 0.0, fz * legs + slide]) + np.array([0.0, fy * legs + rise + p["jump"], 0.0])
+    planted = [(s, sign) for s, sign in sides if s not in joints]
+    if planted:
+        roots = [np.array([at[0], 0, at[2]]) + h @ np.array([sign * body.leg_x, 0, 0]) for _, sign in planted]
+        at = np.array([at[0], hang(body, roots, [ankles[s] for s, _ in planted], at[1]), at[2]])
+    for s, sign in sides:
+        if s in joints:                                                       # a leg given by its joints: sitting, lying, flips
+            x, turn, roll, knee = p["j" + s]
+            out[f"UpperLeg_{s}"], out[f"LowerLeg_{s}"], out[f"Foot_{s}"] = rot((1, 0, 0), p["share"]) @ euler(x, sign * turn, sign * roll), rot((1, 0, 0), knee), np.eye(3)
+        else:
+            o, y, z = p["n" + s]
+            root = np.array([sign * body.leg_x, 0.0, 0.0])
+            up, low = limb(h.T @ (ankles[s] - at) - root, body.thigh, body.shin, h.T @ spin @ np.array([sign * o, y, z]), True)
+            out[f"UpperLeg_{s}"], out[f"LowerLeg_{s}"], out[f"Foot_{s}"] = up, low, (h @ up @ low).T @ flat[s]
+            end = at + h @ (root + up @ (np.array([0, -body.thigh, 0]) + low @ np.array([0, -body.shin, 0])))
+            missed["f" + s] = float(np.linalg.norm(end - ankles[s]))
         # ---- hands: on this body's chest, or this body's face
         o, y, z = p[s]
         # a hand on the body is as far up it as on Blue; one out at the side hangs as far below the shoulder
         side = min(1.0, max(0.0, (o - 0.15) / 0.15))
-        on, hang = y * body.torso / B.torso - body.waist, body.shoulder[1] - (B.shoulder[1] + B.waist - y) * body.arm / B.arm
-        chest = np.array([sign * o * arms, on + (hang - on) * side, z])
+        on, low_ = y * body.torso / B.torso - body.waist, body.shoulder[1] - (B.shoulder[1] + B.waist - y) * body.arm / B.arm
+        chest = np.array([sign * o * arms, on + (low_ - on) * side, z + body.front * (1 - side)])
         o, y, z = p[s + "H"]
         face = np.array([0.0, body.neck, 0.0]) + out["Head"] @ np.array([sign * o, y + body.face[0], z + body.face[1]])
         to = chest + (face - chest) * p[s + "on"] - np.array([sign * body.shoulder[0], *body.shoulder[1:]])
         o, y, z = p[s + "p"]
         up, low = limb(to, body.upper, body.fore + body.hand, np.array([sign * o, y, z]), False)
-        out[f"UpperArm_{s}"], out[f"LowerArm_{s}"], out[f"Hand_{s}"] = up, low, np.eye(3)
-        if p[s + "a"] is not None:
-            o, y, z = p[s + "a"]
-            arm = up @ low
-            out[f"Hand_{s}"] = arm.T @ swing(arm[:, 2], unit(np.array([sign * o, y, z]))) @ arm
+        missed[s] = float(np.linalg.norm(up @ (np.array([0, -body.upper, 0]) + low @ np.array([0, -body.fore - body.hand, 0])) - to))
+        o, y, z = p[s + "a"]
+        arm = up @ low
+        out[f"UpperArm_{s}"], out[f"LowerArm_{s}"], out[f"Hand_{s}"] = up, low, arm.T @ swing(arm[:, 2], unit(np.array([sign * o, y, z])), p[s + "bent"]) @ arm
+    if planted and raised < 0.1:
+        deep = settle(body, out, at) - p["jump"]
+        if deep < -0.004:
+            return solve(body, p, missed, raised - deep)
+    if joints:
+        at = at - np.array([0.0, settle(body, out, at) - p["jump"], 0.0]) * (1.0 if settle(body, out, at) < p["jump"] else max(0.0, 1 - p["jump"] / 0.1))
     return out, at
+
+
+def corners(body):
+    """Each part's box, in its own joint's space: what must not go through the floor."""
+    x, back, front = body.leg, *body.foot
+    box = {"Hips": ((-body.shoulder[0] + 0.075, 0, -0.15), (body.shoulder[0] - 0.075, body.waist, 0.2)), "Chest": ((-body.shoulder[0] + 0.075, 0, -0.15), (body.shoulder[0] - 0.075, body.neck, 0.2)),
+           "Head": ((-0.35, -0.1, -0.3), (0.35, 0.55, 0.3))}
+    for s in "LR":
+        box |= {f"UpperArm_{s}": ((-0.075, -body.upper, -0.075), (0.075, 0.05, 0.075)), f"LowerArm_{s}": ((-0.075, -body.fore, -0.075), (0.075, 0, 0.075)), f"Hand_{s}": ((-0.075, -body.hand, -0.075), (0.075, 0, 0.075)),
+                f"UpperLeg_{s}": ((-x, -body.thigh, -x), (x, 0, x)), f"LowerLeg_{s}": ((-x, -body.shin, -x), (x, 0, x)), f"Foot_{s}": ((-x, -body.ankle, back), (x, 0, front))}
+    return {n: np.array([[(a, b)[i][0], (a, b)[j][1], (a, b)[k][2]] for i in (0, 1) for j in (0, 1) for k in (0, 1)]) for n, (a, b) in box.items()}
+
+
+def settle(body, turns, at):
+    """How high the lowest part of the body is."""
+    places, box, world = body.places(), corners(body), {}
+    for n in JOINTS:
+        r, o = world.get(PARENT[n], (np.eye(3), np.zeros(3)))
+        world[n] = (r @ turns[n], np.array(at) if n == "Hips" else o + r @ np.array(places[n]))
+    return min(float((box[n] @ r.T + o)[:, 1].min()) for n, (r, o) in world.items())

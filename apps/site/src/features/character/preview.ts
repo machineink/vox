@@ -130,7 +130,7 @@ export class Preview {
     const fit = this.fits[file] ?? DEFAULT_FIT;
     const headScale = Math.min(1.35, Math.max(0.85, fit.width / 0.62));
     const head = body.getObjectByName("Head");
-    const hand = body.getObjectByName("LowerArm_R");
+    const hand = body.getObjectByName("Hand_R");
     const hat = items.some((it) => it.slot === "hat");
     // a character with its own cap takes it off for a hat: its bare head is under it
     const bare = body.getObjectByName("Head_bare");
@@ -159,7 +159,7 @@ export class Preview {
         thing.scale.setScalar(headScale);
         head.add(thing);
       } else if (it.slot === "hand" && hand) {
-        thing.position.set(0, -0.25, 0.05);
+        thing.position.set(0, -0.1, 0.05);
         hand.add(thing);
       }
     }
