@@ -53,10 +53,17 @@ class Body:
     face: tuple = (0, 0)    # how far the face is from Blue's: (up, forward)
     leg: float = 0.10       # half the width of a leg
     front: float = 0.0      # how much farther forward the chest and belly are than Blue's
+    arm_half: float = 0.075 # half the width of an arm
+    trunk: tuple = (0.25, 0.15, 0.20)    # half the width of the trunk, and how far it goes back and forward
+    head: float = 1.0       # the head's size against Blue's
+    hover: float = 0.0      # how far off the ground it floats
 
     @property
     def hip(self):
         return self.thigh + self.shin + self.ankle
+
+    def same_bones(self, other):
+        return all(getattr(self, k) == getattr(other, k) for k in ("waist", "neck", "shoulder", "upper", "fore", "hand", "leg_x", "thigh", "shin", "ankle", "hover"))
 
     @property
     def arm(self):
@@ -79,7 +86,20 @@ class Body:
 STANDARD = Body("standard", waist=0.20, neck=0.35, shoulder=(0.325, 0.30, 0.025), upper=0.25, fore=0.15, hand=0.10,
                 leg_x=0.15, thigh=0.25, shin=0.20, ankle=0.10, foot=(-0.10, 0.20))
 STOUT = Body("stout", waist=0.15, neck=0.30, shoulder=(0.40, 0.25, 0.05), upper=0.25, fore=0.15, hand=0.10,
-             leg_x=0.175, thigh=0.15, shin=0.10, ankle=0.10, foot=(-0.15, 0.25), face=(0.0, -0.05), leg=0.15)
+             leg_x=0.175, thigh=0.15, shin=0.10, ankle=0.10, foot=(-0.15, 0.25), face=(0.0, -0.05), leg=0.15, arm_half=0.10, trunk=(0.30, 0.20, 0.20))
+SLIM = Body("slim", waist=0.20, neck=0.35, shoulder=(0.275, 0.30, 0.0), upper=0.25, fore=0.20, hand=0.10,
+            leg_x=0.10, thigh=0.30, shin=0.25, ankle=0.10, foot=(-0.10, 0.20), leg=0.075, trunk=(0.20, 0.15, 0.15), front=-0.05)
+SMALL = Body("small", waist=0.15, neck=0.25, shoulder=(0.275, 0.20, 0.0), upper=0.20, fore=0.15, hand=0.10,
+             leg_x=0.10, thigh=0.10, shin=0.10, ankle=0.10, foot=(-0.10, 0.20), trunk=(0.20, 0.15, 0.15), front=-0.05)
+BIG = Body("big", waist=0.25, neck=0.40, shoulder=(0.525, 0.325, 0.0), upper=0.35, fore=0.25, hand=0.15,
+           leg_x=0.20, thigh=0.30, shin=0.25, ankle=0.15, foot=(-0.15, 0.30), leg=0.15, arm_half=0.125, trunk=(0.40, 0.25, 0.25), front=0.05)
+GIANT = Body("giant", waist=0.30, neck=0.50, shoulder=(0.60, 0.40, 0.0), upper=0.45, fore=0.30, hand=0.15,
+             leg_x=0.225, thigh=0.40, shin=0.35, ankle=0.15, foot=(-0.20, 0.35), leg=0.175, arm_half=0.15, trunk=(0.45, 0.25, 0.30), front=0.10)
+# half the small one, in blocks half the size, in the air
+TINY = Body("tiny", waist=0.075, neck=0.125, shoulder=(0.1375, 0.10, 0.0), upper=0.10, fore=0.075, hand=0.05,
+            leg_x=0.05, thigh=0.05, shin=0.05, ankle=0.05, foot=(-0.05, 0.10), leg=0.05, arm_half=0.0375, trunk=(0.10, 0.075, 0.075), front=-0.125, face=(0.0, 0.0), head=0.5, hover=0.65)
+BODIES = {b.name: b for b in (STANDARD, STOUT, SLIM, SMALL, BIG, GIANT, TINY)}
+HEAD_BOX = ((-0.35, -0.1, -0.3), (0.35, 0.5, 0.3))
 
 REST = {"hip": (0, 0, 0), "chest": (0, 0, 0), "head": (0, 0, 0), "off": (0, 0, 0), "yaw": 0, "jump": 0, "tail": 0, "share": 0,
         "R": (0.38, 0.03, 0.08), "L": (0.38, 0.03, 0.08), "Rp": (0.4, -0.6, -1), "Lp": (0.4, -0.6, -1),
@@ -216,7 +236,7 @@ def solve(body, p, missed=None, raised=0.0):
         on, low_ = y * body.torso / B.torso - body.waist, body.shoulder[1] - (B.shoulder[1] + B.waist - y) * body.arm / B.arm
         chest = np.array([sign * o * arms, on + (low_ - on) * side, z + body.front * (1 - side)])
         o, y, z = p[s + "H"]
-        face = np.array([0.0, body.neck, 0.0]) + out["Head"] @ np.array([sign * o, y + body.face[0], z + body.face[1]])
+        face = np.array([0.0, body.neck, 0.0]) + out["Head"] @ np.array([sign * o * body.head, y * body.head + body.face[0], z * body.head + body.face[1]])
         to = chest + (face - chest) * p[s + "on"] - np.array([sign * body.shoulder[0], *body.shoulder[1:]])
         o, y, z = p[s + "p"]
         up, low = limb(to, body.upper, body.fore + body.hand, np.array([sign * o, y, z]), False)
@@ -235,19 +255,19 @@ def solve(body, p, missed=None, raised=0.0):
 
 def corners(body):
     """Each part's box, in its own joint's space: what must not go through the floor."""
-    x, back, front = body.leg, *body.foot
-    box = {"Hips": ((-body.shoulder[0] + 0.075, 0, -0.15), (body.shoulder[0] - 0.075, body.waist, 0.2)), "Chest": ((-body.shoulder[0] + 0.075, 0, -0.15), (body.shoulder[0] - 0.075, body.neck, 0.2)),
-           "Head": ((-0.35, -0.1, -0.3), (0.35, 0.55, 0.3))}
+    x, (back, front), a, (w, deep, out) = body.leg, body.foot, body.arm_half, body.trunk
+    k = body.head
+    box = {"Hips": ((-w, 0, -deep), (w, body.waist, out)), "Chest": ((-w, 0, -deep), (w, body.neck, out)), "Head": ((-0.35 * k, -0.1 * k, -0.3 * k), (0.35 * k, 0.55 * k, 0.3 * k))}
     for s in "LR":
-        box |= {f"UpperArm_{s}": ((-0.075, -body.upper, -0.075), (0.075, 0.05, 0.075)), f"LowerArm_{s}": ((-0.075, -body.fore, -0.075), (0.075, 0, 0.075)), f"Hand_{s}": ((-0.075, -body.hand, -0.075), (0.075, 0, 0.075)),
+        box |= {f"UpperArm_{s}": ((-a, -body.upper, -a), (a, 0.05 * k, a)), f"LowerArm_{s}": ((-a, -body.fore, -a), (a, 0, a)), f"Hand_{s}": ((-a, -body.hand, -a), (a, 0, a)),
                 f"UpperLeg_{s}": ((-x, -body.thigh, -x), (x, 0, x)), f"LowerLeg_{s}": ((-x, -body.shin, -x), (x, 0, x)), f"Foot_{s}": ((-x, -body.ankle, back), (x, 0, front))}
     return {n: np.array([[(a, b)[i][0], (a, b)[j][1], (a, b)[k][2]] for i in (0, 1) for j in (0, 1) for k in (0, 1)]) for n, (a, b) in box.items()}
 
 
-def settle(body, turns, at):
-    """How high the lowest part of the body is."""
+def settle(body, turns, at, parts=None):
+    """How high the lowest part of the body is, or of some `parts` of it."""
     places, box, world = body.places(), corners(body), {}
     for n in JOINTS:
         r, o = world.get(PARENT[n], (np.eye(3), np.zeros(3)))
         world[n] = (r @ turns[n], np.array(at) if n == "Hips" else o + r @ np.array(places[n]))
-    return min(float((box[n] @ r.T + o)[:, 1].min()) for n, (r, o) in world.items())
+    return min(float((box[n] @ world[n][0].T + world[n][1])[:, 1].min()) for n in parts or JOINTS)
