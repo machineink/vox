@@ -8,7 +8,7 @@ game runs on the desktop and in a browser tab.
 
 ![The yard on the planet Home, seen from above](docs/screenshots/above.png)
 
-The latest version is **0.9.3** ([release notes](docs/releases/0.9.3.md)). Vox is in alpha:
+The latest version is **0.10.0** ([release notes](docs/releases/0.10.0.md)). Vox is in alpha:
 expect rough edges.
 
 ## What you can do
@@ -19,7 +19,7 @@ expect rough edges.
   wildlife. Ember, Lumen, the Moon, the Dark Sea and an orbital station are a doorway away.
 - **Take a quest.** The Warden in the yard sends you into a generated crypt. Fight its monsters and
   the Crypt Lord in real time, pick up loot, and come back to be paid.
-- **Be someone.** 41 characters, with outfits, hats and things to hold that any of them can wear.
+- **Be someone.** 71 characters, from cats to dwarves, elves and giants, with outfits, hats and things to hold that any of them can wear.
 - **Play with friends.** Nearby and party voice, friends, groups, raid parties and invite links.
 - **Make your own worlds.** Edit a running world in the browser, script it in Luau, add content
   packs, and link worlds with doorways.

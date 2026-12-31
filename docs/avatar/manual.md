@@ -999,6 +999,45 @@ Rebuild any of these with `python3 tools/assets/build_animals.py`, `python3 tool
 or `python3 tools/assets/build_cats.py` (add names, e.g. `roasted_cook` or `cat_chef`, to rebuild just
 those). Outfits, colours, props and poses are all plain Python in those three files.
 
+### The races
+
+Built by `python3 tools/assets/build_races.py` from `tools/assets/humanoid/races.py` ([humanoids.md](../design/humanoids.md)).
+Each has the 89 shared clips fitted to its body, and one of its own. The names come from the race tables of old MUDs; the
+looks are ours. The sprite and the pixie are always off the ground.
+
+| Name | Model | Body | Own clip | Looks |
+| --- | --- | --- | --- | --- |
+| Dwarf | `dwarf.glb` | stout | Raise a mug | A dwarf: broad, short in the leg, long in the arm, and mostly red beard. Green tunic, wide belt, studded bracers, iron-toed boots. |
+| Hill dwarf | `hill_dwarf.glb` | stout | Swing a pick | A hill dwarf in a miner's iron cap: straw-blond beard in two braids, a rust-red tunic and a wide belt. |
+| Deep dwarf | `deep_dwarf.glb` | stout | Listen to the stone | A deep dwarf from far under the hills: ash-grey skin, a white beard, dark steel and pale blue studs. |
+| Elf | `elf.glb` | slim | Draw a bow | A wood elf: long pointed ears, honey-blond hair, a green tunic with gold edging and soft boots. |
+| High elf | `high_elf.glb` | slim | Call the starlight | A high elf: silver hair to the shoulders, a gold circlet with a blue stone, white robes and a blue cloak. |
+| Dark elf | `dark_elf.glb` | slim | Two knives | A dark elf: dusk-violet skin, white hair, black leather laced with purple. |
+| Sea elf | `sea_elf.glb` | slim | Ride the wave | A sea elf: green-blue skin, weed-green hair with a crest, and fins at the wrists and calves. |
+| Halfling | `halfling.glb` | small | Second breakfast | A halfling: curly brown hair, bare hairy feet, a mustard waistcoat with brass buttons and rolled-up trousers. |
+| Gnome | `gnome.glb` | small | Tinker | A gnome: a tall red cap, a white beard, a big nose and a blue smock belted at the middle. |
+| Goblin | `goblin.glb` | small | Cackle | A goblin: moss-green, huge ears, a long nose, a scrap of black hair and a patched leather jerkin with one iron shoulder. |
+| Kobold | `kobold.glb` | small | Sniff out a trap | A kobold: rust-red scales, a snout, two small horns, a crest down its back, a long tail and a green neckerchief. |
+| Pixie | `pixie.glb` | tiny | Loop the loop | A pixie the size of a boot: pink hair with a flower in it, a leaf dress and clear blue wings. Always off the ground. |
+| Sprite | `sprite.glb` | tiny | Flicker | A night sprite: sky-blue, white hair, two glowing feelers and firefly-yellow wings. Always off the ground. |
+| Human | `human.glb` | standard | At the ready | A traveller: brown hair, a red wool tunic, leather bracers and boots that have seen some road. |
+| Half-elf | `half_elf.glb` | standard | Scout ahead | A half-elf: short pointed ears, auburn hair, a teal tunic and a brown travelling cloak. |
+| Vampire | `vampire.glb` | standard | Cape sweep | A vampire: chalk-pale, a widow's peak, two small fangs, evening dress and a red-lined black cape with a high collar. |
+| Satyr | `satyr.glb` | standard | Play the pipes | A satyr: ridged horns, a pointed beard, shaggy goat's legs and dark hooves, and a strap for his pipes. |
+| Lizardfolk | `lizardfolk.glb` | standard | Bask | One of the lizardfolk: green scales, a long jaw, an orange crest, bone shoulder plates and a heavy tail. |
+| Birdfolk | `birdfolk.glb` | standard | Display | One of the birdfolk: slate-blue feathers, a hooked yellow beak, a red crest and flight feathers down the arms. |
+| Demon | `demon.glb` | standard | Flame up | A demon: ember-red, long dark horns, black plate on the shoulders, a glowing mark on the chest and a barbed tail. |
+| Skeleton | `skeleton.glb` | standard | Rattle | A skeleton: bare ribs, thin limbs, deep eye sockets and a rag for decency. |
+| Skeleton archer | `skeleton_archer.glb` | standard | Nock an arrow | A skeleton with a bow arm: a moss-green hood, a quiver of arrows and one leather bracer. |
+| Crypt Lord | `crypt_lord.glb` | standard | Rise again | The lord of the crypt: a crowned skeleton in a gold-hemmed purple mantle and iron shoulders, with cold green fire in his eyes. |
+| Orc | `orc.glb` | big | War cry | An orc: grey-green, heavy jaw and tusks, a black crest of hair, studded leather and iron shoulders. |
+| Ogre | `ogre.glb` | big | Belly drum | An ogre: a great belly, one tuft of hair, a flat brow and a hide kilt with a strap over the shoulder. |
+| Troll | `troll.glb` | big | Stone smash | A troll: stone-grey hide, moss on its back and head, a long nose, and arms that nearly touch the floor. |
+| Minotaur | `minotaur.glb` | big | Paw the ground | A minotaur: a bull's head with wide horns and a gold ring, a red kilt, gold wristbands and hooves. |
+| Gnoll | `gnoll.glb` | big | Laugh at the moon | A gnoll: spotted hyena's fur, a dark mane, round ears, a long muzzle and a hide kilt. |
+| Frost giant | `frost_giant.glb` | giant | Cold breath | A frost giant: ice-blue skin, a white beard, a crown of icicles and white fur at the shoulders. |
+| Fire giant | `fire_giant.glb` | giant | Stoke the fire | A fire giant: skin like cooling rock with embers showing through, and a beard and hair of flame. |
+
 ### The rig (`assets/models/variants/rig.glb`)
 
 Grey boxes for a body, with the shared joints, face parts and 89 clips. `build_animals.py`, `build_roasted.py`
