@@ -51,8 +51,9 @@ parts at the new joints and carries the clips over as each file is written:
 
 The protocol went to 23 with this, because a pose names a character's parts by number.
 
-A pack made for the first rig still loads. An item on `LowerArm_R` stays on the forearm and does not follow the wrist; an
-item on `Hips` does not bend with the chest; an emote moves only the joints whose place in the skeleton has not changed.
+A pack's character or emote made for the first rig is refused with a reason (`vox-dist` checks where each joint hangs):
+it would load and then hardly move. A worn item still loads. One on `LowerArm_R` does not follow the wrist, and one on
+`Hips` does not bend with the chest. Items may also hang on `Hold_L`, `Hold_R`, `Hip_L`, `Hip_R` and `Back`.
 
 ## The races
 
