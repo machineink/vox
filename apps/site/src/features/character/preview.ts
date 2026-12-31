@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { Slot } from "../../api/types";
-import { OUTFIT_JOINTS, outfitFile, shapeFor, type Shape } from "./outfit";
+import { OUTFIT_JOINTS, hangsOn, outfitFile, shapeFor, type Shape } from "./outfit";
 
 export interface HeadFit {
   top: number;
@@ -130,7 +130,8 @@ export class Preview {
     const fit = this.fits[file] ?? DEFAULT_FIT;
     const headScale = Math.min(1.35, Math.max(0.85, fit.width / 0.62));
     const head = body.getObjectByName("Head");
-    const hand = body.getObjectByName("Hand_R");
+    const hand = hangsOn(body, "Hand_R");
+    const brow = hangsOn(body, "Head");
     const hat = items.some((it) => it.slot === "hat");
     // a character with its own cap takes it off for a hat: its bare head is under it
     const bare = body.getObjectByName("Head_bare");
@@ -148,16 +149,16 @@ export class Preview {
       }
       const thing = it.g.scene.clone(true);
       castShadows(thing);
-      if (it.slot === "hat" && head) {
+      if (it.slot === "hat" && brow) {
         const top = bare?.visible && bareTop !== undefined ? bareTop : fit.top;
         thing.position.set(0, top - 0.01, 0);
         thing.scale.setScalar(headScale);
-        head.add(thing);
-      } else if (it.slot === "face" && head) {
+        brow.add(thing);
+      } else if (it.slot === "face" && brow) {
         const y = it.id === "moustache" ? fit.mouth_y + 0.06 : it.id === "clown" ? (fit.eye_y + fit.mouth_y) / 2 : fit.eye_y;
         thing.position.set(0, y, fit.front + 0.005);
         thing.scale.setScalar(headScale);
-        head.add(thing);
+        brow.add(thing);
       } else if (it.slot === "hand" && hand) {
         thing.position.set(0, -0.1, 0.05);
         hand.add(thing);
@@ -198,7 +199,7 @@ function attachOutfit(body: THREE.Object3D, outfit: GLTF) {
     const joint = OUTFIT_JOINTS[i];
     const scene = outfit.scenes[i];
     if (i === 1 || joint === undefined || !scene) continue;
-    const bone = body.getObjectByName(joint);
+    const bone = hangsOn(body, joint);
     if (!bone) continue;
     const part = scene.clone(true);
     part.position.set(0, 0, 0);

@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_animals as B  # noqa: E402
 import build_outfits as O  # noqa: E402
 from humanoid import carry  # noqa: E402
+from humanoid.body import BODIES  # noqa: E402
 
 ROOT = O.ROOT
 
@@ -34,7 +35,7 @@ def main():
     first_outfit = next(n for n, i in enumerate(listed) if i["file"].startswith("props/outfits/"))
     check(all(i["file"].startswith("props/outfits/") for i in listed[first_outfit:]), "an outfit item sits among the game's own")
     fit = json.loads((ROOT / "data/body_fit.json").read_text())
-    check(set(fit.values()) <= set(O.SHAPES), "body_fit.json names an unknown shape")
+    check(set(fit.values()) <= {*O.SHAPES, *BODIES}, "body_fit.json names an unknown shape")
     check(fit.get("capybara.glb") == "wide" and fit.get("peanut.glb") == "peanut" and fit.get("blue.glb") == "standard", "body_fit.json measured wrong")
     for oid, _, _, fn in O.OUTFITS:
         it = items.get(f"outfit_{oid}")

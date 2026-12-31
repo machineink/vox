@@ -253,9 +253,9 @@ def goblin():
     f = Figure(SMALL, skin, (118, 82, 52), (74, 58, 44), None, sleeves=False, belt=dark(LEATHER))
     f.paint("Chest", lambda x, y, z: x > 1 and y > 1, skin).paint("UpperArm_L", lambda *_: True, skin).paint("LowerLeg", lambda x, y, z: True, skin).paint("LowerArm", lambda x, y, z: y == -3, (160, 134, 96))
     f.coat((118, 82, 52), 0.25).shoulders(IRON, 1)
-    h = head(skin, top=8)
+    h = head(skin)
     nose(h, dark(skin, 0.88), 1, 2, 3, 2).box(-1, 1, 1, 2, 7, 9, dark(skin, 0.88))
-    h.box(-1, 1, 8, 11, -3, 2, (40, 36, 34))
+    h.box(-1, 1, 9, 12, -3, 2, (40, 36, 34))
     f.p["Head"] = tusks(ears(h, skin, long=6, y=3, up=0, thick=4), x=3, tall=1)
     return f, "Goblin", "A goblin: moss-green, huge ears, a long nose, a scrap of black hair and a patched leather jerkin with one iron shoulder."
 
@@ -265,11 +265,11 @@ def kobold():
     f = Figure(SMALL, skin, None, None, None, belt=dark(LEATHER))
     f.coat(skin, 0.22).front("Chest", lambda x, y: abs(x + 0.5) < 3, belly).front("Hips", lambda x, y: abs(x + 0.5) < 3 and y > 1, belly)
     f.p["Chest"].box(-4, 4, 4, 5, -3, 3, (90, 104, 60)).box(-4, 4, 3, 4, 2, 4, (90, 104, 60))
-    h = head(skin, top=8)
+    h = head(skin)
     h.box(-3, 3, -2, 2, 6, 10, skin).box(-3, 3, -2, 0, 6, 10, belly).box(-2, -1, 2, 3, 8, 9, dark(skin, 0.6)).box(1, 2, 2, 3, 8, 9, dark(skin, 0.6))
-    horns(h, BONE, 3, 8, 3, 0, -3)
+    horns(h, BONE, 3, 9, 3, 0, -3)
     for i in range(5):
-        h.box(-1, 1, 8 - (i > 3), 9, 4 - 2 * i, 5 - 2 * i, (222, 120, 60))
+        h.box(-1, 1, 9 - (i > 3), 10, 4 - 2 * i, 5 - 2 * i, (222, 120, 60))
     f.p["Head"] = h
     f.mouth = (0, -0.04, 0.20)
     return f.tail(skin, 7), "Kobold", "A kobold: rust-red scales, a snout, two small horns, a crest down its back, a long tail and a green neckerchief."
@@ -419,6 +419,34 @@ def skeleton():
     return f, "Skeleton", "A skeleton: bare ribs, thin limbs, deep eye sockets and a rag for decency."
 
 
+def skeleton_archer():
+    f, *_ = skeleton()
+    hood = (74, 86, 60)
+    f.p["Head"].box(-8, 8, 8, 11, -7, 5, hood).box(-8, -7, -1, 9, -7, 5, hood).box(7, 8, -1, 9, -7, 5, hood).box(-8, 8, -1, 9, -8, -6, hood)
+    f.p["Head"].bevel(-8, 8, -1, 11, -8, 5, "top")
+    f.p["Chest"].box(-5, 5, 5, 7, -4, 4, hood).box(1, 4, -2, 8, -7, -4, LEATHER)
+    for x in (1, 2, 3):
+        f.p["Chest"].box(x, x + 1, 8, 10 + x % 2, -6, -5, (226, 214, 190))                     # arrows in a quiver
+    f.paint("LowerArm_L", lambda x, y, z: True, LEATHER)
+    return f, "Skeleton archer", "A skeleton with a bow arm: a moss-green hood, a quiver of arrows and one leather bracer."
+
+
+def crypt_lord():
+    f, *_ = skeleton()
+    robe, trim = (76, 40, 96), GOLD
+    f.p["Chest"].box(-6, 6, 4, 8, -4, 5, robe).box(-6, 6, 4, 5, -4, 5, trim).box(-6, 6, -4, 5, -5, -3, robe).box(-6, 6, -4, -3, -5, -3, trim)
+    f.p["Hips"].box(-5, 5, 0, 3, -3, 4, robe).box(-2, 2, -5, 1, 4, 5, robe).box(-2, 2, -5, -4, 4, 5, trim)
+    f.shoulders(IRON, 3)
+    h = f.p["Head"]
+    h.box(-7, 7, 9, 11, -6, 6, trim).cut(-5, 5, 10, 11, -4, 4)
+    for x in (-7, -4, -1, 2, 5):
+        h.box(x, x + 2, 11, 13 + (x == -1), 4, 6, trim)
+    h.box(-1, 1, 10, 11, 6, 7, (90, 220, 170))
+    for x0 in (-5, 1):
+        h.box(x0 + 1, x0 + 3, 4, 6, 4, 5, (90, 220, 170))                                      # cold fire far back in the sockets
+    return f, "Crypt Lord", "The lord of the crypt: a crowned skeleton in a gold-hemmed purple mantle and iron shoulders, with cold green fire in his eyes."
+
+
 def brute(body, skin, top, legs, boots, **k):
     f = Figure(body, skin, top, legs, boots, sleeves=False, **k)
     return f
@@ -537,4 +565,4 @@ def fire_giant():
 
 # id -> its maker, its pose and what it is called
 ALL = {f.__name__: f for f in (dwarf, hill_dwarf, deep_dwarf, elf, high_elf, dark_elf, sea_elf, halfling, gnome, goblin, kobold, pixie, sprite,
-                               human, half_elf, vampire, satyr, lizardfolk, birdfolk, demon, skeleton, orc, ogre, troll, minotaur, gnoll, frost_giant, fire_giant)}
+                               human, half_elf, vampire, satyr, lizardfolk, birdfolk, demon, skeleton, skeleton_archer, crypt_lord, orc, ogre, troll, minotaur, gnoll, frost_giant, fire_giant)}

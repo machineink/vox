@@ -245,7 +245,7 @@ pub fn dress_remotes(
         let bare_top = wardrobe.bare.get(file).copied();
         let shape = wardrobe.shape_of(&r.model);
         for p in plan(&w.0, shape, &fit, bare_top, bones.contains_key("Head_bare"), &wardrobe.items) {
-            let Some(&parent) = bones.get(&p.parent) else { continue };
+            let Some(parent) = crate::wardrobe::hangs_on(&bones, &p.parent) else { continue };
             let scene = assets.load(GltfAssetLabel::Scene(p.scene).from_asset(p.asset));
             commands
                 .spawn((WorldAssetRoot(scene), Transform::from_translation(p.at).with_scale(Vec3::splat(p.scale)), ChildOf(parent)))

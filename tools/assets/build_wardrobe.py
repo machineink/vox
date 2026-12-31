@@ -16,6 +16,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_animals as B
+from humanoid.races import ALL as RACES  # noqa: E402
 from build_animals import Vox, WHITE, BLACK
 from build_roasted import write_prop
 
@@ -270,6 +271,10 @@ def head_fit(path):
     tops = sorted(cols.values(), reverse=True)
     need = max(6, int(len(tops) * 0.2))
     top = tops[min(need, len(tops)) - 1] if tops else 0.6
+    # a head of another size has its hats hung on a node that size, and is measured in that node's space
+    own = next((n.get("scale", [1])[0] for n in nodes if n.get("name") == "Fit_Head"), 1.0)
+    top, xs, front = top / own, [x / own for x in xs], front / own
+    eye_y, mouth_y, eye_z = (v / own if v is not None else None for v in (eye_y, mouth_y, eye_z))
     return {"top": round(float(top), 3), "width": round(float(xs[1] - xs[0]), 3), "front": round(float(eye_z if eye_z is not None else front), 3),
             "eye_y": round(eye_y if eye_y is not None else top * 0.55, 3), "mouth_y": round(mouth_y if mouth_y is not None else top * 0.25, 3)}
 
@@ -288,6 +293,8 @@ def main():
     for p in sorted((ROOT / "assets/models").glob("*.glb")):
         try:
             fit[p.name] = head_fit(p)
+            if p.stem in RACES:                                 # (ears and horns are not what a hat is made for)
+                fit[p.name]["width"] = {"slim": 0.66, "small": 0.66, "tiny": 0.66}.get(RACES[p.stem]()[0].body.name, 0.76)
         except StopIteration:
             pass
     (ROOT / "data/head_fit.json").write_text(json.dumps(fit, indent=1) + "\n")

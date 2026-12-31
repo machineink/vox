@@ -285,5 +285,215 @@
   "front": 0.306,
   "eye_y": 0.25,
   "mouth_y": 0.04
+ },
+ "dwarf.glb": {
+  "top": 0.5,
+  "width": 0.76,
+  "front": 0.256,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "hill_dwarf.glb": {
+  "top": 0.55,
+  "width": 0.76,
+  "front": 0.256,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "deep_dwarf.glb": {
+  "top": 0.5,
+  "width": 0.76,
+  "front": 0.256,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "elf.glb": {
+  "top": 0.5,
+  "width": 0.66,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "high_elf.glb": {
+  "top": 0.5,
+  "width": 0.66,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "dark_elf.glb": {
+  "top": 0.5,
+  "width": 0.66,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "sea_elf.glb": {
+  "top": 0.5,
+  "width": 0.66,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "halfling.glb": {
+  "top": 0.55,
+  "width": 0.66,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "gnome.glb": {
+  "top": 0.65,
+  "width": 0.66,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "goblin.glb": {
+  "top": 0.45,
+  "width": 0.66,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "kobold.glb": {
+  "top": 0.5,
+  "width": 0.66,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.03
+ },
+ "pixie.glb": {
+  "top": 0.55,
+  "width": 0.66,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "sprite.glb": {
+  "top": 0.55,
+  "width": 0.66,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "human.glb": {
+  "top": 0.55,
+  "width": 0.76,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "half_elf.glb": {
+  "top": 0.55,
+  "width": 0.76,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "vampire.glb": {
+  "top": 0.55,
+  "width": 0.76,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "satyr.glb": {
+  "top": 0.55,
+  "width": 0.76,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "lizardfolk.glb": {
+  "top": 0.45,
+  "width": 0.76,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.03
+ },
+ "birdfolk.glb": {
+  "top": 0.5,
+  "width": 0.76,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": -0.09
+ },
+ "demon.glb": {
+  "top": 0.5,
+  "width": 0.76,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "skeleton.glb": {
+  "top": 0.5,
+  "width": 0.76,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "skeleton_archer.glb": {
+  "top": 0.55,
+  "width": 0.76,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "crypt_lord.glb": {
+  "top": 0.65,
+  "width": 0.76,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "orc.glb": {
+  "top": 0.6,
+  "width": 0.76,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "ogre.glb": {
+  "top": 0.45,
+  "width": 0.76,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "troll.glb": {
+  "top": 0.55,
+  "width": 0.76,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "minotaur.glb": {
+  "top": 0.55,
+  "width": 0.76,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": -0.03
+ },
+ "gnoll.glb": {
+  "top": 0.6,
+  "width": 0.76,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.02
+ },
+ "frost_giant.glb": {
+  "top": 0.55,
+  "width": 0.76,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
+ },
+ "fire_giant.glb": {
+  "top": 0.6,
+  "width": 0.76,
+  "front": 0.306,
+  "eye_y": 0.25,
+  "mouth_y": 0.07
  }
 }

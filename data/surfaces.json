@@ -156,5 +156,99 @@
   "models/cat_wizard.glb": {
     "28262e": "hair",
     "54348c": "cloth"
+  },
+  "models/dark_elf.glb": {
+    "dadae1": "hair",
+    "ccccd3": "hair",
+    "2c2636": "cloth",
+    "221e2a": "cloth"
+  },
+  "models/deep_dwarf.glb": {
+    "a0a4b0": "hair",
+    "5c4e42": "cloth"
+  },
+  "models/dwarf.glb": {
+    "803618": "hair",
+    "5c4e42": "cloth"
+  },
+  "models/elf.glb": {
+    "c99f4e": "hair",
+    "bc9549": "hair",
+    "d6aa54": "stubble",
+    "48783e": "cloth",
+    "6a543a": "cloth"
+  },
+  "models/fire_giant.glb": {
+    "e16d1b": "hair",
+    "c86118": "hair",
+    "3c3032": "cloth",
+    "2e262a": "cloth"
+  },
+  "models/frost_giant.glb": {
+    "d4dbe2": "hair",
+    "5c7696": "cloth"
+  },
+  "models/gnoll.glb": {
+    "ba9258": "hair"
+  },
+  "models/gnome.glb": {
+    "bc2c28": "hair",
+    "3460a4": "cloth",
+    "5c4634": "cloth"
+  },
+  "models/half_elf.glb": {
+    "893a1f": "hair",
+    "a34526": "hair",
+    "3a6870": "cloth"
+  },
+  "models/halfling.glb": {
+    "673e20": "hair",
+    "9e6031": "hair",
+    "ece2c8": "cloth",
+    "6c5434": "cloth"
+  },
+  "models/high_elf.glb": {
+    "d4d6dd": "hair",
+    "c6c8cf": "hair",
+    "eceaf0": "cloth",
+    "969cbe": "cloth"
+  },
+  "models/hill_dwarf.glb": {
+    "70747e": "hair",
+    "5c4e42": "cloth"
+  },
+  "models/human.glb": {
+    "4e321f": "hair",
+    "5e3c26": "hair",
+    "962c2c": "cloth",
+    "4a4854": "cloth"
+  },
+  "models/minotaur.glb": {
+    "7c4f34": "hair",
+    "963028": "cloth"
+  },
+  "models/orc.glb": {
+    "201e1e": "hair",
+    "544236": "cloth",
+    "423832": "cloth"
+  },
+  "models/satyr.glb": {
+    "492f1c": "hair",
+    "3c2717": "hair",
+    "563822": "stubble",
+    "895a37": "cloth"
+  },
+  "models/sea_elf.glb": {
+    "257265": "hair",
+    "236b5f": "hair",
+    "287a6c": "stubble",
+    "246080": "cloth",
+    "1e4a68": "cloth"
+  },
+  "models/vampire.glb": {
+    "18161c": "hair",
+    "1d1a21": "hair",
+    "2c2630": "cloth",
+    "1e1a20": "cloth"
   }
 }

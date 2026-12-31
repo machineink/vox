@@ -7,6 +7,7 @@ import type { CastMember, Catalogue, Slot, WardrobeItem } from "./api";
 /** The groups the catalogue's characters are in, in the order the picker shows them. */
 export const GROUPS: [string, string][] = [
   ["Main", "Vox's own"],
+  ["Folk", "Folk of the realms"],
   ["Cast", "The cast"],
   ["Animals", "Animals"],
 ];

@@ -59,6 +59,32 @@ def shared(who):
     return out
 
 
+def fits(who):
+    """{joint: (place, scale)}: how clothes cut for the standard body sit on this one's joints. The game, the
+    launcher and the site hang them on a node of that shape (`Fit_<joint>`) where a character has one."""
+    B0 = body.STANDARD
+
+    def boxes(b):
+        w, back, front = b.trunk
+        a, l = b.arm_half, b.leg
+        out = {"Hips": ((-w, 0, -back), (w, b.waist, front)), "Chest": ((-w, 0, -back), (w, b.neck, front))}
+        for s in "LR":
+            out |= {f"UpperArm_{s}": ((-a, -b.upper, -a), (a, 0, a)), f"LowerArm_{s}": ((-a, -b.fore, -a), (a, 0, a)), f"Hand_{s}": ((-a, -b.hand, -a), (a, 0, a)),
+                    f"UpperLeg_{s}": ((-l, -b.thigh, -l), (l, 0, l)), f"LowerLeg_{s}": ((-l, -b.shin, -l), (l, 0, l)), f"Foot_{s}": ((-l, -b.ankle, b.foot[0]), (l, 0, b.foot[1]))}
+        return out
+    out = {}
+    if who.same_bones(B0) and who.trunk == B0.trunk:
+        return out
+    here = boxes(who)
+    for n, (lo, hi) in boxes(B0).items():
+        lo, hi, to, up = (np.array(v, float) for v in (lo, hi, *here[n]))
+        k = (up - to) / (hi - lo)
+        out[n] = ((to + up) / 2 - (lo + hi) / 2 * k, k)
+    if who.head != 1:
+        out["Head"] = (np.zeros(3), np.full(3, who.head))
+    return out
+
+
 def build(cid):
     """The .glb of one race, and what is said of it."""
     f, label, about = races.ALL[cid]()
@@ -105,6 +131,8 @@ def build(cid):
     def hang(name, parent, at, **more):
         node(name, parent, at, **more)
     carry.points(hang, who)
+    for n, (at, k3) in fits(who).items():
+        node(f"Fit_{n}", n, at, scale=[float(v) for v in k3])
     face_mouth = getattr(f, "mouth", (0, 0, 0))
     for n in j0["nodes"]:
         nm = n["name"]

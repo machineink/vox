@@ -73,13 +73,27 @@ pub fn load_bare() -> HashMap<String, f32> {
         .unwrap_or_default()
 }
 
-/// The body shape an outfit is fitted to (data/body_fit.json).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+/// The body a character has (data/body_fit.json). The first three are cuts of clothes on the standard
+/// bones. The rest have proportions of their own (docs/design/humanoids.md): they wear the standard cut,
+/// stretched to them by their model ([`hangs_on`]), and have social emotes of their own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum Shape {
     #[default]
     Standard,
     Wide,
     Peanut,
+    Stout,
+    Slim,
+    Small,
+    Tiny,
+    Big,
+    Giant,
+}
+
+/// Where something worn on `joint` hangs: the model's `Fit_<joint>`, which is shaped to turn what fits the
+/// standard body into what fits this one, or the joint itself on a character without one.
+pub fn hangs_on<T: Copy>(bones: &HashMap<String, T>, joint: &str) -> Option<T> {
+    bones.get(&format!("Fit_{joint}")).or_else(|| bones.get(joint)).copied()
 }
 
 impl Shape {
@@ -88,6 +102,12 @@ impl Shape {
             Shape::Standard => "standard",
             Shape::Wide => "wide",
             Shape::Peanut => "peanut",
+            Shape::Stout => "stout",
+            Shape::Slim => "slim",
+            Shape::Small => "small",
+            Shape::Tiny => "tiny",
+            Shape::Big => "big",
+            Shape::Giant => "giant",
         }
     }
 
@@ -96,6 +116,12 @@ impl Shape {
             "standard" => Some(Shape::Standard),
             "wide" => Some(Shape::Wide),
             "peanut" => Some(Shape::Peanut),
+            "stout" => Some(Shape::Stout),
+            "slim" => Some(Shape::Slim),
+            "small" => Some(Shape::Small),
+            "tiny" => Some(Shape::Tiny),
+            "big" => Some(Shape::Big),
+            "giant" => Some(Shape::Giant),
             _ => None,
         }
     }
@@ -272,7 +298,7 @@ mod tests {
 
     #[test]
     fn shape_names_round_trip() {
-        for sh in [Shape::Standard, Shape::Wide, Shape::Peanut] {
+        for sh in [Shape::Standard, Shape::Wide, Shape::Peanut, Shape::Stout, Shape::Slim, Shape::Small, Shape::Tiny, Shape::Big, Shape::Giant] {
             assert_eq!(Shape::parse(sh.name()), Some(sh));
         }
         assert_eq!(Shape::parse("huge"), None);

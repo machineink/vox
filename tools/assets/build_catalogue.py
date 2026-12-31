@@ -57,6 +57,17 @@ for _entry in build_cats.CATS:
     GROUPS[_spec["name"]] = "Animals"
     NAMES[_spec["name"]] = _spec["label"]
     ABOUT[_spec["name"]] = _spec["note"]
+# the races (tools/assets/humanoid/races.py)
+from humanoid import races  # noqa: E402
+
+for _id, _make in races.ALL.items():
+    _, NAMES[_id], ABOUT[_id] = _make()
+    GROUPS[_id] = "Folk"
+FAMILIES["dwarf"] = ("Dwarf", [("dwarf", "Dwarf"), ("hill_dwarf", "Hill dwarf"), ("deep_dwarf", "Deep dwarf")])
+FAMILIES["elf"] = ("Elf", [("elf", "Wood elf"), ("high_elf", "High elf"), ("dark_elf", "Dark elf"), ("sea_elf", "Sea elf"), ("half_elf", "Half-elf")])
+FAMILIES["giant"] = ("Giant", [("frost_giant", "Frost giant"), ("fire_giant", "Fire giant")])
+FAMILIES["skeleton"] = ("Skeleton", [("skeleton", "Skeleton"), ("skeleton_archer", "Archer"), ("crypt_lord", "Crypt Lord")])
+FAMILIES["fae"] = ("Pixie", [("pixie", "Pixie"), ("sprite", "Sprite")])
 # the cats differ by coat; their outfits are wearables now (build_outfits.py)
 FAMILIES["cat"] = ("Cat", [(e[0], "Classic" if e[0] == "cat" else build_cats.COAT_NAMES[e[3]]) for e in build_cats.CATS])
 FAMILY_OF = {cid: (fid, fname, outfit, i) for fid, (fname, members) in FAMILIES.items() for i, (cid, outfit) in enumerate(members)}
@@ -86,11 +97,11 @@ first = {c["family"]: c["group"] for c in chars if c.get("family") and FAMILY_OF
 for c in chars:
     if c.get("family"):
         c["group"] = first[c["family"]]
-order = {"Main": -1, "Cast": 0, "Roast": 1, "Animals": 2}
+order = {"Main": -1, "Folk": 0, "Cast": 1, "Roast": 2, "Animals": 3}
 # families stay together, in their own order, under the family's name
 chars.sort(key=lambda c: (c["id"] != MAIN, order[c["group"]], c.get("family_name", c["name"]), FAMILY_OF.get(c["id"], (0, 0, 0, 0))[3]))
 
-src = (ROOT / "bins/vox-avatar/src/character/wardrobe.rs").read_text()
+src = (ROOT / "bins/vox-stream/src/character/wardrobe.rs").read_text()
 body = src[src.index("pub const ITEMS"):]
 body = body[:body.index("];")]
 items = []

@@ -80,7 +80,7 @@ assets/models/*.glb
 
 # The social emotes' clips (crates/vox-world/src/socials.rs), added to every character. The list of
 # them beside it (socials.json) is built into the program.
-assets/emotes/socials.glb
+assets/emotes/*.glb
 
 # Props: the hats and held props that data/wardrobe.json names (the client puts them on a
 # character in bins/vox-client/src/lib.rs). The folder also holds the props that only Block
