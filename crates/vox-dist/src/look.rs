@@ -912,8 +912,9 @@ pub(crate) mod tests {
         let nod = emote("Head", "rotation", &[0.0, 1.0], &[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
         assert!(check_glb(&nod, GlbRole::Emote).is_ok());
         // the first rig's head hung on its hips (the same length, so the file's sizes still hold)
-        let old = |from: &str, to: &str| String::from_utf8_lossy(&nod).find(from).map(|i| [&nod[..i], to.as_bytes(), &nod[i + from.len()..]].concat()).unwrap();
-        assert!(text(&old(r#""Chest""#, r#""Belly""#)).contains("the joint Head hangs under Belly, not Chest"));
+        let old = |from: &str, to: &str| nod.windows(from.len()).position(|w| w == from.as_bytes()).map(|i| [&nod[..i], to.as_bytes(), &nod[i + from.len()..]].concat()).unwrap();
+        let said = text(&old(r#""Chest""#, r#""Belly""#));
+        assert!(said.contains("the joint Head hangs under Belly, not Chest"), "{said}");
         // and a joint under nothing is one no clip can find
         assert!(text(&old(r#""children":[0]"#, r#""children":[ ]"#)).contains("the joint Head hangs under nothing"));
     }
