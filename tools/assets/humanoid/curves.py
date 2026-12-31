@@ -25,16 +25,16 @@ def thin(ts, vs, off):
 
 def smooth(ts, vs, end, loop=False, turn=True):
     """A written track as a curve through its keys, easing through each and never past it, at 120 a second."""
-    ts, vs = np.asarray(ts, float), np.asarray(vs, float).copy()
+    ts, vs = np.array(ts, float), np.array(vs, float)
     if len(ts) < 3:
         return ts, vs
     if turn:
         for i in range(1, len(vs)):
             if vs[i] @ vs[i - 1] < 0:
                 vs[i] = -vs[i]
-    h = np.diff(ts)
-    keep = np.concatenate([h > 1e-5, [True]])
-    ts, vs = ts[keep], vs[keep]
+    # two keys at one moment are a snap: it stays one, a two-thousandth of a second long
+    for i in range(1, len(ts)):
+        ts[i] = max(ts[i], ts[i - 1] + 0.0005)
     h = np.diff(ts)
     d = np.diff(vs, axis=0) / h[:, None]
     # the slope at a key: none where the motion turns back, else between the slopes either side
@@ -48,7 +48,8 @@ def smooth(ts, vs, end, loop=False, turn=True):
         m[0] = m[-1] = np.where(a * b > 0, 2 * a * b / np.where(a + b == 0, 1, a + b), 0)
     else:
         m[0], m[-1] = d[0], d[-1]
-    t = np.unique(np.concatenate([times(end), ts]))
+    ts = np.round(ts, 5)
+    t = np.unique(np.concatenate([np.round(times(end), 5), ts]))
     t = t[(t >= ts[0]) & (t <= ts[-1])]
     k = np.clip(np.searchsorted(ts, t, "right") - 1, 0, len(ts) - 2)
     u, hk = ((t - ts[k]) / h[k])[:, None], h[k][:, None]

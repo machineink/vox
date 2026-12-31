@@ -1,39 +1,58 @@
 # Humanoids: one rig, many bodies, all the races
 
-Status: the trial is built (Blue and a dwarf) and is not in the shipped game. The owner asked on 2026-12-31
-for wrists, ankles and the rest, for a mark that says who is humanoid, and for all the races of SMAUG and other
-MUDs, to play and to meet.
+Status: all 41 characters are on the rig. The dwarf is a trial and cannot be chosen yet; the other races are not
+begun. The owner asked on 2026-12-31 for wrists, ankles and the rest, for a mark that says who is humanoid, and for
+all the races of SMAUG and other MUDs, to play and to meet.
 
-![Today's Blue, Blue on the new rig and a dwarf, doing the same moves](img/humanoid-trial.png)
+![The first Blue, Blue on the new rig and a dwarf, doing the same moves; the last row is an old and a new attack](img/humanoid-trial.png)
 
 ## The rig
 
-Fifteen joints; today's has ten. New ones are in bold.
+Fifteen joints; the first rig had ten. New ones have a star.
 
     Hips > Chest* > Head
            Chest* > UpperArm > LowerArm > Hand*      (each side)
     Hips > UpperLeg > LowerLeg > Foot*               (each side)        * new: chest, hands, feet
 
-- **No fingers.** Hands are small blocks. They change shape instead: palm, point, thumb, and later fist and grip.
+- **No fingers.** Hands are small blocks. They change shape instead: palm, point and thumb, and later fist and grip.
 - **Places to hold and wear things** have the same names on everyone: `Hold_L`, `Hold_R`, `Back`, `Hip_L`,
   `Hip_R`. A held thing points out along the hand's +Z.
 - `Tail`, wings and horns are extra parts, not other rigs.
 
 ## Marked, not guessed
 
-Each model says what it is, in its file: `"rig": "humanoid", "body": "stout"`. `rig` says which clips fit;
-`body` says which proportions, and so which cut of clothes. The game now guesses from a joint named `Hips`
-(`crates/vox-world/src/agents.rs`), which goes away. Humanoid means upright, with two arms and two legs. Blue is
-one. The animals keep their rigs: `quad`, `biped`, `flier`.
+Each model says what it is, in the `extras` of its `Character` node: `"rig": "humanoid", "body": "standard"`.
+`data/body_fit.json` lists the same characters with the cut of clothes that fits each (`standard`, `wide` or
+`peanut`), and that is what the game reads: a character in it is humanoid (`crates/vox-world/src/agents.rs`). A new body
+such as the dwarf's adds a cut. Humanoid means upright, with two arms and two legs. Blue is one. The animals keep their
+rigs: `quad`, `biped`, `flier`.
 
 ## One set of moves, every body
 
 A move says where hands and feet are on Blue. The solver (`tools/assets/humanoid/body.py`) finds the same place
-on another body: a hand on the face lands on that face, and a sole on the floor is flat on it. The builder then
-writes a set of clips per body type, about 1.5 MB for the 179 socials. A client loads only the sets it can see.
+on another body: a hand on the face lands on that face, and a sole on the floor is flat on it. The builder can then
+write a set of clips per body type. Today there is one, for the standard proportions all 41 have; its 179 socials are
+3.3 MB.
 
-The trial's builder measures this from the finished files. Over six clips on both bodies, no foot goes more than
-1 cm into the floor and one is always down; in the facepalm the hand touches the face.
+`python3 tools/assets/build_humanoid.py` builds the trial and fails if, over six clips on both bodies, a foot misses its
+place by 1 cm, goes 1 cm into the floor or floats 1 cm when it should be down, a kneeling knee is off the floor, or the
+middle of the hand is not over the face in the facepalm.
+
+## The 41 characters
+
+Their bodies are still written as ten parts and their older clips as ten joints. `tools/assets/humanoid/carry.py` cuts the
+parts at the new joints and carries the clips over as each file is written:
+
+- Legs and feet stay where they were, and hands where they were against the face. A bow is shared between the hips and
+  the chest, so the head moves by up to 8 cm. `python3 -m humanoid.compare <old models>` (from `tools/assets`) measures it.
+- Walk and Run keep their stride, with feet that roll at the ankle and no longer sink. Idle is new.
+- Every clip is smoothed to 120 poses a second (`curves.py`), keeping only the keys a straight line would miss.
+- Clothes are cut at the same joints. Things held hang on the hand.
+
+The protocol went to 23 with this, because a pose names a character's parts by number.
+
+A pack made for the first rig still loads. An item on `LowerArm_R` stays on the forearm and does not follow the wrist; an
+item on `Hips` does not bend with the chest; an emote moves only the joints whose place in the skeleton has not changed.
 
 ## The races
 
@@ -56,7 +75,8 @@ Three need a rig of their own, and come last: **centaur** (four legs under a che
 
 ### Names we should not use
 
-These come from one owner's books, games or films, so they get our own name and look, or are left out:
+Most of these belong to one owner's books, games or films. The rest are old words that one game is now known for. They
+get our own name and look, or are left out:
 
 | In the tables | Instead |
 | --- | --- |
@@ -74,7 +94,9 @@ Humans and the rest are invented people: the rule against real likenesses stands
 
 ## What a race is, in the game
 
-A look first: no strengths or weaknesses, so nobody has to pick a race to win.
+The owner settled both of these on 2026-12-31.
+
+**A look.** No strengths or weaknesses, so nobody has to pick a race to win.
 
 **Size.** Everyone who plays keeps one body for walking and being hit, 1.8 m tall, whatever they look like.
 Otherwise a pixie is hard to hit and a giant cannot use a door. Played looks stay between the pixie, who hovers
@@ -86,16 +108,18 @@ at face height, and 2.4 m. Those you meet have their real size.
   Short legs make it plainer. Fixing it means quicker, longer steps or a slower walk, and that is a choice about
   how the game feels.
 - A beard hides the chest, so what is worn there will not show on a dwarf.
-- The trial has six clips. Today's 65 shared body clips and each character's own have to be carried over; new
-  joints can rest at first.
+- The dwarf has six clips of his own. He needs the 65 shared ones fitted to his body.
+- Brows, mouths and eyes are the flat ones every character shares.
 
 ## Order
 
-1. The solver, the mark and the builder for real; raise the protocol, since poses name joints by number.
-2. Move the 41 characters over. Nothing should look worse; a picture of each, before and after.
-3. The stout set: the dwarf, playable and met, with clothes cut to fit.
-4. Then a body at a time: slim, big, small, bony for the Crypt, tiny, giant.
-5. Centaur, dragon and insect folk.
+1. Done: the solver, the mark, protocol 23, and the 41 characters moved over.
+2. The stout set: the dwarf, playable and met, with clothes cut to fit.
+3. Then a body at a time: slim, big, small, bony for the Crypt, tiny, giant.
+4. Centaur, dragon and insect folk.
+
+The look stays as it is: plain 5 cm blocks. A finer, bump-mapped look was tried on Blue and the dwarf on 2026-12-31 and
+the owner chose to keep the old one for now. It is on the branch `fine-models`.
 
 ## Try it
 

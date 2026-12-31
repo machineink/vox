@@ -255,7 +255,7 @@ pub fn swap_heads(
     }
 }
 
-/// The host's right forearm (tagged when the character loads).
+/// The host's right hand (tagged when the character loads).
 #[derive(Component)]
 pub struct HostHand;
 

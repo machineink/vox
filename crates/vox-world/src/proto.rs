@@ -13,7 +13,8 @@
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-pub const VERSION: u16 = 1;
+/// 2: characters have fifteen joints, so the numbers mean other parts.
+pub const VERSION: u16 = 2;
 /// First byte: may be skipped for a slow viewer (the relay's `DROPPABLE`).
 pub const DROPPABLE: u8 = 0;
 /// First byte: every receiver must get it (the relay's `RELIABLE`).

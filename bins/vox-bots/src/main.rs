@@ -53,7 +53,7 @@ between players. With authoritative the bots take every Moved, so the figure the
 /// The seed of the key the in-process world takes sign-ins from. It opens only that world.
 const KEY_SEED: [u8; 32] = [0xB0; 32];
 /// The size of a real client's pose blob (`Placed` plus the packed skeleton), in bytes.
-const POSE_BLOB_LEN: usize = 233;
+const POSE_BLOB_LEN: usize = 247;
 /// The client's pose rate (`proto::POSE_HZ`) as a tick length.
 const POSE_EVERY: Duration = Duration::from_millis(33);
 /// How fast a bot walks, in metres a second, and how often it picks a new heading, in seconds.

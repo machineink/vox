@@ -11,6 +11,10 @@
 
 ### The rig and the body shapes
 
+> Since 2026-12-31 characters have fifteen joints ([humanoids.md](humanoids.md)). An outfit has a scene for each, in the order
+> of `ORDER` in `tools/assets/humanoid/carry.py`: the ten below first, then `Chest`, `Hand_L`, `Hand_R`, `Foot_L`, `Foot_R`.
+> A held thing hangs on `Hand_R`. The rest of this survey describes the rig as it was.
+
 Every player character is rigid voxel parts on one rig (`tools/assets/build_animals.py`,
 `JOINTS`): `Character > Rig > Hips > Head, UpperArm_L/R > LowerArm_L/R, UpperLeg_L/R >
 LowerLeg_L/R`, with 5 cm voxels (`V = 0.05`). Each joint carries one mesh (no skinning: `skins` is

@@ -241,13 +241,13 @@ def carried(tracks, end, name=None):
     hips = tracks.get(("Hips", "rotation"))
     if hips is None or not any(abs(lean(q)) > 1 for q in hips[1]):
         return out
-    legs = [k for k in (("UpperLeg_L", "rotation"), ("UpperLeg_R", "rotation")) if k in tracks]
-    ts = np.unique(np.round(np.concatenate([curves.times(end), *(tracks[k][0] for k in [("Hips", "rotation"), *legs])]), 4))
+    legs = [("UpperLeg_L", "rotation"), ("UpperLeg_R", "rotation")]
+    ts = np.unique(np.round(np.concatenate([curves.times(end), *(tracks[k][0] for k in [("Hips", "rotation"), *legs] if k in tracks)]), 4))
     q = sample(hips, ts)
     share = np.array([bend(lean(v)) for v in q])
     out[("Hips", "rotation")] = (ts, mul(q, pitch_quat(-share)), False)
     out[("Chest", "rotation")] = (ts, pitch_quat(share), False)
-    # the legs do not notice
+    # the legs do not notice (one the clip leaves alone hangs straight)
     for k in legs:
-        out[k] = (ts, mul(pitch_quat(share), sample(tracks[k], ts)), False)
+        out[k] = (ts, mul(pitch_quat(share), sample(tracks[k], ts) if k in tracks else pitch_quat(np.zeros(len(ts)))), False)
     return out

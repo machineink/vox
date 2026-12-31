@@ -869,8 +869,9 @@ bends at the waist and counter-rotates the legs so the feet stay planted.
 All characters share one rig and one face kit, so every animation, face and prop works on all of
 them. None is based on a real person, except Pub, who agreed.
 
-**Rig.** `Character > Rig > Hips > Head, UpperArm_L > LowerArm_L, UpperArm_R > LowerArm_R,
-UpperLeg_L > LowerLeg_L, UpperLeg_R > LowerLeg_R`; each node's origin is its joint. 5 cm blocks,
+**Rig.** `Character > Rig > Hips > Chest > Head`; from the chest `UpperArm > LowerArm > Hand`, and from the hips
+`UpperLeg > LowerLeg > Foot`, each with `_L` and `_R`: fifteen joints ([humanoids.md](../design/humanoids.md)). Things
+are held at `Hold_L` and `Hold_R`. Each node's origin is its joint. 5 cm blocks,
 about 1.85 m tall, facing +Z. Swappable parts are children toggled by scale (0 hidden, 1 shown):
 8 eye shapes, 4 brow shapes, 11 mouth shapes, 3 hand shapes, plus face paint, horns and a hi-vis
 vest. All files pass the Khronos glTF validator with no errors or warnings.
@@ -1001,7 +1002,9 @@ those). Outfits, colours, props and poses are all plain Python in those three fi
 ### The rig (`assets/models/variants/rig.glb`)
 
 Grey boxes for a body, with the shared joints, face parts and 89 clips. `build_animals.py`, `build_roasted.py`
-and `build_cats.py` start from it. 
+and `build_cats.py` start from it. It still has the ten joints of the first rig; the builders cut each body at the new
+joints and carry the clips over as they write a character (`tools/assets/humanoid/carry.py`).
+
 ### Props and effects (`assets/props/`, sources in `source/vox/props/`)
 
 Origin is the grip point for hand-held items and the base centre for set pieces.

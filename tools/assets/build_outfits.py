@@ -247,7 +247,7 @@ def measure(path):
         a = j["accessors"][j["meshes"][n["mesh"]]["primitives"][0]["attributes"]["POSITION"]]
         return round((a["max"][0] - a["min"][0]) / V)
 
-    leg, torso = width("UpperLeg_L"), width("Hips")
+    leg, torso = width("UpperLeg_L"), max(filter(None, (width("Hips"), width("Chest"))), default=None)
     if leg is None or torso is None:
         return None
     if leg < 3:

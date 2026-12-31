@@ -182,7 +182,7 @@ def main():
         if p.is_file() and p.name != "pack.json":
             b = p.read_bytes()
             files.append({"path": p.relative_to(OUT).as_posix(), "sha256": hashlib.sha256(b).hexdigest(), "size": len(b)})
-    manifest = {"schema": 2, "id": "vox-christmas", "version": "1.0.0", "name": "Christmas", "season": "christmas",
+    manifest = {"schema": 2, "id": "vox-christmas", "version": "2.0.0", "name": "Christmas", "season": "christmas",
                 "protocol": {"min": 23, "max": 23}, "files": files}
     (OUT / "pack.json").write_text(json.dumps(manifest, indent=1) + "\n")
     print(f"{len(items)} items, {len(emotes)} emotes, {len(files)} files in {OUT}")

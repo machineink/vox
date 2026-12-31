@@ -24,7 +24,7 @@ def report(name, body):
             t = end * k / 40
             p, missed = pose(t), {}
             solve(body, p, missed)
-            foot, hand = max(foot, missed["fR"], missed["fL"]), max(hand, *(missed[s] * p[s + "on"] for s in "RL"))
+            foot, hand = max(foot, missed.get("fR", 0), missed.get("fL", 0)), max(hand, *(missed[s] * p[s + "on"] for s in "RL"))
             w = m.world(clip, t)
             for s in "LR":
                 y = low(w, f"Foot_{s}")

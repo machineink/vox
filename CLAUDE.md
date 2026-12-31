@@ -393,6 +393,8 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
   planet of tiles wrapping east to west (generator layers, places, edits-only storage), the view
   across tile edges, planet weather with seasons and storms over local simulations, worlds as
   RON files, the Void renamed Limbo (the white place before you spawn), the fall landing on it.
+- [humanoids.md](docs/design/humanoids.md) (partly built): the fifteen-joint rig every character is on, bodies of other
+  proportions, and the races of SMAUG and other MUDs.
 - [animals.md](docs/design/animals.md) (proposed): the first agents are animals: the reference
   block game's 21 land and amphibious animals by function, under our own looks (fliers and
   swimmers later); a four-legged rig, ambient brains, biome spawning, items and the inventory,
