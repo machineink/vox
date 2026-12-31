@@ -1,6 +1,6 @@
 # Humanoids: one rig, many bodies, all the races
 
-Status: all 41 characters are on the rig. The dwarf is a trial and cannot be chosen yet; the other races are not
+Status: built. The first 41 characters and 30 of the MUDs' folk are on the rig. Centaurs, dragons and insect folk are not
 begun. The owner asked on 2026-12-31 for wrists, ankles and the rest, for a mark that says who is humanoid, and for
 all the races of SMAUG and other MUDs, to play and to meet.
 
@@ -22,17 +22,25 @@ Fifteen joints; the first rig had ten. New ones have a star.
 ## Marked, not guessed
 
 Each model says what it is, in the `extras` of its `Character` node: `"rig": "humanoid", "body": "standard"`.
-`data/body_fit.json` lists the same characters with the cut of clothes that fits each (`standard`, `wide` or
-`peanut`), and that is what the game reads: a character in it is humanoid (`crates/vox-world/src/agents.rs`). A new body
-such as the dwarf's adds a cut. Humanoid means upright, with two arms and two legs. Blue is one. The animals keep their
+`data/body_fit.json` lists the same characters with their bodies, and that is what the game reads: a character in it is
+humanoid (`crates/vox-world/src/agents.rs`). On the standard bones it says which cut of clothes fits (`standard`, `wide` or
+`peanut`); for the rest it names the body (`stout`, `slim`, `small`, `tiny`, `big`, `giant`). Humanoid means upright, with two arms and two legs. Blue is one. The animals keep their
 rigs: `quad`, `biped`, `flier`.
 
 ## One set of moves, every body
 
 A move says where hands and feet are on Blue. The solver (`tools/assets/humanoid/body.py`) finds the same place
-on another body: a hand on the face lands on that face, and a sole on the floor is flat on it. The builder can then
-write a set of clips per body type. Today there is one, for the standard proportions all 41 have; its 179 socials are
-3.3 MB.
+on another body: a hand on the face lands on that face, and a sole on the floor is flat on it.
+
+- **The social emotes** are solved for each body: `assets/emotes/socials_<body>.glb`, about 3 MB each. A client loads the
+  file of its own character's body, and of the bodies of those it meets who are run by the server. Other players need
+  none: their poses are sent.
+- **The 89 shared clips** were made for Blue. `tools/assets/humanoid/fit.py` works out where his hands and feet are and puts
+  them in the same place on the body. `python3 -m humanoid.check_races` (from `tools/assets`) measures it: nobody sinks more
+  than 5 cm lower than he does (the pixie, in the air, is not held to that), and hands at his face are within 10 cm of theirs.
+- **Clothes** are the standard cut, stretched. A model with another body has a `Fit_<joint>` node on each
+  joint, and on the head if that is another size, shaped to turn what fits the standard body into what fits this one, and clothes, hats and held things hang on it. The game, the launcher and
+  the site look for that node first. Armour or horns that are part of a race can poke through what it wears.
 
 `python3 tools/assets/build_humanoid.py` builds the trial and fails if, over six clips on both bodies, a foot misses its
 place by 1 cm, goes 1 cm into the floor or floats 1 cm when it should be down, a kneeling knee is off the floor, or the
@@ -60,16 +68,18 @@ it would load and then hardly move. A worn item still loads. One on `LowerArm_R`
 From the race tables of SMAUG 1.4a, SmaugFUSS, ROM, Anatolia, Moosehead, Envy, Greed, Lowlands, Magma,
 Luminari, DikuMUD III and others. As with the socials, only names are used, with no text, numbers or code.
 
-| Body | About | Races |
+| Body | Height | Races |
 | --- | --- | --- |
-| standard | 1.65 m | human, barbarian, half-elf, vampire, werewolf, demon, satyr, lizardfolk, birdfolk, gargoyle, mutant; and the animals we have |
-| slim (new) | 1.7 m | elf, high elf, grey elf, dark elf, sea elf |
-| stout (trial) | 1.3 m | dwarf, hill dwarf, deep dwarf, crystal dwarf, half-dwarf |
-| small (new) | 1.0 m | halfling, gnome, deep gnome, goblin, kobold, half-kobold, leprechaun, brownie |
-| tiny (new) | 0.6 m, hovering | pixie, sprite, faerie |
-| big (new) | 2.1 m | orc, half-orc, hobgoblin, gnoll, ogre, half-ogre, troll, half-troll, minotaur |
-| giant (new) | 2.4 m to play, larger to meet | giant, fire, frost, cloud and storm giant, titan |
-| bony (new) | 1.65 m | skeleton and other undead, to meet |
+| standard | 1.65 m | human, half-elf, vampire, satyr, lizardfolk, birdfolk, demon, skeleton, skeleton archer, Crypt Lord |
+| slim | 1.7 m | elf, high elf, dark elf, sea elf |
+| stout | 1.3 m | dwarf, hill dwarf, deep dwarf |
+| small | 1.15 m | halfling, gnome, goblin, kobold |
+| tiny | 0.55 m, hovering | pixie, sprite |
+| big | 2.0 m | orc, ogre, troll, minotaur, gnoll |
+| giant | 2.3 m | frost giant, fire giant |
+
+From the tables and not made yet: barbarian, werewolf, gargoyle, mutant, half-orc, half-ogre, half-troll, half-dwarf,
+half-kobold, crystal dwarf, grey elf, hobgoblin, leprechaun, brownie, faerie, cloud and storm giant, titan.
 
 Three need a rig of their own, and come last: **centaur** (four legs under a chest and arms), **dragon**, and an
 **insect folk** with four arms. The rest of the tables are beasts (bear, wolf, bat, spider), for the animal rigs.
@@ -101,23 +111,21 @@ The owner settled both of these on 2026-12-31.
 
 **Size.** Everyone who plays keeps one body for walking and being hit, 1.8 m tall, whatever they look like.
 Otherwise a pixie is hard to hit and a giant cannot use a door. Played looks stay between the pixie, who hovers
-at face height, and 2.4 m. Those you meet have their real size.
+at face height, and 2.3 m. The Crypt's skeletons, archers and lord are the first of them to meet.
 
 ## Known limits
 
 - **Feet slide when walking, as they do today.** The game walks at 4.5 m/s; the clip's feet cover about 1.6 m/s.
   Short legs make it plainer. Fixing it means quicker, longer steps or a slower walk, and that is a choice about
   how the game feels.
-- A beard hides the chest, so what is worn there will not show on a dwarf.
-- The dwarf has six clips of his own. He needs the 65 shared ones fitted to his body.
-- Brows, mouths and eyes are the flat ones every character shares.
+- A beard hides the chest, so what is worn there does not show on a dwarf.
+- Brows, mouths and eyes are the flat ones every character shares, so a skeleton has a lip-red mouth.
 
 ## Order
 
-1. Done: the solver, the mark, protocol 23, and the 41 characters moved over.
-2. The stout set: the dwarf, playable and met, with clothes cut to fit.
-3. Then a body at a time: slim, big, small, bony for the Crypt, tiny, giant.
-4. Centaur, dragon and insect folk.
+1. Done: the solver, the mark, protocol 23, the 41 characters, seven bodies and 30 of their folk.
+2. The rest of the tables, on the bodies there are.
+3. Centaur, dragon and insect folk, which need rigs of their own.
 
 The look stays as it is: plain 5 cm blocks. A finer, bump-mapped look was tried on Blue and the dwarf on 2026-12-31 and
 the owner chose to keep the old one for now. It is on the branch `fine-models`.

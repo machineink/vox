@@ -259,6 +259,10 @@ pub fn swap_heads(
 #[derive(Component)]
 pub struct HostHand;
 
+/// The node the host's hats and face pieces hang on, on a character whose head is another size.
+#[derive(Component)]
+pub struct HatPeg;
+
 #[derive(Component)]
 pub struct Worn {
     t0: f32,
@@ -470,6 +474,7 @@ pub fn update(
     assets: Res<AssetServer>,
     heads: Query<(Entity, &crate::Joint)>,
     hands: Query<(Entity, &GlobalTransform), With<HostHand>>,
+    pegs: Query<Entity, With<HatPeg>>,
     mut worn_q: Query<(&mut Worn, &mut Transform)>,
     mut commands: Commands,
 ) {
@@ -492,6 +497,8 @@ pub fn update(
         .iter()
         .find(|(_, j)| **j == crate::Joint::Head)
         .map(|(e, _)| e);
+    // on a head of another size, hats hang on a node of that size (build_races.py), which its fit is for
+    let head = pegs.iter().next().or(head);
     let hand = hands.iter().next().map(|(e, _)| e);
     let hand_rot = hands
         .iter()

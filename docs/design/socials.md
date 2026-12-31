@@ -19,7 +19,8 @@ the lists' text (`You bow deeply.`) is in the repository. Do not add it.
 
 ## How they work
 
-- `assets/emotes/socials.glb` is one file of clips on the shared rig, with no meshes. The client adds it to a
+- `assets/emotes/socials.glb` is one file of clips on the shared rig, with no meshes. Bodies of other proportions have
+  their own, `socials_<body>.glb` ([humanoids.md](humanoids.md)). The client adds it to a
   character's animation graph beside the model's own clips (`crates/vox-world/src/socials.rs`), as it does a
   pack's emotes. A new emote changes no model, and the 41 models do not each carry a copy.
 - `assets/emotes/socials.json`, built into the program, gives each emote's name, its group, whether it goes on

@@ -1,5 +1,5 @@
-//! The social emotes (docs/design/socials.md): bow, hug, roll about laughing. Their clips are in one
-//! file for the shared rig (`assets/emotes/socials.glb`, no meshes), added to a character's animation
+//! The social emotes (docs/design/socials.md): bow, hug, roll about laughing. Their clips are in
+//! files with no meshes, one for each body (`assets/emotes/socials.glb` for the first characters'), added to a character's animation
 //! graph beside the clips its own model has, so a new emote needs no change to any model. Others see
 //! them with no message of their own: your pose is streamed.
 //!
@@ -14,7 +14,9 @@ use std::{
 use bevy::{asset::LoadState, gltf::Gltf, prelude::*};
 use serde::Deserialize;
 
-/// The clip file, under `assets/`.
+use crate::wardrobe::Shape;
+
+/// The first characters' clip file, under `assets/`.
 const CLIPS: &str = "emotes/socials.glb";
 
 #[derive(Deserialize, Debug)]
@@ -80,39 +82,55 @@ pub fn loops(clip: &str) -> bool {
     catalogue().get(clip).is_some_and(|e| e.looped)
 }
 
-/// The clip file, once asked for.
+/// The clip files, once asked for: one for each body ([`Shape`]), as a hand at the mouth is elsewhere on a
+/// dwarf than on an elf.
 #[derive(Resource, Default)]
 pub struct Socials {
-    clips: Option<Handle<Gltf>>,
+    clips: HashMap<&'static str, Handle<Gltf>>,
+}
+
+/// The file of a body's clips. The first characters differ in their clothes only, and share one.
+fn file_of(shape: Shape) -> &'static str {
+    match shape {
+        Shape::Standard | Shape::Wide | Shape::Peanut => CLIPS,
+        Shape::Stout => "emotes/socials_stout.glb",
+        Shape::Slim => "emotes/socials_slim.glb",
+        Shape::Small => "emotes/socials_small.glb",
+        Shape::Tiny => "emotes/socials_tiny.glb",
+        Shape::Big => "emotes/socials_big.glb",
+        Shape::Giant => "emotes/socials_giant.glb",
+    }
 }
 
 impl Socials {
-    /// Whether the file has loaded or failed to (then the models' own clips are all there is).
-    pub fn settled(&self, assets: &AssetServer) -> bool {
-        self.clips.as_ref().is_none_or(|h| !matches!(assets.load_state(h), LoadState::NotLoaded | LoadState::Loading))
+    /// Starts loading a body's clips, if nobody has yet.
+    pub fn want(&mut self, shape: Shape, assets: &AssetServer) {
+        let file = file_of(shape);
+        self.clips.entry(file).or_insert_with(|| assets.load::<Gltf>(file));
     }
 
-    pub fn gltf<'a>(&self, gltfs: &'a Assets<Gltf>) -> Option<&'a Gltf> {
-        self.clips.as_ref().and_then(|h| gltfs.get(h))
+    /// Whether a body's file has loaded or failed to (then the models' own clips are all there is).
+    pub fn settled(&self, shape: Shape, assets: &AssetServer) -> bool {
+        self.clips.get(file_of(shape)).is_none_or(|h| !matches!(assets.load_state(h), LoadState::NotLoaded | LoadState::Loading))
     }
 
-    /// Adds every social emote to `graph` but those whose names are `taken`. Returns each one's name
-    /// and node.
-    pub fn add(&self, graph: &mut AnimationGraph, gltfs: &Assets<Gltf>, taken: &HashSet<String>) -> Vec<(String, AnimationNodeIndex)> {
-        let Some(gltf) = self.gltf(gltfs) else { return Vec::new() };
+    pub fn gltf<'a>(&self, shape: Shape, gltfs: &'a Assets<Gltf>) -> Option<&'a Gltf> {
+        self.clips.get(file_of(shape)).and_then(|h| gltfs.get(h))
+    }
+
+    /// Adds every social emote for a body to `graph` but those whose names are `taken`. Returns each one's
+    /// name and node.
+    pub fn add(&self, shape: Shape, graph: &mut AnimationGraph, gltfs: &Assets<Gltf>, taken: &HashSet<String>) -> Vec<(String, AnimationNodeIndex)> {
+        let Some(gltf) = self.gltf(shape, gltfs) else { return Vec::new() };
         crate::clips::add_clips(graph, gltf, |n| !taken.contains(n)).into_iter().map(|c| (c.name, c.node)).collect()
     }
-}
-
-fn load(mut s: ResMut<Socials>, assets: Res<AssetServer>) {
-    s.clips = Some(assets.load::<Gltf>(CLIPS));
 }
 
 pub struct SocialsPlugin;
 
 impl Plugin for SocialsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Socials>().add_systems(Startup, load);
+        app.init_resource::<Socials>();
     }
 }
 
@@ -176,6 +194,23 @@ mod tests {
             for p in &moved {
                 assert!(have.contains(p), "{m} has no {p}");
             }
+        }
+    }
+
+    #[test]
+    fn every_body_has_every_emote_and_a_character_to_play_it() {
+        let names = |j: &serde_json::Value| j["animations"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        let want = names(&json_of(&read(CLIPS)));
+        for (shape, m) in [(Shape::Stout, "dwarf"), (Shape::Slim, "elf"), (Shape::Small, "gnome"), (Shape::Tiny, "pixie"), (Shape::Big, "orc"), (Shape::Giant, "frost_giant")] {
+            let j = json_of(&read(file_of(shape)));
+            assert_eq!(names(&j), want, "{shape:?}");
+            let have = paths(&json_of(&read(&format!("models/{m}.glb"))));
+            for p in paths(&j).into_iter().filter(|p| !["/Tail", "/vest", "/paint", "/horns"].iter().any(|n| p.ends_with(n))) {
+                assert!(have.contains(&p), "{m} has no {p}");
+            }
+            assert_eq!(crate::wardrobe::load_shapes().get(&format!("{m}.glb")), Some(&shape), "{m}");
+            // clothes are hung on the body by its own fit
+            assert!(have.iter().any(|p| p.ends_with("/Chest/Fit_Chest")), "{m}");
         }
     }
 

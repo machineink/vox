@@ -9,6 +9,291 @@
    "about": "Vox's main character: an American pit bull terrier with a blue nose, a blue-grey coat, white blaze, chest and paws, rose ears and an orange collar."
   },
   {
+   "id": "birdfolk",
+   "name": "Birdfolk",
+   "group": "Folk",
+   "model": "models/birdfolk.glb",
+   "portrait": "portraits/birdfolk.png",
+   "about": "One of the birdfolk: slate-blue feathers, a hooked yellow beak, a red crest and flight feathers down the arms."
+  },
+  {
+   "id": "demon",
+   "name": "Demon",
+   "group": "Folk",
+   "model": "models/demon.glb",
+   "portrait": "portraits/demon.png",
+   "about": "A demon: ember-red, long dark horns, black plate on the shoulders, a glowing mark on the chest and a barbed tail."
+  },
+  {
+   "id": "dwarf",
+   "name": "Dwarf",
+   "group": "Folk",
+   "model": "models/dwarf.glb",
+   "portrait": "portraits/dwarf.png",
+   "about": "A dwarf: broad, short in the leg, long in the arm, and mostly red beard. Green tunic, wide belt, studded bracers, iron-toed boots.",
+   "family": "dwarf",
+   "family_name": "Dwarf",
+   "outfit": "Dwarf"
+  },
+  {
+   "id": "hill_dwarf",
+   "name": "Hill dwarf",
+   "group": "Folk",
+   "model": "models/hill_dwarf.glb",
+   "portrait": "portraits/hill_dwarf.png",
+   "about": "A hill dwarf in a miner's iron cap: straw-blond beard in two braids, a rust-red tunic and a wide belt.",
+   "family": "dwarf",
+   "family_name": "Dwarf",
+   "outfit": "Hill dwarf"
+  },
+  {
+   "id": "deep_dwarf",
+   "name": "Deep dwarf",
+   "group": "Folk",
+   "model": "models/deep_dwarf.glb",
+   "portrait": "portraits/deep_dwarf.png",
+   "about": "A deep dwarf from far under the hills: ash-grey skin, a white beard, dark steel and pale blue studs.",
+   "family": "dwarf",
+   "family_name": "Dwarf",
+   "outfit": "Deep dwarf"
+  },
+  {
+   "id": "elf",
+   "name": "Elf",
+   "group": "Folk",
+   "model": "models/elf.glb",
+   "portrait": "portraits/elf.png",
+   "about": "A wood elf: long pointed ears, honey-blond hair, a green tunic with gold edging and soft boots.",
+   "family": "elf",
+   "family_name": "Elf",
+   "outfit": "Wood elf"
+  },
+  {
+   "id": "high_elf",
+   "name": "High elf",
+   "group": "Folk",
+   "model": "models/high_elf.glb",
+   "portrait": "portraits/high_elf.png",
+   "about": "A high elf: silver hair to the shoulders, a gold circlet with a blue stone, white robes and a blue cloak.",
+   "family": "elf",
+   "family_name": "Elf",
+   "outfit": "High elf"
+  },
+  {
+   "id": "dark_elf",
+   "name": "Dark elf",
+   "group": "Folk",
+   "model": "models/dark_elf.glb",
+   "portrait": "portraits/dark_elf.png",
+   "about": "A dark elf: dusk-violet skin, white hair, black leather laced with purple.",
+   "family": "elf",
+   "family_name": "Elf",
+   "outfit": "Dark elf"
+  },
+  {
+   "id": "sea_elf",
+   "name": "Sea elf",
+   "group": "Folk",
+   "model": "models/sea_elf.glb",
+   "portrait": "portraits/sea_elf.png",
+   "about": "A sea elf: green-blue skin, weed-green hair with a crest, and fins at the wrists and calves.",
+   "family": "elf",
+   "family_name": "Elf",
+   "outfit": "Sea elf"
+  },
+  {
+   "id": "half_elf",
+   "name": "Half-elf",
+   "group": "Folk",
+   "model": "models/half_elf.glb",
+   "portrait": "portraits/half_elf.png",
+   "about": "A half-elf: short pointed ears, auburn hair, a teal tunic and a brown travelling cloak.",
+   "family": "elf",
+   "family_name": "Elf",
+   "outfit": "Half-elf"
+  },
+  {
+   "id": "frost_giant",
+   "name": "Frost giant",
+   "group": "Folk",
+   "model": "models/frost_giant.glb",
+   "portrait": "portraits/frost_giant.png",
+   "about": "A frost giant: ice-blue skin, a white beard, a crown of icicles and white fur at the shoulders.",
+   "family": "giant",
+   "family_name": "Giant",
+   "outfit": "Frost giant"
+  },
+  {
+   "id": "fire_giant",
+   "name": "Fire giant",
+   "group": "Folk",
+   "model": "models/fire_giant.glb",
+   "portrait": "portraits/fire_giant.png",
+   "about": "A fire giant: skin like cooling rock with embers showing through, and a beard and hair of flame.",
+   "family": "giant",
+   "family_name": "Giant",
+   "outfit": "Fire giant"
+  },
+  {
+   "id": "gnoll",
+   "name": "Gnoll",
+   "group": "Folk",
+   "model": "models/gnoll.glb",
+   "portrait": "portraits/gnoll.png",
+   "about": "A gnoll: spotted hyena's fur, a dark mane, round ears, a long muzzle and a hide kilt."
+  },
+  {
+   "id": "gnome",
+   "name": "Gnome",
+   "group": "Folk",
+   "model": "models/gnome.glb",
+   "portrait": "portraits/gnome.png",
+   "about": "A gnome: a tall red cap, a white beard, a big nose and a blue smock belted at the middle."
+  },
+  {
+   "id": "goblin",
+   "name": "Goblin",
+   "group": "Folk",
+   "model": "models/goblin.glb",
+   "portrait": "portraits/goblin.png",
+   "about": "A goblin: moss-green, huge ears, a long nose, a scrap of black hair and a patched leather jerkin with one iron shoulder."
+  },
+  {
+   "id": "halfling",
+   "name": "Halfling",
+   "group": "Folk",
+   "model": "models/halfling.glb",
+   "portrait": "portraits/halfling.png",
+   "about": "A halfling: curly brown hair, bare feet, a blue waistcoat over a cream shirt and rolled-up trousers."
+  },
+  {
+   "id": "human",
+   "name": "Human",
+   "group": "Folk",
+   "model": "models/human.glb",
+   "portrait": "portraits/human.png",
+   "about": "A traveller: brown hair, a red wool tunic, leather bracers and boots that have seen some road."
+  },
+  {
+   "id": "kobold",
+   "name": "Kobold",
+   "group": "Folk",
+   "model": "models/kobold.glb",
+   "portrait": "portraits/kobold.png",
+   "about": "A kobold: rust-red scales, a snout, two small horns, a crest down its back, a long tail and a green neckerchief."
+  },
+  {
+   "id": "lizardfolk",
+   "name": "Lizardfolk",
+   "group": "Folk",
+   "model": "models/lizardfolk.glb",
+   "portrait": "portraits/lizardfolk.png",
+   "about": "One of the lizardfolk: green scales, a long jaw, an orange crest, bone shoulder plates and a heavy tail."
+  },
+  {
+   "id": "minotaur",
+   "name": "Minotaur",
+   "group": "Folk",
+   "model": "models/minotaur.glb",
+   "portrait": "portraits/minotaur.png",
+   "about": "A minotaur: a bull's head with wide horns and a gold ring, a red kilt, gold wristbands and hooves."
+  },
+  {
+   "id": "ogre",
+   "name": "Ogre",
+   "group": "Folk",
+   "model": "models/ogre.glb",
+   "portrait": "portraits/ogre.png",
+   "about": "An ogre: a great belly, one tuft of hair, a flat brow and a hide kilt with a strap over the shoulder."
+  },
+  {
+   "id": "orc",
+   "name": "Orc",
+   "group": "Folk",
+   "model": "models/orc.glb",
+   "portrait": "portraits/orc.png",
+   "about": "An orc: grey-green, heavy jaw and tusks, a black crest of hair, studded leather and iron shoulders."
+  },
+  {
+   "id": "pixie",
+   "name": "Pixie",
+   "group": "Folk",
+   "model": "models/pixie.glb",
+   "portrait": "portraits/pixie.png",
+   "about": "A pixie the size of a boot: pink hair with a flower in it, a leaf dress and clear blue wings. Always off the ground.",
+   "family": "fae",
+   "family_name": "Pixie",
+   "outfit": "Pixie"
+  },
+  {
+   "id": "sprite",
+   "name": "Sprite",
+   "group": "Folk",
+   "model": "models/sprite.glb",
+   "portrait": "portraits/sprite.png",
+   "about": "A night sprite: sky-blue, white hair, two glowing feelers and firefly-yellow wings. Always off the ground.",
+   "family": "fae",
+   "family_name": "Pixie",
+   "outfit": "Sprite"
+  },
+  {
+   "id": "satyr",
+   "name": "Satyr",
+   "group": "Folk",
+   "model": "models/satyr.glb",
+   "portrait": "portraits/satyr.png",
+   "about": "A satyr: ridged horns, a pointed beard, shaggy goat's legs and dark hooves, and a strap for his pipes."
+  },
+  {
+   "id": "skeleton",
+   "name": "Skeleton",
+   "group": "Folk",
+   "model": "models/skeleton.glb",
+   "portrait": "portraits/skeleton.png",
+   "about": "A skeleton: bare ribs, thin limbs, deep eye sockets and a rag for decency.",
+   "family": "skeleton",
+   "family_name": "Skeleton",
+   "outfit": "Skeleton"
+  },
+  {
+   "id": "skeleton_archer",
+   "name": "Skeleton archer",
+   "group": "Folk",
+   "model": "models/skeleton_archer.glb",
+   "portrait": "portraits/skeleton_archer.png",
+   "about": "A skeleton with a bow arm: a moss-green hood, a quiver of arrows and one leather bracer.",
+   "family": "skeleton",
+   "family_name": "Skeleton",
+   "outfit": "Archer"
+  },
+  {
+   "id": "crypt_lord",
+   "name": "Crypt Lord",
+   "group": "Folk",
+   "model": "models/crypt_lord.glb",
+   "portrait": "portraits/crypt_lord.png",
+   "about": "The lord of the crypt: a crowned skeleton in a gold-hemmed purple mantle and iron shoulders, with cold green fire in his eyes.",
+   "family": "skeleton",
+   "family_name": "Skeleton",
+   "outfit": "Crypt Lord"
+  },
+  {
+   "id": "troll",
+   "name": "Troll",
+   "group": "Folk",
+   "model": "models/troll.glb",
+   "portrait": "portraits/troll.png",
+   "about": "A troll: stone-grey hide, moss on its back and head, a long nose and long, heavy arms."
+  },
+  {
+   "id": "vampire",
+   "name": "Vampire",
+   "group": "Folk",
+   "model": "models/vampire.glb",
+   "portrait": "portraits/vampire.png",
+   "about": "A vampire: chalk-pale, a widow's peak, two small fangs, evening dress and a red-lined black cape with a high collar."
+  },
+  {
    "id": "pub",
    "name": "Pub",
    "group": "Cast",

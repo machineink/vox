@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { catalogueFile } from "../api";
-import { OUTFIT_JOINTS, bareTop, fitFor, outfitFile, placeFor, shapeFor, type HeadFit, type Worn } from "./placement";
+import { OUTFIT_JOINTS, bareTop, hangsOn, fitFor, outfitFile, placeFor, shapeFor, type HeadFit, type Worn } from "./placement";
 
 export class Preview {
   private readonly cache = new Map<string, Promise<GLTF>>();
@@ -131,7 +131,7 @@ export class Preview {
     if (idle) this.mixer.clipAction(idle).play();
     const fit = fitFor(this.fits, model);
     const head = body.getObjectByName("Head");
-    const hand = body.getObjectByName("Hand_R");
+    const hand = hangsOn(body, "Hand_R");
     const top = bareTop(this.bare, model, items.some((it) => it.slot === "hat"));
     // a character with its own cap takes it off for a hat: its bare head is under it
     const bare = body.getObjectByName("Head_bare");
@@ -147,7 +147,7 @@ export class Preview {
         // head's things are the hat and face pieces, placed apart.
         it.g.scenes.forEach((scene, i) => {
           const joint = OUTFIT_JOINTS[i];
-          const bone = joint && i !== 1 ? body.getObjectByName(joint) : undefined;
+          const bone = joint && i !== 1 ? hangsOn(body, joint) : undefined;
           if (!bone) return;
           const layer = scene.clone(true);
           castShadows(layer);
@@ -156,7 +156,7 @@ export class Preview {
         continue;
       }
       const place = placeFor(it, fit, bare?.visible ? top : undefined);
-      const part = place.part === "head" ? head : hand;
+      const part = place.part === "head" ? hangsOn(body, "Head") : hand;
       if (!part) continue;
       const thing = it.g.scene.clone(true);
       castShadows(thing);

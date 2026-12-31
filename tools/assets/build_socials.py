@@ -29,7 +29,6 @@ FPS = curves.RATE
 HANDS = B.HIDDEN_PARTS
 PARENT = {"Rig": "Character", **body.PARENT, "Tail": "Hips", "vest": "Chest", "paint": "Head", "horns": "Head",
           **{h: "Hand_R" for h in ("hand_palm", "hand_point", "hand_thumb")}, **{f: "Head" for f in B.FACE_PARTS}}
-NODES = ["Character", *PARENT]
 
 
 def frames(m):
@@ -68,10 +67,53 @@ def shake(p, wobbles, t):
     return q
 
 
-def glb():
-    ids = {n: i for i, n in enumerate(NODES)}
-    nodes = [{"name": n} for n in NODES]
-    for c, p in PARENT.items():
+def tracks(m, who):
+    """A move on a body: {(node, path): (times, values, stepped)}, and how long it is."""
+    fr, end = frames(m)
+    ts = [t for t, _ in fr]
+    solved = [body.solve(who, p) for _, p in fr]
+    out = {}
+    for j in (*body.JOINTS, "Tail"):
+        qs, prev = [], None
+        for turns, _ in solved:
+            q = np.array(pose.quat(turns[j]))
+            if prev is not None and q @ prev < 0:
+                q = -q                      # the short way round between keys
+            qs.append(q)
+            prev = q
+        k = curves.thin(ts, qs, curves.TURN * (1 if who is body.STANDARD else 2))
+        out[(j, "rotation")] = ([ts[i] for i in k], [qs[i] for i in k], False)
+    at = [a + np.array([0, who.hover, 0]) for _, a in solved]
+    k = curves.thin(ts, at, curves.MOVE * (1 if who is body.STANDARD else 2))
+    out[("Hips", "translation")] = ([ts[i] for i in k], [at[i] for i in k], False)
+    out[("Rig", "scale")] = ([0.0, end], [(1, 1, 1)] * 2, True)
+    # the face and the hands: which part shows, from when
+    for parts, line in ((B.FACE_PARTS, m["face"]), (HANDS, m["hands"])):
+        for part in parts:
+            on = [(t, part in s) for t, s in line]
+            keys = [on[0], *(b for a, b in zip(on, on[1:]) if a[1] != b[1])]
+            if keys[-1][0] < end:
+                keys.append((end, keys[-1][1]))
+            out[(part, "scale")] = ([t for t, _ in keys], [(1, 1, 1) if o else (0, 0, 0) for _, o in keys], True)
+    if who.hover:
+        out |= flutter(end)
+    return out, end
+
+
+def flutter(end):
+    """Wings that never stop."""
+    n = max(1, round(end / 0.16))
+    ts = [end * i / (2 * n) for i in range(2 * n + 1)]
+    side = lambda sign: [pose.quat(pose.rot((0, 1, 0), sign * (58 if i % 2 else 8))) for i in range(len(ts))]
+    return {("Wing_L", "rotation"): (ts, side(1), False), ("Wing_R", "rotation"): (ts, side(-1), False)}
+
+
+def glb(who=body.STANDARD):
+    parent = {**PARENT, **({"Wing_L": "Chest", "Wing_R": "Chest"} if who.hover else {})}
+    names = ["Character", *parent]
+    ids = {n: i for i, n in enumerate(names)}
+    nodes = [{"name": n} for n in names]
+    for c, p in parent.items():
         nodes[ids[p]].setdefault("children", []).append(ids[c])
     data, views, accs, seen, anims = bytearray(), [], [], {}, []
 
@@ -88,41 +130,13 @@ def glb():
         return seen[key]
 
     for m in moves.ALL:
-        fr, end = frames(m)
         samplers, channels, same = [], [], {}
-
-        def add(node, path, ts, vs, step=False):
+        for (node, path), (ts, vs, step) in tracks(m, who)[0].items():
             s = (acc(ts, "SCALAR", True), acc(vs, "VEC4" if path == "rotation" else "VEC3"), "STEP" if step else "LINEAR")
             if s not in same:
                 same[s] = len(samplers)
                 samplers.append({"input": s[0], "output": s[1], "interpolation": s[2]})
             channels.append({"sampler": same[s], "target": {"node": ids[node], "path": path}})
-
-        solved = [body.solve(body.STANDARD, p) for _, p in fr]
-        ts = [t for t, _ in fr]
-        for j in (*body.JOINTS, "Tail"):
-            qs, prev = [], None
-            for turns, _ in solved:
-                q = np.array(pose.quat(turns[j]))
-                if prev is not None and q @ prev < 0:
-                    q = -q                      # the short way round between keys
-                qs.append(q)
-                prev = q
-            k = curves.thin(ts, qs, curves.TURN)
-            add(j, "rotation", [ts[i] for i in k], [qs[i] for i in k])
-        at = [a for _, a in solved]
-        k = curves.thin(ts, at, curves.MOVE)
-        add("Hips", "translation", [ts[i] for i in k], [at[i] for i in k])
-        add("Rig", "scale", [0.0, end], [(1, 1, 1)] * 2, True)
-        # the face and the hands: which part shows, from when
-        for parts, line in ((B.FACE_PARTS, m["face"]), (HANDS, m["hands"])):
-            for part in parts:
-                on = [(t, part in s) for t, s in line]
-                keys = [on[0], *(b for a, b in zip(on, on[1:]) if a[1] != b[1])]
-                times = [t for t, _ in keys]
-                if times[-1] < end:
-                    keys.append((end, keys[-1][1]))
-                add(part, "scale", [t for t, _ in keys], [(1, 1, 1) if o else (0, 0, 0) for _, o in keys], True)
         anims.append({"name": m["name"], "samplers": samplers, "channels": channels})
     while len(data) % 4:
         data.append(0)
@@ -174,9 +188,10 @@ def main():
     bad = problems()
     if bad:
         raise SystemExit("\n".join(bad))
-    data, text = glb(), catalogue()
+    # one file of clips for each body; the 41 first characters are all on the standard one
+    files, text = {("socials.glb" if n == "standard" else f"socials_{n}.glb"): glb(b) for n, b in body.BODIES.items()}, catalogue()
     if "--check" in a:
-        same = (OUT / "socials.json").read_text() == text and (OUT / "socials.glb").read_bytes() == data
+        same = (OUT / "socials.json").read_text() == text and all((OUT / n).exists() and (OUT / n).read_bytes() == d for n, d in files.items())
         print("up to date" if same else "out of date: run tools/assets/build_socials.py")
         raise SystemExit(0 if same else 1)
     if "--sheet" in a:
@@ -187,9 +202,10 @@ def main():
         sheet.clips(ROOT / f"assets/models/{model}.glb", OUT / "socials.glb", [m["name"] for m in moves.ALL if not only or m["name"] in only], a[i + 1])
         return
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / "socials.glb").write_bytes(data)
+    for n, d in files.items():
+        (OUT / n).write_bytes(d)
     (OUT / "socials.json").write_text(text)
-    print(f"{len(moves.ALL)} emotes, {len(words.WORDS)} words, {len(data) // 1024} KB")
+    print(f"{len(moves.ALL)} emotes, {len(words.WORDS)} words, {sum(map(len, files.values())) // 1024} KB for {len(files)} bodies")
 
 
 if __name__ == "__main__":

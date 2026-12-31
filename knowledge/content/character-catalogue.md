@@ -2,19 +2,19 @@
 type: Catalogue
 id: character-catalogue
 title: Characters
-description: The 41 playable characters in data/characters.json, their families, the one shared voxel rig, and where their art, fonts and sounds come from.
+description: The 71 playable characters in data/characters.json, their families, the one shared voxel rig, and where their art, fonts and sounds come from.
 tags:
   - assets
   - characters
   - licences
 generated:
   by: pi-agent/claude-opus-5-6
-  at: 2026-12-30T20:30:00Z
+  at: 2026-12-31T18:00:00Z
 status: stable
 sources:
   - id: s1
-    resource: https://github.com/machineink/vox/blob/85c0461c31a347cd04ce8e991b215895f04ce3d2/data/characters.json
-    title: The character list, with groups and families
+    resource: "https://github.com/machineink/vox/blob/33823069a7c5b338842ee1956c90a1480d4cb944/data/characters.json"
+    title: "The character list"
   - id: s2
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/wearable-outfits.md#L10-L44"
     title: The shared rig and body shapes
@@ -48,6 +48,9 @@ sources:
   - id: s12
     resource: "https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/bins/vox-directory/src/retired.rs"
     title: Accounts of a removed character become Blue
+  - id: s91
+    resource: "https://github.com/machineink/vox/blob/33823069a7c5b338842ee1956c90a1480d4cb944/docs/design/humanoids.md"
+    title: The races and their bodies
 links:
   - rel: relates-to
     to: avatar-model
@@ -77,17 +80,18 @@ links:
 
 # What it is
 
-`data/characters.json` lists 41 characters. The game and Vox Stream use them. Each entry has a model (`assets/models/*.glb`) and a portrait.[^s1][^s3][^s10][^s11]
+`data/characters.json` lists 71 characters. The game and Vox Stream use them. Each entry has a model (`assets/models/*.glb`) and a portrait.[^s1][^s3][^s10][^s11]
 
 | Group | Count | Holds |
 | --- | --- | --- |
 | Main | 1 | Blue, an American pit bull terrier |
+| Folk | 30 | The races of old MUDs: three dwarves, five elves, halfling, gnome, goblin, kobold, pixie, sprite, human, vampire, satyr, lizardfolk, birdfolk, demon, three skeletons, orc, ogre, troll, minotaur, gnoll, two giants[^s91] |
 | Cast | 5 | Pub and his two firefighter outfits, the Brain, Yuzu the capybara |
 | Animals | 35 | 25 cats, peanut and 6 roasted peanuts, dog, donkey, rhino |
 
 [^s1]
 
-A `family` groups variants of one character: `cat` (25), `peanut` (7) and `pub` (3).[^s1]
+A `family` groups variants of one character: `cat` (25), `peanut` (7), `elf` (5), `dwarf`, `pub` and `skeleton` (3 each), `giant` and `fae` (2 each).[^s1]
 
 # The rig
 
@@ -110,7 +114,7 @@ No likeness of a real person (one exception: Pub, a real person who agreed) and 
 
 For the current list and counts, use `data/characters.json`.[^s1]
 
-[^s1]: [The character list, with groups and families](https://github.com/machineink/vox/blob/85c0461c31a347cd04ce8e991b215895f04ce3d2/data/characters.json)
+[^s1]: [The character list](https://github.com/machineink/vox/blob/33823069a7c5b338842ee1956c90a1480d4cb944/data/characters.json)
 [^s2]: [The shared rig and body shapes](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/design/wearable-outfits.md#L10-L44)
 [^s3]: [Where content comes from and its licences](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L315-L351)
 [^s4]: [Sound sources](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/assets/sounds/README.md)
@@ -122,6 +126,7 @@ For the current list and counts, use `data/characters.json`.[^s1]
 [^s10]: [Vox Stream shows these characters](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/avatar/PROJECT.md#L22)
 [^s11]: [The game takes its characters from the file](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-directory/src/lib.rs#L9-L11)
 [^s12]: [Accounts of a removed character become Blue](https://github.com/machineink/vox/blob/3a997335919b69082225cd524195062b01cb1dec/bins/vox-directory/src/retired.rs)
+[^s91]: [The races and their bodies](https://github.com/machineink/vox/blob/33823069a7c5b338842ee1956c90a1480d4cb944/docs/design/humanoids.md)
 
 ## Related
 

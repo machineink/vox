@@ -27,9 +27,10 @@ import build_animals as B  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = ROOT / "data" / "surfaces.json"
 # the cat family (tools/assets/build_cats.py) is cat.glb and cat_*.glb
-ANIMALS = {"blue", "cat", "dog", "donkey", "rhino", "capybara"} | {p.stem for p in (ROOT / "assets" / "models").glob("cat_*.glb")}
+ANIMALS = {"blue", "gnoll", "minotaur", "cat", "dog", "donkey", "rhino", "capybara"} | {p.stem for p in (ROOT / "assets" / "models").glob("cat_*.glb")}
+# the skeletons are bone, the scaled, feathered and stony folk have no hair, and a fae is too small to see any;
 # helmets and visors would read as hair (the knight cat's helm, the astronaut cat's glass bubble); the peanuts' shells aren't hair or cloth; the Brain's jar lid isn't hair; Pub is bald, so his skin would read as hair
-SKIP = {"cat_astronaut", "cat_knight", "brain", "pub", "peanut", "roasted_army", "roasted_cook", "roasted_garbage", "roasted_medic", "roasted_miami", "roasted_riot"}
+SKIP = {"skeleton", "skeleton_archer", "crypt_lord", "kobold", "lizardfolk", "birdfolk", "troll", "ogre", "goblin", "demon", "pixie", "sprite", "cat_astronaut", "cat_knight", "brain", "pub", "peanut", "roasted_army", "roasted_cook", "roasted_garbage", "roasted_medic", "roasted_miami", "roasted_riot"}
 
 
 def faces(path):
@@ -122,6 +123,8 @@ def main():
         if p.stem in SKIP:
             continue
         key = f"models/{p.name}"
+        if p.stem in ("cow", "sheep", "chicken"):              # the farm animals have a rig and colours of their own
+            continue
         g = guess(p)
         merged = {**g, **have.get(key, {})}
         print(key, merged)

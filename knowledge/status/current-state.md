@@ -2,29 +2,29 @@
 type: Status Report
 id: current-state
 title: Current state
-description: "As of 2026-12-30: release 0.9.3, wire protocol 22, what ships on vox.fail and the desktop, what has not been checked live, and what waits."
+description: "As of 2026-12-31: release 0.10.0, wire protocol 23, what ships on vox.fail and the desktop, what has not been checked live, and what waits."
 tags:
   - status
   - release
   - snapshot
 generated:
   by: pi-agent/claude-opus-5-6
-  at: 2026-12-30T18:30:00Z
+  at: 2026-12-31T18:00:00Z
 status: stable
 stale_after: 2027-01-30
 sources:
   - id: s1
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml#L9-L11"
-    title: Workspace version
+    resource: "https://github.com/machineink/vox/blob/33823069a7c5b338842ee1956c90a1480d4cb944/Cargo.toml#L9-L11"
+    title: "Workspace version"
   - id: s2
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L81"
-    title: Protocol 22
+    resource: "https://github.com/machineink/vox/blob/33823069a7c5b338842ee1956c90a1480d4cb944/crates/vox-core/src/wire.rs#L81-L83"
+    title: "Protocol 23"
   - id: s3
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/neighbour.rs#L29"
     title: Neighbour link protocol 3
   - id: s4
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/Cargo.toml#L3-L5"
-    title: Launcher 0.3.7
+    resource: "https://github.com/machineink/vox/blob/33823069a7c5b338842ee1956c90a1480d4cb944/bins/vox-launcher/Cargo.toml#L3-L5"
+    title: "Launcher 0.3.8"
   - id: s5
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args
     title: Worlds and flags on vox.fail
@@ -32,8 +32,8 @@ sources:
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.0.md
     title: M1, pack 13, authoritative movement
   - id: s7
-    resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.3.md
-    title: The latest fixes and known issues
+    resource: "https://github.com/machineink/vox/blob/33823069a7c5b338842ee1956c90a1480d4cb944/docs/releases/0.10.0.md"
+    title: "The latest release: what is new and known issues"
   - id: s8
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.8.5.md#L1-L25"
     title: The MCP server in production
@@ -95,18 +95,19 @@ links:
     at: 2026-12-30T16:00:00Z
 ---
 
-# Versions (2026-12-30)
+# Versions (2026-12-31)
 
 | Thing | Value |
 | --- | --- |
-| Release | 0.9.3 (tag `v0.9.3`; its date is not in these sources)[^s1][^s7] |
-| World protocol / neighbour link | 22 / 3[^s2][^s3] |
-| Launcher | 0.3.7[^s4] |
-| Official pack `vox` | version 13 in 0.9.3;[^s6] version 14 is signed for the next release |
+| Release | 0.10.0 (tag `v0.10.0`, once its pull request is merged)[^s1][^s7] |
+| World protocol / neighbour link | 23 / 3[^s2][^s3] |
+| Launcher | 0.3.8[^s4] |
+| Official pack `vox` | version 16 with 0.10.0;[^s7] version 13 with 0.9.0 to 0.9.3[^s6] |
 
 # What ships
 
 - vox.fail runs Limbo, Home, Ember, Lumen, the Moon, a generated town, the Dark Sea and Orbit, with 24 players and 20 watchers to a world, dungeon instances and solo entry.[^s5]
+- 71 characters: the first 41 and 30 folk of the old MUDs, on seven bodies, with 179 social emotes.[^s7]
 - M1: one quest, a generated crypt, real-time combat, loot and a bag; the view from above is the default; the server decides movement.[^s6]
 - The vox MCP server at `https://vox.fail/mcp`, for reading your own support reports and more.[^s8]
 - [Vox Stream](../programs/vox-stream.md) builds in CI but has no release yet: the Steam upload names `stream-v0.1.0`, which is not published.[^s9][^s15]
@@ -118,9 +119,9 @@ links:
 - Shards work locally; vox.fail runs one.[^s10][^s11]
 - An older note found no backup of the planet tile's database in R2, and said planet edits and bags may not survive a restart. The code is written to replicate and restore it. See [the risk](../risks/risk-planet-edits-not-backed-up.md).[^s10][^s16][^s17]
 
-# Known issues in 0.9.3
+# Known issues in 0.10.0
 
-A step or two can still be lost on arriving; players on the next planet tile can nudge you out of step with the server; a changed client can walk around with a character of no size.[^s7]
+Horns and armour can poke through clothes; feet slide when walking. A step or two can still be lost on arriving; players on the next planet tile can nudge you out of step with the server; a changed client can walk around with a character of no size.[^s7]
 
 # Waiting
 
@@ -128,13 +129,13 @@ A step or two can still be lost on arriving; players on the next planet tile can
 - Small follow-ups: the leftovers of server-decided movement, and the belt and held tool in the game.[^s10]
 - Owner: see [Decisions waiting](owner-decisions-waiting.md).
 
-[^s1]: [Workspace version](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/Cargo.toml#L9-L11)
-[^s2]: [Protocol 22](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L81)
+[^s1]: [Workspace version](https://github.com/machineink/vox/blob/33823069a7c5b338842ee1956c90a1480d4cb944/Cargo.toml#L9-L11)
+[^s2]: [Protocol 23](https://github.com/machineink/vox/blob/33823069a7c5b338842ee1956c90a1480d4cb944/crates/vox-core/src/wire.rs#L81-L83)
 [^s3]: [Neighbour link protocol 3](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/neighbour.rs#L29)
-[^s4]: [Launcher 0.3.7](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/Cargo.toml#L3-L5)
+[^s4]: [Launcher 0.3.8](https://github.com/machineink/vox/blob/33823069a7c5b338842ee1956c90a1480d4cb944/bins/vox-launcher/Cargo.toml#L3-L5)
 [^s5]: [Worlds and flags on vox.fail](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/docker/host.args)
 [^s6]: [M1, pack 13, authoritative movement](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.0.md)
-[^s7]: [The latest fixes and known issues](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.9.3.md)
+[^s7]: [The latest release: what is new and known issues](https://github.com/machineink/vox/blob/33823069a7c5b338842ee1956c90a1480d4cb944/docs/releases/0.10.0.md)
 [^s8]: [The MCP server in production](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/docs/releases/0.8.5.md#L1-L25)
 [^s9]: [No stream release yet](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/deploy/steam/stream-release.txt)
 [^s10]: [Unverified items](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/status/current-state.md#L36-L46)

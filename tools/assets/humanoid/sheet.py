@@ -131,3 +131,20 @@ def clips(model, extra, names, out, per_row=3):
             pic.paste(draw(m, n, end * (k + 0.5) / TIMES), (x + k * W, y + 15))
     pic.save(out)
     print(out, pic.size)
+
+
+def line_up(who, out, clip="Idle", t=0.3, view=26, per_row=7):
+    """Everyone, standing, to one scale. `who`: [(name, model)]."""
+    global W, H, SCALE
+    keep = W, H, SCALE
+    W, H, SCALE = 480, 620, 210
+    pic = Image.new("RGB", (240 * per_row, 330 * ((len(who) + per_row - 1) // per_row)), (24, 26, 32))
+    d = ImageDraw.Draw(pic)
+    for i, (name, path) in enumerate(who):
+        m = Model(path)
+        x, y = i % per_row * 240, i // per_row * 330
+        pic.paste(draw(m, clip if clip in m.clips else list(m.clips)[-1], t if clip in m.clips else t * m.clips[list(m.clips)[-1]][0], view).resize((240, 310), Image.LANCZOS), (x, y))
+        d.text((x + 120, y + 320), name if clip in m.clips else f"{name}: {list(m.clips)[-1]}", fill="white", anchor="mm")
+    W, H, SCALE = keep
+    pic.save(out)
+    print(out, pic.size)

@@ -6,7 +6,7 @@ Directory: `project/`
 
 # Event
 
-* [Project timeline](history.md) - Dated milestones and releases, from the first commit on 2026-11-25 to release 0.9.3 on 2026-12-29. Release dates are those of the git tags.
+* [Project timeline](history.md) - Dated milestones and releases, from the first commit on 2026-11-25 to release 0.10.0 on 2026-12-31. Release dates are those of the git tags.
 
 # Organization
 
@@ -14,7 +14,7 @@ Directory: `project/`
 
 # Project
 
-* [Vox](vox.md) - Vox is a shared block world (browser and desktop, live at vox.fail) and Vox Stream (a desktop avatar app), built in one Rust workspace. Alpha, version 0.9.3.
+* [Vox](vox.md) - Vox is a shared block world (browser and desktop, live at vox.fail) and Vox Stream (a desktop avatar app), built in one Rust workspace. Alpha, version 0.10.0.
 
 # Term
 

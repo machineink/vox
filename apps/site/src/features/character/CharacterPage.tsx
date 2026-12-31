@@ -31,6 +31,7 @@ function hashTab(): Tab | null {
 
 const GROUPS: [string, string][] = [
   ["Main", "Vox's own"],
+  ["Folk", "Folk of the realms"],
   ["Cast", "The cast"],
   ["Animals", "Animals"],
 ];

@@ -35,6 +35,7 @@ import build_cats as C  # noqa: E402
 import build_roasted as R  # noqa: E402
 from build_animals import Vox, V, JOINTS, OFFSETS  # noqa: E402
 from humanoid import carry  # noqa: E402
+from humanoid.races import ALL as RACES  # noqa: E402
 
 ROOT = B.ROOT
 SHAPES = ("standard", "wide", "peanut")
@@ -247,6 +248,12 @@ def measure(path):
         a = j["accessors"][j["meshes"][n["mesh"]]["primitives"][0]["attributes"]["POSITION"]]
         return round((a["max"][0] - a["min"][0]) / V)
 
+    # a race says which body it has (build_races.py), and wears the standard cut stretched to it
+    said = next((n["extras"].get("body") for n in j["nodes"] if n.get("name") == "Character" and "extras" in n), None)
+    if said and said not in SHAPES:
+        return said
+    if f"{path.stem}" in RACES:
+        return "standard"
     leg, torso = width("UpperLeg_L"), max(filter(None, (width("Hips"), width("Chest"))), default=None)
     if leg is None or torso is None:
         return None

@@ -20,6 +20,12 @@ export const DEFAULT_FIT: HeadFit = { top: 0.62, width: 0.7, front: 0.31, eye_y:
 /** The joints of an outfit GLB, one scene each, in this order (tools/assets/humanoid/carry.py ORDER). */
 export const OUTFIT_JOINTS = ["Hips", "Head", "UpperArm_L", "LowerArm_L", "UpperArm_R", "LowerArm_R", "UpperLeg_L", "LowerLeg_L", "UpperLeg_R", "LowerLeg_R", "Chest", "Hand_L", "Hand_R", "Foot_L", "Foot_R"] as const;
 
+/** Where something worn on a joint hangs: the model's `Fit_<joint>`, which is shaped to stretch what fits the
+ * standard body to this one (tools/assets/build_races.py), or the joint itself on a character without one. */
+export function hangsOn<T>(body: { getObjectByName(name: string): T | undefined }, joint: string): T | undefined {
+  return body.getObjectByName(`Fit_${joint}`) ?? body.getObjectByName(joint);
+}
+
 /** A body shape: the rig's three builds (data/body_fit.json). */
 export type Shape = "standard" | "wide" | "peanut";
 

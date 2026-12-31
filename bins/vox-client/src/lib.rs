@@ -864,12 +864,12 @@ fn setup(
 
 /// Load your character and its clips; spawn it once loaded.
 fn load_me(
-    mut me: ResMut<Me>,
+    (start, mut me): (Res<Start>, ResMut<Me>),
     mut local: ResMut<LocalAvatar>,
     assets: Res<AssetServer>,
     gltfs: Res<Assets<Gltf>>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
-    (pack_emotes, socials): (Res<vox_world::looks::PackEmotes>, Res<vox_world::socials::Socials>),
+    (pack_emotes, mut socials, wardrobe): (Res<vox_world::looks::PackEmotes>, ResMut<vox_world::socials::Socials>, Res<vox_world::looks::Wardrobe>),
     mut commands: Commands,
 ) {
     if me.spawned {
@@ -877,7 +877,9 @@ fn load_me(
     }
     // the social emotes and installed packs' emote clips join the graph, so this waits until those files
     // have loaded
-    if !pack_emotes.settled(&assets) || !socials.settled(&assets) {
+    let shape = wardrobe.shape_of(&start.model);
+    socials.want(shape, &assets);
+    if !pack_emotes.settled(&assets) || !socials.settled(shape, &assets) {
         return;
     }
     let h = me.gltf.get_or_insert_with(|| assets.load::<Gltf>(local.model.clone())).clone();
@@ -895,7 +897,7 @@ fn load_me(
     let mut taken: std::collections::HashSet<String> = names.iter().cloned().collect();
     let packs = vox_world::looks::add_pack_emotes(&mut graph, &pack_emotes, &gltfs, &taken);
     taken.extend(packs.iter().map(|(name, _)| name.clone()));
-    let socials = socials.add(&mut graph, &gltfs, &taken);
+    let socials = socials.add(shape, &mut graph, &gltfs, &taken);
     me.loops = socials.iter().filter(|(name, _)| vox_world::socials::loops(name)).map(|(_, node)| *node).collect();
     for (name, node) in packs.into_iter().chain(socials) {
         me.clips.insert(name.clone(), node);
@@ -1063,7 +1065,7 @@ fn dress(
     let plan = vox_world::looks::plan(&start.wear, wardrobe.shape_of(&start.model), &fit, bare_top, bare_head.is_some(), &wardrobe.items);
     let mut hatted = false;
     for p in &plan {
-        let Some(&parent) = bones.get(&p.parent) else { continue };
+        let Some(parent) = vox_world::wardrobe::hangs_on(&bones, &p.parent) else { continue };
         if p.slot == "hat" {
             hatted = true;
             if let (Some(_), Some(b)) = (bare_top, bare_head) {
@@ -1139,7 +1141,7 @@ fn queue_admits(count: usize, bytes: usize, size: usize) -> bool {
 /// hex digits). The test `the_official_pack_is_the_committed_signed_file` checks it against that file,
 /// so a new signed file (signed-packs.md, R6.2) changes this with it.
 #[cfg(any(target_arch = "wasm32", test))]
-const OFFICIAL_VOX_PACK: &str = "d09aa678dccf7f5c417b85ed440f93cc9aff16f415992388d86bcbfc2b6028a2";
+const OFFICIAL_VOX_PACK: &str = "f2fa531c476a0ae0573eb8a86ca4d4438d832893f00e40cc8fc79b7fa2183777";
 
 /// The entry of the manifest `m` for `path`, if the pack holds that file. Its hash names where the
 /// file is fetched from. The pack's paths drop `assets/` (tools/assets/pack_official.sh), so

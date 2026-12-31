@@ -4,7 +4,7 @@
   {
    "id": "crypt_skeleton",
    "name": "Skeleton",
-   "look": {"character": "cat_ninja"},
+   "look": {"character": "skeleton"},
    "profile": "crypt_walker",
    "brain": "crypt_melee",
    "speed": 1.4,
@@ -15,7 +15,7 @@
   {
    "id": "crypt_archer",
    "name": "Archer",
-   "look": {"character": "cat_pirate"},
+   "look": {"character": "skeleton_archer"},
    "profile": "crypt_walker",
    "brain": "crypt_archer",
    "speed": 1.2,
@@ -26,7 +26,7 @@
   {
    "id": "crypt_lord",
    "name": "Crypt Lord",
-   "look": {"character": "cat_royal"},
+   "look": {"character": "crypt_lord"},
    "profile": "crypt_walker",
    "brain": "crypt_boss",
    "speed": 1.0,

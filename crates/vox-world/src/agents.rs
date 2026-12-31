@@ -106,7 +106,7 @@ pub struct Model {
     /// the loaded glTF, kept for the clips asked for later
     pub source: Option<Handle<Gltf>>,
     /// stands on the humanoid rig (`wardrobe::load_shapes` lists who does), so the social emotes fit it
-    pub humanoid: bool,
+    pub humanoid: Option<Shape>,
     /// the clips added to the graph beyond `Idle` and `Walk`, by the brain's name for them (`None`:
     /// the model has no such clip)
     pub clips: HashMap<String, Option<AnimationNodeIndex>>,
@@ -405,7 +405,7 @@ fn walks(anim: Anim) -> bool {
 
 /// Puts each character's scene in once its glTF is loaded, with a graph of its `Idle` and `Walk`
 /// clips. A model with neither stands as its scene was made.
-pub fn load_models(mut views: ResMut<AgentViews>, gltfs: Res<Assets<Gltf>>, mut graphs: ResMut<Assets<AnimationGraph>>, mut shapes: Local<Option<HashMap<String, Shape>>>, mut commands: Commands) {
+pub fn load_models(mut views: ResMut<AgentViews>, gltfs: Res<Assets<Gltf>>, mut graphs: ResMut<Assets<AnimationGraph>>, mut shapes: Local<Option<HashMap<String, Shape>>>, mut socials: Option<ResMut<crate::socials::Socials>>, assets: Option<Res<AssetServer>>, mut commands: Commands) {
     for v in views.views.values_mut() {
         let Some(h) = &v.model.gltf else { continue };
         let Some(gltf) = gltfs.get(h) else { continue };
@@ -426,7 +426,10 @@ pub fn load_models(mut views: ResMut<AgentViews>, gltfs: Res<Assets<Gltf>>, mut 
         v.model.source = Some(h.clone());
         let file = h.path().and_then(|p| p.path().file_name()).and_then(|n| n.to_str());
         let shapes = shapes.get_or_insert_with(load_shapes);
-        v.model.humanoid = file.is_some_and(|f| shapes.contains_key(f));
+        v.model.humanoid = file.and_then(|f| shapes.get(f)).copied();
+        if let (Some(shape), Some(s), Some(assets)) = (v.model.humanoid, socials.as_mut(), &assets) {
+            s.want(shape, assets);
+        }
         // the marker is inert unless the game runs the bevel pass (`--bevel on`), as for players
         let inner = commands
             .spawn((WorldAssetRoot(scene), Transform::default(), ChildOf(v.entity)))
@@ -469,7 +472,7 @@ pub fn animate(
         if let Some(name) = v.clip.take()
             && !walking
         {
-            start_clip = clip_node(m, &name, &graph, &gltfs, socials.as_ref().and_then(|s| s.gltf(&gltfs)), &mut graphs);
+            start_clip = clip_node(m, &name, &graph, &gltfs, m.humanoid.and_then(|b| socials.as_ref()?.gltf(b, &gltfs)), &mut graphs);
         }
 
         let Some(mut t) = transitions else {
@@ -557,7 +560,7 @@ fn clip_node(
     };
     // the model's own clip first; then, for a character on the shared rig, a social emote by its name or
     // by a word for it (`bow`, `rofl`)
-    let asked = crate::socials::catalogue().asked(&key).map(clip_key).filter(|_| m.humanoid);
+    let asked = crate::socials::catalogue().asked(&key).map(clip_key).filter(|_| m.humanoid.is_some());
     let found = add(model, &key).or_else(|| add(model, asked.as_ref()?)).or_else(|| add(socials, asked.as_ref()?));
     if found.is_none() && asked.is_some() && socials.is_none() {
         return None; // their file is still loading: look again next time

@@ -20,6 +20,12 @@ export const OUTFIT_JOINTS = [
   "Foot_R",
 ] as const;
 
+/** Where something worn on a joint hangs: the model's `Fit_<joint>`, which is shaped to stretch what fits the
+ * standard body to this one (tools/assets/build_races.py), or the joint itself on a character without one. */
+export function hangsOn<T>(body: { getObjectByName(name: string): T | undefined }, joint: string): T | undefined {
+  return body.getObjectByName(`Fit_${joint}`) ?? body.getObjectByName(joint);
+}
+
 export type Shape = "standard" | "wide" | "peanut";
 
 /** A model's body shape, from data/body_fit.json by the model's file name. A model it does not list is standard. */

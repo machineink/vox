@@ -2,7 +2,7 @@
 type: Decision
 id: humanoid-rig-and-races
 title: One humanoid rig, many bodies, all the MUD races
-description: All 41 characters share a rig of fifteen joints and are marked humanoid. Other bodies and the races of SMAUG and other MUDs come next, as looks only.
+description: All characters share a rig of fifteen joints and are marked humanoid. Thirty folk of SMAUG and other MUDs are in, on bodies of seven proportions, as looks only.
 tags:
   - animation
   - characters
@@ -10,7 +10,7 @@ tags:
   - races
 generated:
   by: pi-agent/claude-opus-5-6
-  at: 2026-12-31T12:00:00Z
+  at: 2026-12-31T18:00:00Z
 status: stable
 sources:
   - id: s1
@@ -31,6 +31,9 @@ sources:
   - id: s6
     resource: "https://github.com/machineink/vox/blob/e2b0a1a96869e711dd188946da821780d45f7ebd/crates/vox-core/src/wire.rs"
     title: "Protocol 23"
+  - id: s93
+    resource: "https://github.com/machineink/vox/blob/33823069a7c5b338842ee1956c90a1480d4cb944/docs/design/humanoids.md"
+    title: The humanoid rig as built
 links:
   - rel: relates-to
     to: character-catalogue
@@ -52,7 +55,7 @@ links:
     to: official-pack
     by: pi-agent/claude-opus-5-6
     at: 2026-12-31T12:00:00Z
-x-vox-state: partly-built
+x-vox-state: built
 ---
 
 # Decision
@@ -75,7 +78,7 @@ On 2026-12-31 the owner asked for a fuller rig, for humanoid characters to be ma
 
 # State
 
-All 41 characters, their clothes and the social emotes are on the rig. The dwarf is a trial and cannot be chosen yet. No other race is begun.[^s1]
+Built: 71 characters, of whom 30 are the MUDs' folk, on seven bodies. Shared clips, social emotes and clothes are fitted to each body. Not begun: centaurs, dragons and insect folk, which need rigs of their own.[^s93]
 
 [^s1]: [Humanoids: the design](https://github.com/machineink/vox/blob/e2b0a1a96869e711dd188946da821780d45f7ebd/docs/design/humanoids.md)
 [^s2]: [The rig and the solver](https://github.com/machineink/vox/blob/e2b0a1a96869e711dd188946da821780d45f7ebd/tools/assets/humanoid/body.py)
@@ -83,6 +86,7 @@ All 41 characters, their clothes and the social emotes are on the rig. The dwarf
 [^s4]: [120 poses a second](https://github.com/machineink/vox/blob/e2b0a1a96869e711dd188946da821780d45f7ebd/tools/assets/humanoid/curves.py)
 [^s5]: [The rig a pack is checked against](https://github.com/machineink/vox/blob/e2b0a1a96869e711dd188946da821780d45f7ebd/crates/vox-dist/src/look.rs)
 [^s6]: [Protocol 23](https://github.com/machineink/vox/blob/e2b0a1a96869e711dd188946da821780d45f7ebd/crates/vox-core/src/wire.rs)
+[^s93]: [The humanoid rig as built](https://github.com/machineink/vox/blob/33823069a7c5b338842ee1956c90a1480d4cb944/docs/design/humanoids.md)
 
 ## Related
 
