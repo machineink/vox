@@ -9,8 +9,8 @@ tags:
   - networking
   - security
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -148,7 +148,7 @@ On 0.9.2, 10 scripted 150 s runs on Home in shadow mode (authority off) read a d
 - implements: [The server decides movement by default](../decisions/authoritative-moves-on-by-default.md)
 - implements: [Clients report the push they felt](../decisions/clients-report-felt-pushes.md)
 - part-of: [vox-server](../programs/vox-server.md)
-- speaks: [World wire protocol (version 22)](../protocols/world-wire-protocol.md)
+- speaks: [World wire protocol (version 23)](../protocols/world-wire-protocol.md)
 - depends-on: [World tick and governor](world-tick.md)
 - relates-to: [Client prediction](client-prediction.md)
 - relates-to: [Server movement is unproven on the live site](../risks/risk-live-movement-unproven.md)

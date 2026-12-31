@@ -10,8 +10,8 @@ tags:
   - cloudflare
   - protocol
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -95,5 +95,5 @@ Measured locally only: a walk to a tile edge was held 4,808 ms before and not he
 - relates-to: [World crossings](../systems/world-crossings.md)
 - relates-to: [Shards](../systems/shards.md)
 - relates-to: [ADR 0004: Seamless transitions](adr-0004-seamless-transitions.md)
-- speaks: [World wire protocol (version 22)](../protocols/world-wire-protocol.md)
+- speaks: [World wire protocol (version 23)](../protocols/world-wire-protocol.md)
 - relates-to: [ADR 0005: Traversing servers without seams](adr-0005-traversing-servers.md)

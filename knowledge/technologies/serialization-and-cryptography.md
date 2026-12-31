@@ -9,8 +9,8 @@ tags:
   - cryptography
   - security
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -155,7 +155,7 @@ Passwords use the `argon2` crate's default (Argon2id).[^s4][^s5] At most four ha
 
 ## Related
 
-- relates-to: [World wire protocol (version 22)](../protocols/world-wire-protocol.md)
+- relates-to: [World wire protocol (version 23)](../protocols/world-wire-protocol.md)
 - relates-to: [Launch tokens and tickets](../protocols/launch-tokens-and-tickets.md)
 - relates-to: [Signed pack](../formats/signed-pack.md)
 - supports: [Everything from the network is untrusted](../constraints/network-input-is-untrusted.md)

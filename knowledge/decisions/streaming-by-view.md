@@ -9,8 +9,8 @@ tags:
   - performance
   - protocol
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -131,4 +131,4 @@ Two gaps listed on 2026-11-28 are still in the code. The server keeps the encode
 - relates-to: [Chunk streaming](../systems/chunk-streaming.md)
 - relates-to: [Far field: octree rings, and the ray march](far-field-octree-and-raymarch.md)
 - relates-to: [Loading work in 0.5.5](loading-changes-g3.md)
-- speaks: [World wire protocol (version 22)](../protocols/world-wire-protocol.md)
+- speaks: [World wire protocol (version 23)](../protocols/world-wire-protocol.md)

@@ -9,8 +9,8 @@ tags:
   - server
   - release-0-9
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -96,5 +96,5 @@ Still open: players on the next planet tile push the client but not the server's
 
 - amends: [The server decides movement by default](authoritative-moves-on-by-default.md)
 - relates-to: [Server-authoritative movement](../systems/authoritative-movement.md)
-- speaks: [World wire protocol (version 22)](../protocols/world-wire-protocol.md)
+- speaks: [World wire protocol (version 23)](../protocols/world-wire-protocol.md)
 - relates-to: [Everything from the network is untrusted](../constraints/network-input-is-untrusted.md)

@@ -1,16 +1,16 @@
 ---
 type: Protocol
 id: world-wire-protocol
-title: World wire protocol (version 22)
-description: The WebSocket messages between a world server and its players, their postcard encoding, the version history up to 22, and the rule for changing them.
+title: World wire protocol (version 23)
+description: The WebSocket messages between a world server and its players, their postcard encoding, the version history up to 23, and the rule for changing them.
 tags:
   - protocol
   - networking
   - server
   - client
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -58,6 +58,9 @@ sources:
   - id: s15
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/connection.rs#L234-L235"
     title: Views per second
+  - id: s60
+    resource: "https://github.com/machineink/vox/blob/e2b0a1a96869e711dd188946da821780d45f7ebd/crates/vox-core/src/wire.rs#L81-L83"
+    title: Protocol 23
 links:
   - rel: part-of
     to: vox-core
@@ -72,7 +75,7 @@ links:
 
 # What it is
 
-The protocol between a world server and its players. Each WebSocket binary message is one `ToServer` or `ToClient` value, encoded with postcard. The version is `PROTOCOL = 22` in `vox_core::wire`.[^s1][^s5] A server refuses any other version with a `Bye` that asks the player to update.[^s6]
+The protocol between a world server and its players. Each WebSocket binary message is one `ToServer` or `ToClient` value, encoded with postcard. The version is `PROTOCOL = 23` in `vox_core::wire`.[^s60][^s1][^s5] A server refuses any other version with a `Bye` that asks the player to update.[^s6]
 
 # Joining
 
@@ -108,6 +111,7 @@ A client frame to the server is at most 64 KiB. A voice packet is 320 samples (2
 | 20 | `Promote`, `Resume`, `Hello.resume` |
 | 21 | The server builds each player's look |
 | 22 | Combat, items, quests, `Input` and `Moved` |
+| 23 | Characters have fifteen joints, and a pose names parts by number[^s60] |
 
 [^s1]
 
@@ -132,6 +136,7 @@ Shows use a different protocol, the [show relay protocol](show-relay-protocol.md
 [^s13]: [What a pose blob holds](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/pose.rs#L1-L4)
 [^s14]: [The server reads the pose blob](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/world/message.rs#L319-L344)
 [^s15]: [Views per second](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-server/src/connection.rs#L234-L235)
+[^s60]: [Protocol 23](https://github.com/machineink/vox/blob/e2b0a1a96869e711dd188946da821780d45f7ebd/crates/vox-core/src/wire.rs#L81-L83)
 
 ## Related
 

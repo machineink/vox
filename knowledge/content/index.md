@@ -14,7 +14,7 @@ Directory: `content/`
 
 # Pack
 
-* [The official pack (vox)](official-pack.md) - The signed pack named vox, version 14: models, block textures for the browser, game data, props, fonts and sounds. The owner signs it offline; its id is pinned in the client.
+* [The official pack (vox)](official-pack.md) - The signed pack named vox, version 15: models, block textures for the browser, game data, props, fonts and sounds. The owner signs it offline; its id is pinned in the client.
 
 # Quest
 

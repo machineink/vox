@@ -8,8 +8,8 @@ tags:
   - load-test
   - server
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -97,4 +97,4 @@ The input modes work only with the in-process world, because the bots sign their
 - depends-on: [vox-server](vox-server.md)
 - depends-on: [vox-core](../crates/vox-core.md)
 - depends-on: [vox-art](../crates/vox-art.md)
-- speaks: [World wire protocol (version 22)](../protocols/world-wire-protocol.md)
+- speaks: [World wire protocol (version 23)](../protocols/world-wire-protocol.md)

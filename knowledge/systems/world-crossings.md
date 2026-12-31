@@ -9,8 +9,8 @@ tags:
   - client
   - planet
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -120,7 +120,7 @@ Local runs showed a warmed edge crossing not held, against about 4.8 s held befo
 ## Related
 
 - implements: [Promote the prepared socket; shards by tile](../decisions/crossings-and-shards.md)
-- speaks: [World wire protocol (version 22)](../protocols/world-wire-protocol.md)
+- speaks: [World wire protocol (version 23)](../protocols/world-wire-protocol.md)
 - depends-on: [Launch tokens and tickets](../protocols/launch-tokens-and-tickets.md)
 - relates-to: [ADR 0004: Seamless transitions](../decisions/adr-0004-seamless-transitions.md)
 - relates-to: [Neighbour link protocol (version 3)](../protocols/neighbour-link-protocol.md)

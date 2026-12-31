@@ -8,8 +8,8 @@ tags:
   - world
   - persistence
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -174,7 +174,7 @@ SQLite in WAL mode: chunks, block state, an edit log, meta and entity tables.[^s
 - depends-on: [vox-format](../crates/vox-format.md)
 - depends-on: [vox-link](../crates/vox-link.md)
 - depends-on: [vox-graph](../crates/vox-graph.md)
-- speaks: [World wire protocol (version 22)](../protocols/world-wire-protocol.md)
+- speaks: [World wire protocol (version 23)](../protocols/world-wire-protocol.md)
 - uses: [SQLite (rusqlite)](../technologies/sqlite.md)
 - relates-to: [vox-host](vox-host.md)
 - relates-to: [World tick and governor](../systems/world-tick.md)

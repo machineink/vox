@@ -9,8 +9,8 @@ tags:
   - server
   - caps
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -122,7 +122,7 @@ The container is `standard-1` (4 GiB). A planet tile with a player takes about 1
 
 - runs: [vox-host](../programs/vox-host.md)
 - part-of: [vox.fail production](vox-fail.md)
-- speaks: [World wire protocol (version 22)](../protocols/world-wire-protocol.md)
+- speaks: [World wire protocol (version 23)](../protocols/world-wire-protocol.md)
 - depends-on: [Directory service in production](directory-service.md)
 - depends-on: [Litestream backup to R2](litestream-backup.md)
 - relates-to: [Shards](../systems/shards.md)

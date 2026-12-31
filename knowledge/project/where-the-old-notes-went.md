@@ -7,8 +7,8 @@ tags:
   - history
   - knowledge-base
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -70,7 +70,7 @@ The old notes are still in git: `git show 790d02c0:knowledge/<old note>.md`.
 | `vox-server` | rewritten | [vox-server](../programs/vox-server.md) |
 | `vox-world` | rewritten | [vox-world](../crates/vox-world.md) |
 | `weather-simulation` | merged | [Weather](../game/weather.md) |
-| `wire-protocol` | rewritten | [World wire protocol (version 22)](../protocols/world-wire-protocol.md) |
+| `wire-protocol` | rewritten | [World wire protocol (version 23)](../protocols/world-wire-protocol.md) |
 | `world-editor-design` | rewritten | [World editor](../game/world-editor.md) |
 | `world-format-design` | split | [World folder (world.ron)](../formats/world-folder.md), [World snapshot (regions and zones)](../formats/world-snapshot.md), [Signed pack](../formats/signed-pack.md) |
 | `world-graph-and-art-design` | merged | [Roadmap](../status/roadmap.md), [vox-graph](../crates/vox-graph.md), [vox-art](../crates/vox-art.md) |
