@@ -9,8 +9,8 @@ tags:
   - desktop
   - wasm
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -153,4 +153,4 @@ The desktop writes `vox.log` and crash records, and `--support-bundle <file>` zi
 - uses: [Bevy 0.20.1](../technologies/bevy.md)
 - uses: [WebAssembly and WebGPU](../technologies/webassembly-and-webgpu.md)
 - depends-on: [vox-world](../crates/vox-world.md)
-- speaks: [World wire protocol (version 22)](../protocols/world-wire-protocol.md)
+- speaks: [World wire protocol (version 23)](../protocols/world-wire-protocol.md)

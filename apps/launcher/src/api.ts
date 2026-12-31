@@ -872,7 +872,7 @@ export interface DisplaySettings {
 /** The window modes `[display] window` takes (vox-settings' WINDOW_MODES). */
 export const DISPLAY_WINDOWS = ["windowed", "borderless", "fullscreen"];
 /** The frame limits `[display] fps` takes (vox-settings' FPS_LIMITS); 0 is no limit. */
-export const DISPLAY_FPS = [30, 60, 144, 0];
+export const DISPLAY_FPS = [30, 60, 120, 144, 0];
 /** The brightness range in stops, either way (vox-settings' BRIGHTNESS_STOPS). */
 export const DISPLAY_BRIGHTNESS = 2;
 

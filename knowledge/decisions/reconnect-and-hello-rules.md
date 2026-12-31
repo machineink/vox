@@ -9,8 +9,8 @@ tags:
   - reconnect
   - protocol
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -101,6 +101,6 @@ The rules are pure functions in `client/session.rs`, with no engine and no clock
 ## Related
 
 - relates-to: [World loading and reconnecting](../systems/world-loading.md)
-- speaks: [World wire protocol (version 22)](../protocols/world-wire-protocol.md)
+- speaks: [World wire protocol (version 23)](../protocols/world-wire-protocol.md)
 - relates-to: [World crossings](../systems/world-crossings.md)
 - relates-to: [The 2026-12-06 playtest in six goals](playtest-plan-in-six-goals.md)

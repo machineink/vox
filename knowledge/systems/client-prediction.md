@@ -8,8 +8,8 @@ tags:
   - movement
   - networking
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -97,5 +97,5 @@ The server walks with default tuning. A client with `VOX_FEEL_*` changes, or an 
 
 - part-of: [vox-world](../crates/vox-world.md)
 - depends-on: [vox-core](../crates/vox-core.md)
-- speaks: [World wire protocol (version 22)](../protocols/world-wire-protocol.md)
+- speaks: [World wire protocol (version 23)](../protocols/world-wire-protocol.md)
 - relates-to: [Server-authoritative movement](authoritative-movement.md)

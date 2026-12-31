@@ -9,7 +9,7 @@ tags:
   - alpha
 generated:
   by: pi-agent/claude-opus-5-6
-  at: 2026-12-31T00:30:00Z
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -47,5 +47,5 @@ So a change may raise the version in `wire.rs` when that is the cleaner design.[
 
 ## Related
 
-- relates-to: [World wire protocol (version 22)](../protocols/world-wire-protocol.md)
+- relates-to: [World wire protocol (version 23)](../protocols/world-wire-protocol.md)
 - relates-to: [Clients report the push they felt](clients-report-felt-pushes.md)

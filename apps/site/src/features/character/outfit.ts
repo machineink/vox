@@ -13,6 +13,11 @@ export const OUTFIT_JOINTS = [
   "LowerLeg_L",
   "UpperLeg_R",
   "LowerLeg_R",
+  "Chest",
+  "Hand_L",
+  "Hand_R",
+  "Foot_L",
+  "Foot_R",
 ] as const;
 
 export type Shape = "standard" | "wide" | "peanut";

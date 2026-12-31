@@ -131,7 +131,7 @@ export class Preview {
     if (idle) this.mixer.clipAction(idle).play();
     const fit = fitFor(this.fits, model);
     const head = body.getObjectByName("Head");
-    const hand = body.getObjectByName("LowerArm_R");
+    const hand = body.getObjectByName("Hand_R");
     const top = bareTop(this.bare, model, items.some((it) => it.slot === "hat"));
     // a character with its own cap takes it off for a hat: its bare head is under it
     const bare = body.getObjectByName("Head_bare");

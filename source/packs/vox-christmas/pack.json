@@ -1,23 +1,23 @@
 {
  "schema": 2,
  "id": "vox-christmas",
- "version": "1.0.0",
+ "version": "2.0.0",
  "name": "Christmas",
  "season": "christmas",
  "protocol": {
-  "min": 21,
-  "max": 22
+  "min": 23,
+  "max": 23
  },
  "files": [
   {
    "path": "look/emotes/carol.glb",
-   "sha256": "d790911476fee208b1c382d893c26da5d70df9f2390647cde9533acef39687b0",
-   "size": 2092
+   "sha256": "64f6fa4f5f9937871551311a4a363e7be7a2d1561ed1beb5803652ac90c06cfe",
+   "size": 2396
   },
   {
    "path": "look/emotes/cheer.glb",
-   "sha256": "0ccd68d23fa829716392711cbac72db7fbed17d9904857c6c2591a8aeaa4796f",
-   "size": 1672
+   "sha256": "374f3f4c2928537c2fced1602aaf9e1cd4d04c2894094add24dc1a221f915809",
+   "size": 1976
   },
   {
    "path": "look/emotes/emotes.json",
@@ -26,8 +26,8 @@
   },
   {
    "path": "look/emotes/jingle.glb",
-   "sha256": "891f93105109de1177f050c098f76839e3c283bf51f5b70fa9e2c57b4aacb839",
-   "size": 1816
+   "sha256": "c8cca91d8cf9dcb016387177637e3ecf70ddccc8acdc7254ece047a68fc2cb98",
+   "size": 2120
   },
   {
    "path": "look/wardrobe/candy_cane.glb",
@@ -46,8 +46,8 @@
   },
   {
    "path": "look/wardrobe/items.json",
-   "sha256": "2922095e513801fb0298d4e914932c0576a159b833ea0f03c43666f8ca6dc9f1",
-   "size": 847
+   "sha256": "7b6e1eaf1864517d5d4fbe9b4e52eb8bc7b5d196cc123095693ade1285736f54",
+   "size": 844
   },
   {
    "path": "look/wardrobe/jumper.glb",

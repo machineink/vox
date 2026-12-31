@@ -37,7 +37,7 @@ player does not move, and the hands stop where a character of the same size woul
 ## Changing them
 
 The moves are in `tools/assets/socials/` (`talk.py`, `feelings.py`, `body.py`, `play.py`, `others.py`),
-written as where the hands and feet are (`pose.py`). The builder keeps bodies on the floor and refuses a
+written as where the hands and feet are (`tools/assets/humanoid/body.py` finds the joints). The builder keeps bodies on the floor and refuses a
 move with a bad name, time or word.
 
 ```
@@ -46,5 +46,6 @@ python3 tools/assets/build_socials.py --check                          # are the
 python3 tools/assets/build_socials.py --sheet out.png Bow Wave --model cat   # a picture to look at
 ```
 
-The rig has no ankles, wrists or fingers, so the moves are read from the head, arms and face. The rules on
+The moves are written for the humanoid rig's solver ([humanoids.md](humanoids.md)), which keeps feet flat and bends the
+back. The rig has no fingers, so they are read from the head, arms and face. The rules on
 what characters may be shown doing (`AGENTS.md`, hard constraints) hold here too.

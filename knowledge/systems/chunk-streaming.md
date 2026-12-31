@@ -10,8 +10,8 @@ tags:
   - performance
   - rendering
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -152,6 +152,6 @@ Older notes gave the desktop 3 rings; the code has 4.[^s9]
 
 - implements: [Streaming by view radius](../decisions/streaming-by-view.md)
 - part-of: [vox-server](../programs/vox-server.md)
-- speaks: [World wire protocol (version 22)](../protocols/world-wire-protocol.md)
+- speaks: [World wire protocol (version 23)](../protocols/world-wire-protocol.md)
 - relates-to: [Far field](far-field.md)
 - relates-to: [Interest and replication](interest-and-replication.md)

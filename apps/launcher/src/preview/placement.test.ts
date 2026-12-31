@@ -50,7 +50,7 @@ describe("where things sit", () => {
   });
 
   test("a held thing goes in the right hand, unscaled", () => {
-    expect(placeFor({ slot: "hand", id: "x", file: "x" }, fit, undefined)).toEqual({ part: "hand", position: [0, -0.25, 0.05], scale: 1 });
+    expect(placeFor({ slot: "hand", id: "x", file: "x" }, fit, undefined)).toEqual({ part: "hand", position: [0, -0.1, 0.05], scale: 1 });
   });
 
   test("the bare head shows only with a hat and only for a character that has one", () => {
@@ -71,10 +71,11 @@ describe("where things sit", () => {
 
 describe("which body shape a character has", () => {
   test("the outfit's scenes are in the rig's joint order, the head second", () => {
-    expect(OUTFIT_JOINTS.length).toBe(10);
+    expect(OUTFIT_JOINTS.length).toBe(15);
     expect(OUTFIT_JOINTS[0]).toBe("Hips");
     expect(OUTFIT_JOINTS[1]).toBe("Head");
     expect(OUTFIT_JOINTS[9]).toBe("LowerLeg_R");
+    expect(OUTFIT_JOINTS[10]).toBe("Chest");
   });
 
   test("a model's shape comes from its file name, and anything unknown is standard", () => {

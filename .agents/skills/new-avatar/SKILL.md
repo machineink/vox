@@ -34,7 +34,8 @@ Copy the shape of `capybara()`:
 - `mouth=(0, -0.04, 0.20)`: the mouth parts' offset from the face plane, in metres; 0.20 puts
   them on a muzzle whose front is at z = 10 (0.15 for z = 9).
 - `tail_at`/`tail_sway`, or `None` for no tail.
-- `props`: `dict(name, parent, at, rot, off, vox)`; parent a joint (`Head`, `LowerArm_R`, ...), `at`
+- `props`: `dict(name, parent, at, rot, off, vox)`; parent a joint (`Head`, `LowerArm_R`, ...; a thing at the end of a
+  forearm is moved to the hand for you), `at`
   in metres in that joint's space (`GRIP` for a held thing, `(0, 0.5, 0)` on top of a 10-voxel
   head). They're hidden except in the clips that list them.
 - Clips: a branch in `clips_for(name)`. Each is `(name, seconds, pose(t), face(t)[, props(t)])`;

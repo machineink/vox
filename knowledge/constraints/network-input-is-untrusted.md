@@ -9,8 +9,8 @@ tags:
   - networking
   - engineering
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -138,7 +138,7 @@ No coverage-guided fuzzer (such as cargo-fuzz) runs on the decoders for untruste
 
 ## Related
 
-- governs: [World wire protocol (version 22)](../protocols/world-wire-protocol.md)
+- governs: [World wire protocol (version 23)](../protocols/world-wire-protocol.md)
 - governs: [vox-server](../programs/vox-server.md)
 - governs: [Neighbour link protocol (version 3)](../protocols/neighbour-link-protocol.md)
 - governs: [Directory world API (/api/world/*)](../protocols/directory-world-api.md)

@@ -9,8 +9,8 @@ tags:
   - shared
   - wasm
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -28,9 +28,6 @@ sources:
   - id: s5
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L89-L96"
     title: Dependency direction
-  - id: s6
-    resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L76-L81"
-    title: Protocol version
   - id: s7
     resource: https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/core-without-bevy.md
     title: The older note on why it has no engine
@@ -61,6 +58,9 @@ sources:
   - id: s16
     resource: "https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-pack/Cargo.toml#L8-L8"
     title: A tool that uses it
+  - id: s60
+    resource: "https://github.com/machineink/vox/blob/e2b0a1a96869e711dd188946da821780d45f7ebd/crates/vox-core/src/wire.rs#L81-L83"
+    title: Protocol 23
 links:
   - rel: derived-from
     to: engine-free-core
@@ -105,7 +105,7 @@ links:
 
 - Positions are in blocks. A block is `BLOCK_M` = 0.25 m; sizes that are really metres are written in metres and converted with `in_blocks`.[^s1][^s3]
 - A world may instead use 0.5 m blocks (`Scale::Half`, set by `block_m` in its `world.ron`). No other size is allowed.[^s3]
-- The wire protocol is version 22.[^s6] See [the protocol](../protocols/world-wire-protocol.md).
+- The wire protocol is version 23.[^s60] See [the protocol](../protocols/world-wire-protocol.md).
 - Entities are stored in zones and sent on the wire with postcard, so enum variant order is part of the format. Never reorder or remove a variant of `Component`; add new ones at the end. The same goes for trigger `Watch` and `On`, agent acts, combat events and block state kinds.[^s9][^s10][^s11][^s12][^s13]
 
 ## Dependencies
@@ -121,7 +121,6 @@ The world server and host, the clients, Vox Stream, the directory, the launcher,
 [^s3]: [Block size and the two world scales](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/lib.rs#L105-L163)
 [^s4]: [The crate's row in the repository map](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L44-L44)
 [^s5]: [Dependency direction](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/AGENTS.md#L89-L96)
-[^s6]: [Protocol version](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/wire.rs#L76-L81)
 [^s7]: [The older note on why it has no engine](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/decisions/core-without-bevy.md)
 [^s8]: [The launcher uses it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-launcher/Cargo.toml#L44-L44)
 [^s9]: [Entity variant order](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/crates/vox-core/src/entity.rs#L1-L5)
@@ -132,10 +131,11 @@ The world server and host, the clients, Vox Stream, the directory, the launcher,
 [^s14]: [The older crate note](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/knowledge/architecture/vox-core.md#L13-L29)
 [^s15]: [The world host uses it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-host/Cargo.toml#L11-L11)
 [^s16]: [A tool that uses it](https://github.com/machineink/vox/blob/790d02c0d2bc08ca76983663abfefeadf74a093d/bins/vox-pack/Cargo.toml#L8-L8)
+[^s60]: [Protocol 23](https://github.com/machineink/vox/blob/e2b0a1a96869e711dd188946da821780d45f7ebd/crates/vox-core/src/wire.rs#L81-L83)
 
 ## Related
 
 - implements: [vox-core stays free of Bevy](../decisions/engine-free-core.md)
 - depends-on: [vox-art](vox-art.md)
-- speaks: [World wire protocol (version 22)](../protocols/world-wire-protocol.md)
+- speaks: [World wire protocol (version 23)](../protocols/world-wire-protocol.md)
 - part-of: [Vox](../project/vox.md)

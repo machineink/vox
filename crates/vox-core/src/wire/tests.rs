@@ -372,8 +372,8 @@ fn the_largest_packs_message_stays_a_frame() {
 }
 
 #[test]
-fn protocol_is_22_and_welcome_carries_signed_packs() {
-    assert_eq!(PROTOCOL, 22);
+fn protocol_is_23_and_welcome_carries_signed_packs() {
+    assert_eq!(PROTOCOL, 23);
     let pack = |i: usize| PackUse {
         name: format!("pack-{i}"),
         publisher: "ab".repeat(32),
@@ -596,8 +596,8 @@ fn a_guests_look_keeps_the_model_and_nothing_worn() {
 }
 
 #[test]
-fn the_protocol_is_22_with_server_built_looks() {
-    assert_eq!(PROTOCOL, 22);
+fn the_protocol_is_23_with_server_built_looks() {
+    assert_eq!(PROTOCOL, 23);
 }
 
 #[test]

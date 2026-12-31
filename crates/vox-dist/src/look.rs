@@ -47,7 +47,7 @@ pub const WORN_ID_MAX: usize = 32 + 1 + 32 + 1 + 64;
 
 /// The joints of the game's character rig (read from `assets/models/*.glb`), the only nodes an
 /// item may hang on or an emote may move.
-pub const RIG_BONES: [&str; 11] = [
+pub const RIG_BONES: [&str; 16] = [
     "Rig",
     "Hips",
     "Head",
@@ -59,11 +59,45 @@ pub const RIG_BONES: [&str; 11] = [
     "LowerLeg_L",
     "UpperLeg_R",
     "LowerLeg_R",
+    "Chest",
+    "Hand_L",
+    "Hand_R",
+    "Foot_L",
+    "Foot_R",
 ];
 
-/// The joints an item may be attached to: the rig's, without the root.
+/// What each of [`RIG_BONES`] hangs under, in the same order. A clip finds a character's parts by their
+/// path from the root, so a joint in the wrong place is one nothing moves.
+const RIG_PARENTS: [&str; 16] = [
+    "Character",
+    "Rig",
+    "Chest",
+    "Chest",
+    "UpperArm_L",
+    "Chest",
+    "UpperArm_R",
+    "Hips",
+    "UpperLeg_L",
+    "Hips",
+    "UpperLeg_R",
+    "Hips",
+    "LowerArm_L",
+    "LowerArm_R",
+    "LowerLeg_L",
+    "LowerLeg_R",
+];
+
+fn rig_parent(bone: &str) -> Option<&'static str> {
+    RIG_BONES.iter().position(|b| *b == bone).map(|i| RIG_PARENTS[i])
+}
+
+/// The places on every character made for holding and wearing things (docs/design/humanoids.md). They
+/// move with their joint and no clip moves them.
+pub const RIG_POINTS: [&str; 5] = ["Hold_L", "Hold_R", "Hip_L", "Hip_R", "Back"];
+
+/// What an item may be attached to: the rig's joints, without the root, and the places on them.
 pub fn parent_ok(name: &str) -> bool {
-    name != "Rig" && RIG_BONES.contains(&name)
+    name != "Rig" && RIG_BONES.contains(&name) || RIG_POINTS.contains(&name)
 }
 
 /// The extensions a look GLB may use or require. Anything else is refused.
@@ -407,6 +441,26 @@ pub fn check_glb(bytes: &[u8], role: GlbRole) -> Result<GlbReport, Error> {
 
     // names
     report.node_names = nodes.iter().map(|n| n.get("name").and_then(Value::as_str).unwrap_or("").to_string()).collect();
+
+    // the skeleton: each joint where the game's characters have it. One made for the first rig, whose head
+    // hung on the hips, would load and then not move
+    let mut parent: Vec<Option<usize>> = vec![None; nodes.len()];
+    for (i, n) in nodes.iter().enumerate() {
+        for c in n.get("children").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]) {
+            if let Some(p) = usize_of(c).and_then(|c| parent.get_mut(c)) {
+                *p = Some(i);
+            }
+        }
+    }
+    if role != GlbRole::Wardrobe {
+        for (i, name) in report.node_names.iter().enumerate() {
+            let Some(want) = rig_parent(name) else { continue };
+            let has = parent[i].map_or("nothing", |p| report.node_names[p].as_str());
+            if has != want {
+                return Err(bad(format!("the joint {name} hangs under {has}, not {want}: this was made for another rig (docs/design/humanoids.md)")));
+            }
+        }
+    }
 
     // clips
     let anims = arr("animations");
@@ -828,9 +882,16 @@ pub(crate) mod tests {
             bin.extend_from_slice(&v.to_le_bytes());
         }
         let w = if path == "rotation" { 4 } else { 3 };
+        // the joint and everything it hangs under, itself first
+        let mut names = vec![bone];
+        while let Some(p) = rig_parent(names[names.len() - 1]) {
+            names.push(p);
+        }
+        let nodes: Vec<String> = names.iter().enumerate().map(|(i, n)| if i == 0 { format!(r#"{{"name":"{n}"}}"#) } else { format!(r#"{{"name":"{n}","children":[{}]}}"#, i - 1) }).collect();
+        let nodes = nodes.join(",");
         glb(
             &format!(
-                r#"{{"asset":{{"version":"2.0"}},"nodes":[{{"name":"{bone}"}}],
+                r#"{{"asset":{{"version":"2.0"}},"nodes":[{nodes}],
                 "bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":{tlen}}},{{"buffer":0,"byteOffset":{tlen},"byteLength":{}}}],
                 "buffers":[{{"byteLength":{}}}],
                 "accessors":[{{"bufferView":0,"componentType":5126,"count":{},"type":"SCALAR"}},
@@ -843,6 +904,40 @@ pub(crate) mod tests {
             ),
             &bin,
         )
+    }
+
+    #[test]
+    fn an_emote_for_another_rig_is_refused() {
+        let text = |b: &[u8]| check_glb(b, GlbRole::Emote).unwrap_err().to_string();
+        let nod = emote("Head", "rotation", &[0.0, 1.0], &[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+        assert!(check_glb(&nod, GlbRole::Emote).is_ok());
+        // the first rig's head hung on its hips (the same length, so the file's sizes still hold)
+        let old = |from: &str, to: &str| nod.windows(from.len()).position(|w| w == from.as_bytes()).map(|i| [&nod[..i], to.as_bytes(), &nod[i + from.len()..]].concat()).unwrap();
+        let said = text(&old(r#""Chest""#, r#""Belly""#));
+        assert!(said.contains("the joint Head hangs under Belly, not Chest"), "{said}");
+        // and a joint under nothing is one no clip can find
+        assert!(text(&old(r#""children":[0]"#, r#""children":[ ]"#)).contains("the joint Head hangs under nothing"));
+    }
+
+    #[test]
+    fn the_games_own_characters_have_the_rig_this_checks() {
+        let models = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/models");
+        for m in ["blue", "cat", "capybara", "peanut", "brain", "pub", "rhino"] {
+            let b = std::fs::read(models.join(format!("{m}.glb"))).unwrap();
+            let n = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
+            let j: Value = serde_json::from_slice(&b[20..20 + n]).unwrap();
+            let nodes = j["nodes"].as_array().unwrap();
+            let up = |name: &str| {
+                let i = nodes.iter().position(|n| n["name"] == name).unwrap_or_else(|| panic!("{m} has no {name}"));
+                nodes.iter().find(|n| n["children"].as_array().is_some_and(|c| c.iter().any(|c| c.as_u64() == Some(i as u64)))).and_then(|n| n["name"].as_str()).unwrap_or("")
+            };
+            for (bone, parent) in RIG_BONES.iter().zip(RIG_PARENTS) {
+                assert_eq!(up(bone), parent, "{m}: {bone}");
+            }
+            for p in RIG_POINTS {
+                assert!(RIG_BONES.contains(&up(p)), "{m}: {p}");
+            }
+        }
     }
 
     #[test]

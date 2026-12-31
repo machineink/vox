@@ -35,3 +35,6 @@ apps/edge/.env*
 /.pi/goals/
 /.pi/.goals-pool-snapshot.json
 local-worlds/
+
+# The humanoid rig trial: tools/assets/build_humanoid.py makes these (docs/design/humanoids.md)
+assets/models/variants/humanoid_*.glb

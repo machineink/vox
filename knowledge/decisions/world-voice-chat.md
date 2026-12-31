@@ -8,8 +8,8 @@ tags:
   - networking
   - server
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -109,6 +109,6 @@ An old note records one test on real speakers and a microphone on 2026-11-27. It
 
 - relates-to: [Voice chat in worlds](../game/world-voice.md)
 - relates-to: [ADPCM for network voice](adpcm-network-voice.md)
-- speaks: [World wire protocol (version 22)](../protocols/world-wire-protocol.md)
+- speaks: [World wire protocol (version 23)](../protocols/world-wire-protocol.md)
 - relates-to: [The avatar app and the game share one codebase](shared-code-for-avatar-and-game.md)
 - uses: [Audio and speech](../technologies/audio-stack.md)

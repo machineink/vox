@@ -9,8 +9,8 @@ tags:
   - instances
   - planet
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -121,7 +121,7 @@ With `--templates-out <dir>` (off by default), templates saved by an editor reac
 - depends-on: [vox-server](vox-server.md)
 - depends-on: [vox-core](../crates/vox-core.md)
 - depends-on: [vox-format](../crates/vox-format.md)
-- speaks: [World wire protocol (version 22)](../protocols/world-wire-protocol.md)
+- speaks: [World wire protocol (version 23)](../protocols/world-wire-protocol.md)
 - speaks: [Directory world API (/api/world/*)](../protocols/directory-world-api.md)
 - relates-to: [Dungeons and instances](../game/dungeons-and-instances.md)
 - relates-to: [Shards](../systems/shards.md)

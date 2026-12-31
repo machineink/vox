@@ -8,8 +8,8 @@ tags:
   - networking
   - performance
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -124,6 +124,6 @@ Names are not sent to watchers.[^s12]
 ## Related
 
 - part-of: [vox-server](../programs/vox-server.md)
-- speaks: [World wire protocol (version 22)](../protocols/world-wire-protocol.md)
+- speaks: [World wire protocol (version 23)](../protocols/world-wire-protocol.md)
 - relates-to: [Chunk streaming](chunk-streaming.md)
 - depends-on: [World tick and governor](world-tick.md)

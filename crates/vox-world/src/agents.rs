@@ -33,6 +33,7 @@ use crate::WorldCamera;
 use crate::client::WorldClient;
 use crate::detail::{Detail, Profile};
 use crate::input::hints::HintStyle;
+use crate::wardrobe::{Shape, load_shapes};
 
 /// How far behind the newest sample agents are drawn, in seconds. Players are drawn 0.1 s behind
 /// (`pose::DELAY`); agents are sent at up to 10 Hz, so they wait a little longer to keep a sample
@@ -104,6 +105,8 @@ pub struct Model {
     pub walking: Option<bool>,
     /// the loaded glTF, kept for the clips asked for later
     pub source: Option<Handle<Gltf>>,
+    /// stands on the humanoid rig (`wardrobe::load_shapes` lists who does), so the social emotes fit it
+    pub humanoid: bool,
     /// the clips added to the graph beyond `Idle` and `Walk`, by the brain's name for them (`None`:
     /// the model has no such clip)
     pub clips: HashMap<String, Option<AnimationNodeIndex>>,
@@ -402,7 +405,7 @@ fn walks(anim: Anim) -> bool {
 
 /// Puts each character's scene in once its glTF is loaded, with a graph of its `Idle` and `Walk`
 /// clips. A model with neither stands as its scene was made.
-pub fn load_models(mut views: ResMut<AgentViews>, gltfs: Res<Assets<Gltf>>, mut graphs: ResMut<Assets<AnimationGraph>>, mut commands: Commands) {
+pub fn load_models(mut views: ResMut<AgentViews>, gltfs: Res<Assets<Gltf>>, mut graphs: ResMut<Assets<AnimationGraph>>, mut shapes: Local<Option<HashMap<String, Shape>>>, mut commands: Commands) {
     for v in views.views.values_mut() {
         let Some(h) = &v.model.gltf else { continue };
         let Some(gltf) = gltfs.get(h) else { continue };
@@ -421,6 +424,9 @@ pub fn load_models(mut views: ResMut<AgentViews>, gltfs: Res<Assets<Gltf>>, mut 
         }
         v.model.graph = Some(graphs.add(graph));
         v.model.source = Some(h.clone());
+        let file = h.path().and_then(|p| p.path().file_name()).and_then(|n| n.to_str());
+        let shapes = shapes.get_or_insert_with(load_shapes);
+        v.model.humanoid = file.is_some_and(|f| shapes.contains_key(f));
         // the marker is inert unless the game runs the bevel pass (`--bevel on`), as for players
         let inner = commands
             .spawn((WorldAssetRoot(scene), Transform::default(), ChildOf(v.entity)))
@@ -551,7 +557,7 @@ fn clip_node(
     };
     // the model's own clip first; then, for a character on the shared rig, a social emote by its name or
     // by a word for it (`bow`, `rofl`)
-    let asked = crate::socials::catalogue().asked(&key).map(clip_key).filter(|_| model.is_some_and(|g| g.named_nodes.contains_key("Hips")));
+    let asked = crate::socials::catalogue().asked(&key).map(clip_key).filter(|_| m.humanoid);
     let found = add(model, &key).or_else(|| add(model, asked.as_ref()?)).or_else(|| add(socials, asked.as_ref()?));
     if found.is_none() && asked.is_some() && socials.is_none() {
         return None; // their file is still loading: look again next time

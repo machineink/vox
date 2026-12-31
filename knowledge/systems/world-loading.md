@@ -9,8 +9,8 @@ tags:
   - loading
   - reconnect
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -122,7 +122,7 @@ Light still settled about a minute after the blocks. Nothing here measures loadi
 
 - part-of: [vox-world](../crates/vox-world.md)
 - implements: [Reconnect and hello rules](../decisions/reconnect-and-hello-rules.md)
-- speaks: [World wire protocol (version 22)](../protocols/world-wire-protocol.md)
+- speaks: [World wire protocol (version 23)](../protocols/world-wire-protocol.md)
 - relates-to: [World crossings](world-crossings.md)
 - relates-to: [Chunk streaming](chunk-streaming.md)
 - relates-to: [Pack delivery](content-pack-delivery.md)

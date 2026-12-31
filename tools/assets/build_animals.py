@@ -29,7 +29,7 @@ JOINTS = ["Hips", "Head", "UpperArm_L", "LowerArm_L", "UpperArm_R", "LowerArm_R"
 # ----------------------------------------------------------------------------------------------
 # glTF in/out
 # ----------------------------------------------------------------------------------------------
-COMP = {5126: ("f4", 4), 5123: ("u2", 2), 5125: ("u4", 4), 5121: ("u1", 1)}
+COMP = {5126: ("f4", 4), 5123: ("u2", 2), 5125: ("u4", 4), 5121: ("u1", 1), 5120: ("i1", 1), 5122: ("i2", 2)}
 NCOMP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 
 
@@ -47,7 +47,8 @@ def read_acc(j, binb, i):
     dt, sz = COMP[a["componentType"]]
     nc = NCOMP[a["type"]]
     off = v.get("byteOffset", 0) + a.get("byteOffset", 0)
-    return np.frombuffer(binb[off:off + a["count"] * nc * sz], dtype=dt).reshape(a["count"], nc).copy()
+    v = np.frombuffer(binb[off:off + a["count"] * nc * sz], dtype=dt).reshape(a["count"], nc).copy()
+    return v / np.iinfo(dt).max if a.get("normalized") else v
 
 
 class Out:
@@ -67,16 +68,21 @@ class Out:
         self.views.append(v)
         return len(self.views) - 1
 
-    def acc(self, arr, kind, comp=5126, target=None, minmax=False):
+    def acc(self, arr, kind, comp=5126, target=None, minmax=False, share=False):
+        """`share`: the numbers are 0 to 1, kept as shares of the type's largest."""
+        if share:
+            arr = np.round(np.asarray(arr) * np.iinfo(COMP[comp][0]).max)
         arr = np.ascontiguousarray(arr, dtype=COMP[comp][0])
         if arr.ndim == 1:
             arr = arr.reshape(-1, 1)
         # the same numbers again (a prop's "hidden" keys in every shared clip) share one accessor
-        key = (arr.tobytes(), kind, comp, target, minmax)
+        key = (arr.tobytes(), kind, comp, target, minmax, share)
         hit = self._seen.get(key)
         if hit is not None:
             return hit
         a = {"bufferView": self.view(arr.tobytes(), target), "componentType": comp, "count": int(arr.shape[0]), "type": kind}
+        if share:
+            a["normalized"] = True
         if minmax:
             a["min"] = [float(x) for x in arr.min(axis=0)]
             a["max"] = [float(x) for x in arr.max(axis=0)]
@@ -170,7 +176,7 @@ class Palette:
         return ((i % 16) + 0.5) / 16, ((i // 16) + 0.5) / 16
 
 
-def greedy(faces, s, inset=0.0):
+def greedy(faces, s, inset=0.0, most=10 ** 6):
     """Merges same-coloured faces in one plane into rectangles. `faces` maps (direction, voxel) to
     a palette uv; the result is (positions, normals, uvs, indices). For the see-through glass and
     fluid of a finer part, where per-voxel faces would only make the file bigger (Vox Stream's
@@ -190,10 +196,10 @@ def greedy(faces, s, inset=0.0):
                     continue
                 u = left[(a0, b0)]
                 a1 = a0 + 1
-                while left.get((a1, b0)) == u:
+                while a1 - a0 < most and left.get((a1, b0)) == u:
                     a1 += 1
                 b1 = b0 + 1
-                while all(left.get((a, b1)) == u for a in range(a0, a1)):
+                while b1 - b0 < most and all(left.get((a, b1)) == u for a in range(a0, a1)):
                     b1 += 1
                 for a in range(a0, a1):
                     for b in range(b0, b1):
@@ -233,12 +239,17 @@ def mesh_vox(vox, pal, translucent=False):
                     show = nb is None or len(nb) == 4
                 if show:
                     faces[(d, (x, y, z))] = pal.uv(c[:3])
-        out = greedy(faces, s)
-        if not translucent and len(out[0]):
+        # (rectangles are made smaller, never 5 cm on a side, for a plain part that would pass)
+        for most in (10 ** 6, V / s - 1):
+            out = greedy(faces, s, most=most)
+            if translucent or not len(out[0]):
+                return out
             q = out[0].reshape(-1, 4, 3)
             sides = np.concatenate([np.linalg.norm(q[:, 1] - q[:, 0], axis=1), np.linalg.norm(q[:, 3] - q[:, 0], axis=1)])
             coarse = np.mean(np.abs(sides / V - np.round(sides / V)) < 0.02)
-            assert coarse < 0.4, f"a {s * 100:.2f} cm part merged into quads that look like a 5 cm grid ({coarse:.0%})"
+            if coarse < 0.4:
+                break
+        assert coarse < 0.4, f"a {s * 100:.2f} cm part merged into quads that look like a 5 cm grid ({coarse:.0%})"
         return out
     for (x, y, z), c in vox.v.items():
         if (len(c) == 4) != translucent:
@@ -351,7 +362,12 @@ def standard_body(skin, torso_fn, arm_fn, leg_fn, hand):
 
 # The arm meshes are 3 voxels wide centred on the joint (-0.075..0.075), so they sit half a voxel
 # off the grid; OFFSETS shifts a part's voxels by that half voxel when meshing.
-OFFSETS = {"UpperArm_L": (0.5, 0, 0.5), "LowerArm_L": (0.5, 0, 0.5), "UpperArm_R": (0.5, 0, 0.5), "LowerArm_R": (0.5, 0, 0.5)}
+OFFSETS = {f"{n}_{s}": (0.5, 0, 0.5) for n in ("UpperArm", "LowerArm", "Hand") for s in "LR"}
+
+
+def shape_of(name):
+    """The cut of clothes that fits a character (data/body_fit.json)."""
+    return json.loads((ROOT / "data/body_fit.json").read_text()).get(f"{name}.glb", "standard")
 
 
 def head_base(c, top=11):
@@ -1094,7 +1110,7 @@ def osc(t, period, amp, phase=0.0):
     return amp * math.sin(2 * math.pi * (t / period + phase))
 
 
-def keys_every(duration, fps=30):
+def keys_every(duration, fps=120):
     n = max(2, int(round(duration * fps)) + 1)
     return [duration * i / (n - 1) for i in range(n)]
 
@@ -1431,13 +1447,16 @@ def clips_for(name):
 # Build one character
 # ----------------------------------------------------------------------------------------------
 def build(spec, j0, bin0, pal_img):
+    from humanoid import carry                                   # (it takes Vox from here)
     j = json.loads(json.dumps(j0))
+    # bodies are written as ten parts and the shared clips move ten joints: here they get the other five
+    carry.nodes(j, shape_of(spec["name"]))
     out = Out()
     pal = Palette(pal_img)
     names = [n["name"] for n in j["nodes"]]
     nid = {n: i for i, n in enumerate(names)}
-    parts = spec["parts"]
-    hand = parts.pop("_hand")
+    hand = spec["parts"].pop("_hand")
+    parts = carry.parts(spec["parts"])
 
     # ---- meshes: rebuild every mesh; body parts from voxels, kept parts re-emitted with remapped UVs
     meshes = []
@@ -1514,10 +1533,11 @@ def build(spec, j0, bin0, pal_img):
     prop_idx = {}
     for pr in spec.get("props", []):
         m = emit_vox("prop_" + pr["name"], pr["vox"], pr.get("off", (0, 0, 0)))
-        node = {"name": "prop_" + pr["name"], "translation": list(pr["at"]), "rotation": [float(x) for x in euler(*pr.get("rot", (0, 0, 0)))], "scale": [0.0, 0.0, 0.0], "mesh": m}
+        parent, at = carry.under(pr["parent"], pr["at"])
+        node = {"name": "prop_" + pr["name"], "translation": list(at), "rotation": [float(x) for x in euler(*pr.get("rot", (0, 0, 0)))], "scale": [0.0, 0.0, 0.0], "mesh": m}
         j["nodes"].append(node)
         prop_idx[pr["name"]] = len(j["nodes"]) - 1
-        j["nodes"][nid[pr["parent"]]].setdefault("children", []).append(prop_idx[pr["name"]])
+        j["nodes"][nid[parent]].setdefault("children", []).append(prop_idx[pr["name"]])
 
     j["meshes"] = meshes
 
@@ -1530,40 +1550,45 @@ def build(spec, j0, bin0, pal_img):
         base = euler(x=-10)                                   # tail cocked up a little at rest
         return qmul(base, euler(**{ax: deg}))
 
-    for a in j0["animations"]:
+    def write(name, tracks, end):
+        """One clip from its tracks, {(node, path): (times, values, stepped)}."""
         samplers, channels = [], []
+        for (nm, path), (t, v, step) in carry.clip(tracks, end, name).items():
+            v = np.asarray(v, "f4")
+            samplers.append({"input": out.acc(np.asarray(t, "f4"), "SCALAR", minmax=True), "output": out.acc(v, {3: "VEC3", 4: "VEC4"}[v.shape[1]]), "interpolation": "STEP" if step else "LINEAR"})
+            channels.append({"sampler": len(samplers) - 1, "target": {"node": nid[nm], "path": path}})
+        anims.append({"name": name, "samplers": samplers, "channels": channels})
+
+    nid = {n["name"]: i for i, n in enumerate(j["nodes"])}
+    for a in j0["animations"]:
+        tracks = {}
         dur = 0.0
         for ch in a["channels"]:
             s = a["samplers"][ch["sampler"]]
             t = read_acc(j0, bin0, s["input"]).ravel()
             v = read_acc(j0, bin0, s["output"])
             dur = max(dur, float(t[-1]))
-            kind = {3: "VEC3", 4: "VEC4"}[v.shape[1]]
-            samplers.append({"input": out.acc(t, "SCALAR", minmax=True), "output": out.acc(v, kind), "interpolation": s["interpolation"]})
-            channels.append({"sampler": len(samplers) - 1, "target": {"node": ch["target"]["node"], "path": ch["target"]["path"]}})
+            tracks[(names[ch["target"]["node"]], ch["target"]["path"])] = (t, v, s["interpolation"] == "STEP")
+        dur = carry.length(a["name"], dur)
         if tail_idx is not None:
             cycles = max(1, round(dur / sway["period"]))
             per = dur / cycles if dur > 0 else sway["period"]
             ts = [per * k / 8 for k in range(cycles * 8 + 1)]
             qs = [tail_q(osc(tt, per, sway["amp"])) for tt in ts]
-            samplers.append({"input": out.acc(np.array(ts, "f4"), "SCALAR", minmax=True), "output": out.acc(np.array(qs, "f4"), "VEC4"), "interpolation": "LINEAR"})
-            channels.append({"sampler": len(samplers) - 1, "target": {"node": tail_idx, "path": "rotation"}})
-        for pi in prop_idx.values():
-            samplers.append({"input": out.acc(np.array([0.0, max(dur, 0.01)], "f4"), "SCALAR", minmax=True), "output": out.acc(np.zeros((2, 3), "f4"), "VEC3"), "interpolation": "STEP"})
-            channels.append({"sampler": len(samplers) - 1, "target": {"node": pi, "path": "scale"}})
-        anims.append({"name": a["name"], "samplers": samplers, "channels": channels})
+            tracks[("Tail", "rotation")] = (ts, qs, False)
+        for pn in prop_idx:
+            tracks[("prop_" + pn, "scale")] = ([0.0, max(dur, 0.01)], np.zeros((2, 3)), True)
+        write(a["name"], tracks, dur)
 
     own = spec["clips"] if "clips" in spec else clips_for(spec["name"])
     for clip in own:
         cname, dur, pose, facefn = clip[:4]
         propfn = clip[4] if len(clip) > 4 else (lambda t: ())
         ts = keys_every(dur)
-        samplers, channels = [], []
+        tracks = {}
 
         def add(node, path, vals, interp="LINEAR", times=ts):
-            kind = {3: "VEC3", 4: "VEC4"}[len(vals[0])]
-            samplers.append({"input": out.acc(np.array(times, "f4"), "SCALAR", minmax=True), "output": out.acc(np.array(vals, "f4"), kind), "interpolation": interp})
-            channels.append({"sampler": len(samplers) - 1, "target": {"node": node, "path": path}})
+            tracks[(j["nodes"][node]["name"], path)] = (np.array(times, float), np.array(vals, float), interp == "STEP")
 
         poses = [pose(t) for t in ts]
         for jn in JOINTS:
@@ -1606,7 +1631,7 @@ def build(spec, j0, bin0, pal_img):
                 pts.append(ts[-1])
                 pvals.append(pvals[-1])
             add(pi, "scale", [(1, 1, 1) if on else (0, 0, 0) for on in pvals], "STEP", pts)
-        anims.append({"name": cname, "samplers": samplers, "channels": channels})
+        write(cname, tracks, dur)
     j["animations"] = anims
 
     # ---- palette image

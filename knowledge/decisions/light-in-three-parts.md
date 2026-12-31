@@ -9,8 +9,8 @@ tags:
   - performance
   - protocol
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -124,5 +124,5 @@ The design's status line still says part 2 is not built. That is out of date.[^s
 
 - relates-to: [Lighting and post-processing](../systems/lighting-and-post.md)
 - relates-to: [Loading work in 0.5.5](loading-changes-g3.md)
-- relates-to: [World wire protocol (version 22)](../protocols/world-wire-protocol.md)
+- relates-to: [World wire protocol (version 23)](../protocols/world-wire-protocol.md)
 - relates-to: [Streaming by view radius](streaming-by-view.md)

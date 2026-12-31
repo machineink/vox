@@ -20,39 +20,52 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_animals as B  # noqa: E402
+from humanoid import body, carry, curves  # noqa: E402
 from socials import moves, pose, words  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "assets/emotes"
-FPS = 24
+FPS = curves.RATE
 HANDS = B.HIDDEN_PARTS
-PARENT = {"Rig": "Character", "Hips": "Rig", "Head": "Hips", "Tail": "Hips", "vest": "Hips", "paint": "Head", "horns": "Head",
-          **{f"Upper{l}_{s}": "Hips" for l in ("Arm", "Leg") for s in "LR"}, **{f"Lower{l}_{s}": f"Upper{l}_{s}" for l in ("Arm", "Leg") for s in "LR"},
-          **{h: "LowerArm_R" for h in ("hand_palm", "hand_point", "hand_thumb")}, **{f: "Head" for f in B.FACE_PARTS}}
+PARENT = {"Rig": "Character", **body.PARENT, "Tail": "Hips", "vest": "Chest", "paint": "Head", "horns": "Head",
+          **{h: "Hand_R" for h in ("hand_palm", "hand_point", "hand_thumb")}, **{f: "Head" for f in B.FACE_PARTS}}
 NODES = ["Character", *PARENT]
 
 
 def frames(m):
-    """[(time, pose)] at FPS, and the clip's length."""
-    keys = [(t, pose.expand(p)) for t, p in m["keys"]]
+    """[(time, pose)] at FPS, for the humanoid solver, and the clip's length."""
+    # (the moves say `kR` for a leg given by its joints)
+    keys = [(t, body.expand({{"kR": "jR", "kL": "jL"}.get(k, k): v for k, v in p.items()})) for t, p in m["keys"]]
     end = keys[-1][0]
-    legs = {k for _, p in keys for k in p if k in ("kR", "kL")}
+    legs = {k for _, p in keys for k in p if k in ("jR", "jL")}
     for _, p in keys:
         for k in legs:
             p.setdefault(k, (0.0, 0.0, 0.0, 0.0))
+    out = []
     n = max(2, round(end * FPS) + 1)
-    return [(end * i / (n - 1), pose.shake(pose.at_time(keys, end * i / (n - 1)), m["wobble"], end * i / (n - 1))) for i in range(n)], end
+    for i in range(n):
+        t = end * i / (n - 1) if i < n - 1 else end
+        p = keys[-1][1]
+        for (a, x), (b, y) in zip(keys, keys[1:]):
+            if t <= b:
+                p = body.between(x, y, (t - a) / (b - a))
+                break
+        out.append((t, shake(p, m["wobble"], t)))
+    return out, end
 
 
-def thin(ts, vs, tol):
-    """Drops the keys a straight line between their neighbours already gives."""
-    keep, last = [0], 0
-    for i in range(2, len(ts)):
-        a, b = vs[last], vs[i]
-        if any(np.abs(a + (b - a) * ((ts[k] - ts[last]) / (ts[i] - ts[last])) - vs[k]).max() > tol for k in range(last + 1, i)):
-            keep.append(i - 1)
-            last = i - 1
-    return [*keep, len(ts) - 1]
+def shake(p, wobbles, t):
+    """The small repeated motions (socials/pose.py `shake`), for hands on the body or on the head."""
+    q = pose.shake({**p, "kR": p.get("jR"), "kL": p.get("jL")}, wobbles, t)
+    for s in "RL":
+        moved = [a - b for a, b in zip(q[s], p[s])]
+        q[s + "H"] = tuple(a + b for a, b in zip(q[s + "H"], moved))
+        if q["k" + s] is not None:
+            q["j" + s] = q["k" + s]
+        del q["k" + s]
+    q["jump"] = max(0.0, q["jump"])                             # a hop has no other half under the floor
+    q["share"] = carry.bend(q["hip"][0])
+    return q
 
 
 def glb():
@@ -85,9 +98,9 @@ def glb():
                 samplers.append({"input": s[0], "output": s[1], "interpolation": s[2]})
             channels.append({"sampler": same[s], "target": {"node": ids[node], "path": path}})
 
-        solved = [pose.solve(p) for _, p in fr]
+        solved = [body.solve(body.STANDARD, p) for _, p in fr]
         ts = [t for t, _ in fr]
-        for j in (*B.JOINTS, "Tail"):
+        for j in (*body.JOINTS, "Tail"):
             qs, prev = [], None
             for turns, _ in solved:
                 q = np.array(pose.quat(turns[j]))
@@ -95,10 +108,10 @@ def glb():
                     q = -q                      # the short way round between keys
                 qs.append(q)
                 prev = q
-            k = thin(ts, qs, 0.002)
+            k = curves.thin(ts, qs, curves.TURN)
             add(j, "rotation", [ts[i] for i in k], [qs[i] for i in k])
         at = [a for _, a in solved]
-        k = thin(ts, at, 0.0008)
+        k = curves.thin(ts, at, curves.MOVE)
         add("Hips", "translation", [ts[i] for i in k], [at[i] for i in k])
         add("Rig", "scale", [0.0, end], [(1, 1, 1)] * 2, True)
         # the face and the hands: which part shows, from when
@@ -144,7 +157,7 @@ def problems():
         fr, end = frames(m)
         if not 0.6 <= end <= 8:
             bad.append(f"{m['name']} lasts {end:.1f} s")
-        a, b = pose.solve(fr[0][1]), pose.solve(fr[-1][1])
+        a, b = body.solve(body.STANDARD, fr[0][1]), body.solve(body.STANDARD, fr[-1][1])
         gap = max(np.abs(a[0][k] - b[0][k]).max() for k in a[0])
         if m["loop"] and gap > 0.02:
             bad.append(f"{m['name']} loops, but ends {gap:.2f} away from how it starts")
@@ -167,11 +180,11 @@ def main():
         print("up to date" if same else "out of date: run tools/assets/build_socials.py")
         raise SystemExit(0 if same else 1)
     if "--sheet" in a:
-        from socials import sheet
+        from humanoid import sheet
         i = a.index("--sheet")
         model = a[a.index("--model") + 1] if "--model" in a else "blue"
         only = [x for k, x in enumerate(a) if k > i + 1 and x != "--model" and a[k - 1] != "--model"]
-        sheet.render([m for m in moves.ALL if not only or m["name"] in only], frames, ROOT / f"assets/models/{model}.glb", a[i + 1])
+        sheet.clips(ROOT / f"assets/models/{model}.glb", OUT / "socials.glb", [m["name"] for m in moves.ALL if not only or m["name"] in only], a[i + 1])
         return
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "socials.glb").write_bytes(data)

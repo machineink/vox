@@ -8,8 +8,8 @@ tags:
   - network
   - websocket
 generated:
-  by: pi-agent/claude-sonnet-5-6
-  at: 2026-12-30T16:00:00Z
+  by: pi-agent/claude-opus-5-6
+  at: 2026-12-31T12:00:00Z
 status: stable
 sources:
   - id: s1
@@ -87,7 +87,7 @@ The crate's own description names only the first two; the neighbour link is a th
 
 ## Related
 
-- supports: [World wire protocol (version 22)](../protocols/world-wire-protocol.md)
+- supports: [World wire protocol (version 23)](../protocols/world-wire-protocol.md)
 - supports: [Show relay protocol](../protocols/show-relay-protocol.md)
 - supports: [Neighbour link protocol (version 3)](../protocols/neighbour-link-protocol.md)
 - part-of: [Vox](../project/vox.md)
