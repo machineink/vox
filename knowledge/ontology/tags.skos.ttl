@@ -52,7 +52,7 @@ bundle:type\/Decision a skos:Concept ;
 	skos:prefLabel "Decision" ;
 	skos:inScheme bundle:scheme ;
 	skos:topConceptOf bundle:scheme ;
-	skos:note "concept count: 91" ;
+	skos:note "concept count: 92" ;
 	skos:exactMatch vox:Decision .
 bundle:type\/Dungeon a skos:Concept ;
 	skos:prefLabel "Dungeon" ;
@@ -211,7 +211,7 @@ bundle:tag\/animals a skos:Concept ;
 bundle:tag\/animation a skos:Concept ;
 	skos:prefLabel "animation" ;
 	skos:inScheme bundle:scheme ;
-	skos:note "concept count: 3" .
+	skos:note "concept count: 4" .
 bundle:tag\/api a skos:Concept ;
 	skos:prefLabel "api" ;
 	skos:inScheme bundle:scheme ;
@@ -359,7 +359,7 @@ bundle:tag\/character a skos:Concept ;
 bundle:tag\/characters a skos:Concept ;
 	skos:prefLabel "characters" ;
 	skos:inScheme bundle:scheme ;
-	skos:note "concept count: 3" .
+	skos:note "concept count: 4" .
 bundle:tag\/chat a skos:Concept ;
 	skos:prefLabel "chat" ;
 	skos:inScheme bundle:scheme ;
@@ -1048,6 +1048,10 @@ bundle:tag\/r2 a skos:Concept ;
 	skos:prefLabel "r2" ;
 	skos:inScheme bundle:scheme ;
 	skos:note "concept count: 3" .
+bundle:tag\/races a skos:Concept ;
+	skos:prefLabel "races" ;
+	skos:inScheme bundle:scheme ;
+	skos:note "concept count: 1" .
 bundle:tag\/raid a skos:Concept ;
 	skos:prefLabel "raid" ;
 	skos:inScheme bundle:scheme ;
@@ -1123,7 +1127,7 @@ bundle:tag\/reward a skos:Concept ;
 bundle:tag\/rig a skos:Concept ;
 	skos:prefLabel "rig" ;
 	skos:inScheme bundle:scheme ;
-	skos:note "concept count: 1" .
+	skos:note "concept count: 2" .
 bundle:tag\/risk a skos:Concept ;
 	skos:prefLabel "risk" ;
 	skos:inScheme bundle:scheme ;
