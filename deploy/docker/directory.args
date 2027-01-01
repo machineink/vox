@@ -19,7 +19,7 @@ https://vox.fail
 --steam
 --world
 limbo=Limbo=/w/7780/ws
-# the planet home is listed by its landing tile's id (the yard's tile, data/worlds/home), so the
+# the planet home is listed by its landing tile's id (Lanternford's middle, data/worlds/home), so the
 # ticket the directory signs names the world that will check it; /w/7781/ws reaches it by alias
 --world
 atlas-home-39-154=Home=/w/7781/ws

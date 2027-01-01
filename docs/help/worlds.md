@@ -10,20 +10,37 @@ no horizon, and nothing stands there. You can't build there.
 
 You come here when you join the game, when you fall out of a world, and when you pick **Respawn**
 in the pause menu. After 5 seconds you may respawn: press Jump, which the screen
-shows. After 60 seconds you go on by yourself. From here you go to the yard, on the planet.
+shows. After 60 seconds you go on by yourself. From here you go to Lanternford, on the planet.
 
 ## Home, the planet
 
 Home is a planet of 200 by 200 tiles, each 256 m across. It wraps east to west, and it has ice at
-its north and south ends. You spawn in its first place, the yard, after Limbo. You can also
+its north and south ends. You spawn in its first place, Lanternford, after Limbo. You can also
 come down to it from the station.
 
-The yard is its first place, on port 7781. Its sky is the earth sky: sun, clouds and stars. On
-earth the time of day can change. The yard's doorway goes up to the station, to the
-Hub's Planet Gate. The Planet Gate leads back down to the yard, to just inside that doorway.
+Its first place is **Lanternford**, a walled city a kilometre across, on port 7781. Its sky is the
+earth sky: sun, clouds and stars, and the time of day can change. You come down into **Lantern
+Square**, in the middle of the city. The **Station Gate** in the square goes up to the station, to the
+Hub's Planet Gate, and the Planet Gate leads back down to just inside it.
 
-The Crypt's gate is on the planet too, about 50 m from the yard, on the same ground. It is a small
-stone doorway on a cobblestone pad.
+- **The streets.** Spire Avenue runs north and south through the square, and Sunrise Street east and
+  west. An inner ring of four streets is 256 m out, and the Ringway runs round the inside of the wall.
+  Four gates, the Crown, Barrow, Greenwood and Crossroads gates, lead out to the land round the city.
+- **Round the square.** The Academy of First Steps is east along Sunrise Street: newcomers start
+  there. The Tipsy Kettle (a tavern), the Sleeping Gull (an inn) and the Moot Hall are to the west.
+  Copper Street, to the south, has sixteen shops.
+- **Farther out.** The Cathedral of the Dawn and its grave garden are to the north-west, and the
+  Warden's Keep to the north-east. The Harbour, behind the Sea Arch in the north-east corner, has
+  piers, boats and a lighthouse. Eight guild halls stand on the inner ring. There are two parks, and
+  homes everywhere else.
+- **The people.** Press Talk (the button that places blocks) beside one of them. Headmistress Orla
+  gives a newcomer 20 coins, Sergeant Brask in the Academy's yard 5 for a drill, and Sister Maren a
+  healing flask. Every shopkeeper on Copper Street, and the barkeep and the innkeeper, will trade:
+  they sell what they stock and buy what you carry. Guild masters take you in.
+
+The Crypt's gate is in the square too, at the Barrow Stone, a walled garden of yews in its north-west
+lawn, and the city's waypoint shrine is in the south-west lawn. The city is wider than one of the
+planet's tiles, so you cross from one tile's server to the next as you walk through it.
 
 ## Ember, the islands' planet
 
@@ -57,9 +74,9 @@ lighthouse, and stacks of basalt, an arch and a wreck stand out of the sea.
 ## Orbit
 
 A station 250 km above the planet, on port 7784, with a black sky, hard sunlight and light
-gravity. You reach it through the yard's station door and arrive in the Hub under its glass dome. The **Down Gate** leads to the
+gravity. You reach it through Lanternford's Station Gate and arrive in the Hub under its glass dome. The **Down Gate** leads to the
 Dark Sea, and the **Ember Gate** to the islands on Ember. The **Planet Gate**, on the Hub's north side, leads down to
-the yard on the planet, and the **Pale Gate**, on its south side, to Lumen. A truss runs east and west with
+Lanternford on the planet, and the **Pale Gate**, on its south side, to Lumen. A truss runs east and west with
 solar wings, and a lander is docked to the north: its cabin leads down to the Moon.
 
 Walk the truss east or west to the **Wheel**, a ring corridor round the Hub in four quarters: the
@@ -68,24 +85,24 @@ Quarters. The South Spoke runs from the Hub's south door out to the Wheel and on
 docked beyond it.
 
 From the planet you can see the station: it crosses the sky twice a planet day, rising, passing
-over the yard and setting in about a minute. At dusk it is still in sunlight, and at night its
+over Lanternford and setting in about a minute. At dusk it is still in sunlight, and at night its
 windows and its red, green and white beacons show.
 
 ## The Crypt
 
-The Crypt is a dungeon for raid parties. Its entrance is the Crypt's gate on the planet, near the yard (see Home above). Your raid party's leader starts a raid on it, and each party gets its own copy, which
+The Crypt is a dungeon for raid parties. Its entrance is the Crypt's gate on the planet, at the Barrow Stone in Lantern Square (see Home above). Your raid party's leader starts a raid on it, and each party gets its own copy, which
 nobody else can enter. The
 raid is won when one of you reaches the altar. A copy is gone an hour later, or once it has been
 empty for five minutes.
 
 ## The Generated Crypt
 
-The Generated Crypt is where the Warden's quest, **The Crypt's Heart**, takes you. Its doorway is by the
-Crypt's gate, east of the yard. Sign in first; guests cannot enter. Go alone, or make a raid party on the
+The Generated Crypt is where the Warden's quest, **The Crypt's Heart**, takes you. Its doorway is in
+Lantern Square, east of the Station Gate. Sign in first; guests cannot enter. Go alone, or make a raid party on the
 **Friends and raids** page to go together. Each party gets its own copy, with its own layout, and so does a
 player alone.
 
-1. Talk to the Warden, beside you in the yard, and take the quest. The journal (J) shows the step you are on.
+1. Talk to the Warden, a few steps from you in Lantern Square, and take the quest. The journal (J) shows the step you are on.
 2. Go through the doorway and find the Crypt Lord. How to fight is in [Controls](controls.md#from-above).
 3. Leave by the door you came in, and hand the Heart to the Warden for 150 coins and a ring.
 
@@ -134,7 +151,7 @@ The "?" at the top of the screen points to the nearest waypoint you have not fou
 waypoint is on the minimap (as a hollow diamond), the "?" goes away.
 
 The status panel at the top left names where you are: on the planet, the land and the nearest
-waypoint you have found ("Meadow near Yard"); elsewhere, the world's name.
+waypoint you have found ("Meadow near Lanternford"); elsewhere, the world's name.
 
 After a minute with no input the whole HUD hides, all but the crosshair, so you can take in the
 view or a screenshot. Touch any key, button or stick, or the mouse, and it comes back.

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Orbit: a station 250 km above the planet, the world turning slowly beneath it.
 
-    the Hub          where you arrive from the yard's station door: a deck under a glass dome open at its crown,
+    the Hub          where you arrive from Lanternford's Station Gate: a deck under a glass dome open at its crown,
                      its outer ring glass underfoot (the planet below), the Down Gate (back to
                      the dark sea) on its west side, the Ember Gate (to the islands on the planet
-                     Ember) on its east, the Planet Gate (down to the planet's yard) to the north,
+                     Ember) on its east, the Planet Gate (down to Lanternford, the city on the planet) to the north,
                      and the Pale Gate (to the Void's Circle on the planet Lumen) to the south
     the Mast         an antenna mast and dish standing on the truss east of the Hub
     the Truss        a lattice spine running east and west, with a walkway along it
@@ -324,7 +324,7 @@ def main():
             put(x, y, -5, "lumen")
             put(x, y, 4, "lumen")
     # the Planet Gate, north of the middle and clear of the Lander's tunnel: a metal frame like the
-    # others, walked through along z, down to the planet's yard. Its posts stand at x -5 and 4, so
+    # others, walked through along z, down to Lanternford, the city on the planet. Its posts stand at x -5 and 4, so
     # the opening (x -4 to 3) is centred on x 0 as the portal is
     pz = -14
     for x in (-5, 4):
@@ -449,7 +449,7 @@ def main():
         "name": "Orbit",
         "about": "A station 250 km above the planet, which turns slowly beneath it: the Hub under its "
                  "glass dome (the Down Gate back to the dark sea, the Ember Gate to the islands on the planet Ember, the Planet Gate "
-                 "down to the planet's yard, the Pale Gate to the Void's Circle on the planet Lumen; you arrive here through the yard's station door), a truss east and west with solar wings and radiators, a habitat at each "
+                 "down to Lanternford, the city on the planet, the Pale Gate to the Void's Circle on the planet Lumen; you arrive here through Lanternford's Station Gate), a truss east and west with solar wings and radiators, a habitat at each "
                  "end, a lander docked to the north, whose cabin leads down to the Moon, the Wheel round the Hub "
                  "(a ring corridor in four quarters: the Greenhouse, the Commons, the Observatory and the Quarters), "
                  "the South Spoke out to it, and a freighter docked to its south. Black sky, hard sunlight, stars. "
@@ -463,7 +463,7 @@ def main():
             "time": 10.0,
             # the planet below is home (the seed, size and version of data/worlds/home; its numbers are
             # the generator's defaults and its legacy list, the tiles made before version 3, as
-            # data/worlds/home/planet.ron has them), and the station hangs over the yard's tile: the sky
+            # data/worlds/home/planet.ron has them), and the station hangs over Lanternford's tile: the sky
             # draws that planet's own map and clouds, and the sky changes with the true altitude. Not
             # rescaled: these are tiles, not blocks. A vox-format test keeps them equal to home's.
             # The station's own orbit is home's too, so falling from it you see it overhead.
@@ -475,16 +475,17 @@ def main():
             # falling 8 km from the station: gravity, and the fastest a player falls (m/s, not scaled)
             "falling": {"gravity": 9.81, "terminal": 120},
             # the bottom of the descent (8000 blocks is 2 km at a quarter metre): arrive 2 km up on
-            # the yard's landing tile, at the same x and z (the station hangs over the yard's origin)
-            "down": {"url": ":7781", "level": "yard", "y": 8000},
+            # the landing tile, at the same x and z (the station hangs over Lanternford's origin, the middle
+            # of Lantern Square)
+            "down": {"url": ":7781", "level": "lanternford", "y": 8000},
             # no air, so no weather: the world server runs no simulation and sends none
             "weather": "none",
             "portals": [
                 {"name": "sea", "at": [gx + 0.5, 0, 0], "axis": "x", "size": [8, 14], "level": "sea",
                  "url": ":7783", "arrive": [8.5, 0, 0], "yaw": 270},
-                # down to the planet: the yard's doorway at z 23 (tile blocks), arriving just inside it,
-                # at [0, 21, 19] where the yard's floor is (written in half-metres: rescale doubles them)
-                {"name": "home", "at": [0, 0, pz + 0.5], "axis": "z", "size": [8, 14], "level": "yard",
+                # down to the planet: Lanternford's Station Gate at z 23 (tile blocks), arriving just inside it,
+                # at [0, 21, 19] on Lantern Square's paving (written in half-metres: rescale doubles them)
+                {"name": "home", "at": [0, 0, pz + 0.5], "axis": "z", "size": [8, 14], "level": "lanternford",
                  "url": ":7781", "arrive": [0, 10.5, 9.5], "yaw": 0},
                 # arrive at the islands' Pale Door (x -13.5, its matching point), facing east into the plaza.
                 # The islands are a place on the planet Ember (data/worlds/ember), its port 7782 its

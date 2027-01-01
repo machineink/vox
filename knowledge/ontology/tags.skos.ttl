@@ -52,7 +52,7 @@ bundle:type\/Decision a skos:Concept ;
 	skos:prefLabel "Decision" ;
 	skos:inScheme bundle:scheme ;
 	skos:topConceptOf bundle:scheme ;
-	skos:note "concept count: 92" ;
+	skos:note "concept count: 93" ;
 	skos:exactMatch vox:Decision .
 bundle:type\/Dungeon a skos:Concept ;
 	skos:prefLabel "Dungeon" ;
@@ -195,7 +195,7 @@ bundle:tag\/adr a skos:Concept ;
 bundle:tag\/agents a skos:Concept ;
 	skos:prefLabel "agents" ;
 	skos:inScheme bundle:scheme ;
-	skos:note "concept count: 7" .
+	skos:note "concept count: 8" .
 bundle:tag\/ai a skos:Concept ;
 	skos:prefLabel "ai" ;
 	skos:inScheme bundle:scheme ;
@@ -948,6 +948,10 @@ bundle:tag\/physics a skos:Concept ;
 	skos:prefLabel "physics" ;
 	skos:inScheme bundle:scheme ;
 	skos:note "concept count: 1" .
+bundle:tag\/places a skos:Concept ;
+	skos:prefLabel "places" ;
+	skos:inScheme bundle:scheme ;
+	skos:note "concept count: 1" .
 bundle:tag\/plan a skos:Concept ;
 	skos:prefLabel "plan" ;
 	skos:inScheme bundle:scheme ;
@@ -955,7 +959,7 @@ bundle:tag\/plan a skos:Concept ;
 bundle:tag\/planet a skos:Concept ;
 	skos:prefLabel "planet" ;
 	skos:inScheme bundle:scheme ;
-	skos:note "concept count: 21" .
+	skos:note "concept count: 22" .
 bundle:tag\/planets a skos:Concept ;
 	skos:prefLabel "planets" ;
 	skos:inScheme bundle:scheme ;
@@ -1535,7 +1539,7 @@ bundle:tag\/workspaces a skos:Concept ;
 bundle:tag\/world a skos:Concept ;
 	skos:prefLabel "world" ;
 	skos:inScheme bundle:scheme ;
-	skos:note "concept count: 17" .
+	skos:note "concept count: 18" .
 bundle:tag\/world-format a skos:Concept ;
 	skos:prefLabel "world-format" ;
 	skos:inScheme bundle:scheme ;

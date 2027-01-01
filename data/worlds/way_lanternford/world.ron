@@ -1,6 +1,6 @@
 (
-    name: "The Yard waypoint",
-    about: "A waypoint shrine on the planet Home, beside the yard: a cobblestone pad with a log pillar and a lumen cap. Walk onto the pad to find the waypoint. Blocks are a quarter of a metre; the pad\'s top is at y -1. Made by tools/assets/build_waypoint_shrines.py; a place in data/worlds/home (home\'s world.ron).",
+    name: "Lanternford waypoint",
+    about: "A waypoint shrine on the planet Home, in Lanternford\'s square: a cobblestone pad with a log pillar and a lumen cap. Walk onto the pad to find the waypoint. Blocks are a quarter of a metre; the pad\'s top is at y -1. Made by tools/assets/build_waypoint_shrines.py; a place in data/worlds/home (home\'s world.ron).",
     bounds: None,
     palette: [
         "grass",
@@ -180,7 +180,7 @@
     settings: {},
     entities: [
         Waypoint((
-            name: "The Yard",
+            name: "Lanternford",
             at: (0.5, 0.0, 0.5),
             yaw: 180.0,
         )),

@@ -1,6 +1,6 @@
 {
  "name": "Crypt Gate",
- "about": "The Crypt's gate on the planet, near the yard: a small stone doorway on a cobblestone pad. Through it is the Crypt, a dungeon that each raid party gets its own copy of. Blocks are a quarter of a metre; the pad's top is at y -1, the doorway's sill is at z 0, and you arrive at z 4 from outside. Made by hand; a place in data/worlds/home (home's world.ron).",
+ "about": "The Crypt's gate on the planet, at the Barrow Stone in Lanternford's square: a small stone doorway on a cobblestone pad. Through it is the Crypt, a dungeon that each raid party gets its own copy of. Blocks are a quarter of a metre; the pad's top is at y -1, the doorway's sill is at z 0, and you arrive at z 4 from outside. Made by hand; a place in data/worlds/home (home's world.ron).",
  "boxes": [
   {"block": "cobblestone", "from": [-8, -2, -6], "to": [8, -1, 6]},
   {"block": "stone", "from": [-6, 0, 0], "to": [-5, 15, 0]},

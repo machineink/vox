@@ -129,40 +129,29 @@ pub(super) fn borrowed_chunk(cfg: &Config, neighbour_chunks: &HashMap<ChunkKey, 
     // a tile's own bounds are -512..512 blocks round its centre, so a chunk falls in the tile its
     // block's offset in whole tiles from this one takes it to
     let tile_offset = |k: i32| (i64::from(k) * i64::from(CHUNK) + i64::from(TILE) / 2).div_euclid(i64::from(TILE));
-    let (dx, dz) = (tile_offset(key.0[0]), tile_offset(key.0[2]));
-    let [w, h] = planet.size.map(i64::from);
+    let dz = tile_offset(key.0[2]);
+    let h = i64::from(planet.size[1]);
     let ny = i64::from(t.at[1]) + dz;
     if !(0..h).contains(&ny) {
         return None;
     }
-    let neighbour = [(i64::from(t.at[0]) + dx).rem_euclid(w) as i32, ny as i32];
     let mut chunk = planet.chunk(t.at, key, &cfg.palette);
-    // a place reaches this chunk when its footprint and blend margin do, in this tile's blocks; the
-    // neighbour's origin is `dx` and `dz` tiles from this one's. An overlay decodes the level's zones,
-    // so a place that can't reach the chunk is left out
-    let reaches = |s: &vox_core::planet::PlaceShape| {
-        let ox = i64::from(s.at[0]) + dx * i64::from(TILE);
-        let oz = i64::from(s.at[2]) + dz * i64::from(TILE);
-        let m = i64::from(s.blend);
-        let (x0, x1) = (ox + i64::from(s.lo[0]) - m, ox + i64::from(s.hi[0]) + m);
-        let (z0, z1) = (oz + i64::from(s.lo[1]) - m, oz + i64::from(s.hi[1]) + m);
-        let size = i64::from(CHUNK);
-        let (cx, cz) = (i64::from(key.0[0]) * size, i64::from(key.0[2]) * size);
-        cx < x1 && cx + size > x0 && cz < z1 && cz + size > z0
-    };
-    let here: Vec<_> = cfg.places.iter().filter(|(s, _)| s.tile == neighbour && reaches(s)).collect();
+    // every place that reaches this chunk, in this tile's blocks, as the neighbour's own ground has it
+    // (`planet_ground` lays every place that reaches a tile, whichever tile holds it). An overlay
+    // decodes only the level's chunks that land in the box, and a place that can't reach it is left out
+    let lo = key.0.map(|v| v.saturating_mul(CHUNK));
+    let hi = key.0.map(|v| v.saturating_add(1).saturating_mul(CHUNK));
+    let here: Vec<_> = cfg
+        .places
+        .iter()
+        .filter_map(|(s, l)| place_origin(planet.size, t.at, s).filter(|at| place_reaches(s, *at, [lo[0], lo[2]], [hi[0], hi[2]])).map(|at| (s, l, at)))
+        .collect();
     if !here.is_empty() {
         // a scratch world of just this chunk: an overlay writes only the cells inside its bounds
-        let lo = key.0.map(|v| v.saturating_mul(CHUNK));
-        let hi = key.0.map(|v| v.saturating_add(1).saturating_mul(CHUNK));
         let mut w = World::new(Bounds { lo, hi }, cfg.palette.len() as u16);
         w.put_chunk(key, chunk);
-        for (shape, level) in here {
-            // the neighbour's origin is `dx` (`dz`) tiles from this tile's, in blocks
-            let x = i64::from(shape.at[0]) + dx * i64::from(TILE);
-            let z = i64::from(shape.at[2]) + dz * i64::from(TILE);
-            let (Ok(x), Ok(z)) = (i32::try_from(x), i32::try_from(z)) else { continue };
-            if let Err(err) = level.overlay(&mut w, &cfg.palette, [x, shape.at[1], z]) {
+        for (shape, level, at) in here {
+            if let Err(err) = level.overlay(&mut w, &cfg.palette, at) {
                 tracing::info!("place {}: {err}", shape.name);
             }
         }

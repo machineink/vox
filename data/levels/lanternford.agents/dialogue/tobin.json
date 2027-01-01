@@ -1,0 +1,17 @@
+{
+ "dialogue": "tobin",
+ "version": 1,
+ "start": [
+  "hello"
+ ],
+ "nodes": {
+  "hello": {
+   "line": "When I was young the harbour froze over one winter. Copper Street's the place to spend a coin.",
+   "choices": [
+    {
+     "text": "Good day."
+    }
+   ]
+  }
+ }
+}

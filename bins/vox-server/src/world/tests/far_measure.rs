@@ -13,7 +13,6 @@ fn two_worlds_sharing_a_far_cache_build_a_generated_tile_once() {
     let (at, key): ([i32; 2], TileKey) = ([0, 1], [0, 0, 0]);
     let scratch = column_scratch(&planet, at, &[key], bounds);
     let job = |cache: Vec<Option<(far::FarCache, far::CacheKey)>>| FarJob {
-        column: [key[0], key[2]],
         keys: vec![key],
         planet: planet.clone(),
         at,
@@ -61,7 +60,6 @@ fn a_far_tile_is_made_from_its_planet_tile() {
     // the encodings of far tile `key` of a world on tile `at`, built with no cache
     let made = |at: [i32; 2], key: TileKey| {
         let job = FarJob {
-            column: [key[0], key[2]],
             keys: vec![key],
             planet: planet.clone(),
             at,
@@ -116,7 +114,6 @@ fn measure_planet_column() {
                 continue;
             }
             let job = FarJob {
-                column: [kx, kz],
                 keys: keys.clone(),
                 planet: planet.clone(),
                 at,

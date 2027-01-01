@@ -1,0 +1,69 @@
+{
+ "brain": "watch",
+ "version": 1,
+ "root": {
+  "selector": [
+   {
+    "guard": {
+     "blackboard": [
+      "hostile",
+      "==",
+      true
+     ]
+    },
+    "do": {
+     "sequence": [
+      {
+       "face": "nearest_player"
+      },
+      {
+       "succeed": {
+        "cooldown": 10,
+        "do": {
+         "say": "halt"
+        }
+       }
+      },
+      {
+       "follow": "nearest_player",
+       "distance": 2
+      }
+     ]
+    }
+   },
+   {
+    "guard": {
+     "player_near": 4
+    },
+    "do": {
+     "sequence": [
+      {
+       "face": "nearest_player"
+      },
+      {
+       "succeed": {
+        "cooldown": 30,
+        "do": {
+         "say": "guard_greet"
+        }
+       }
+      },
+      {
+       "wait": 1
+      }
+     ]
+    }
+   },
+   {
+    "sequence": [
+     {
+      "wander": 4
+     },
+     {
+      "wait": 6
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run Limbo, Home, the islands, the dark sea and orbit locally, all in one vox-host (guests allowed, so
-# portals work), and join Limbo with the desktop client. Home is the planet: its landing tile is the yard's
+# portals work), and join Limbo with the desktop client. Home is the planet: its landing tile is Lanternford's
 # place, and its port 7781 leads there, so the levels' portals to :7781 still arrive on the planet.
 # --editors-all: local worlds accept edits from guests (no directory, so nobody is asked about editor
 # rights). Never run a directory-backed world with it; the world refuses that combination.

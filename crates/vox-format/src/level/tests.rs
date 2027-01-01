@@ -254,7 +254,7 @@ fn worlds_dir() -> PathBuf {
 }
 
 #[test]
-fn home_is_a_planet_with_the_yard_as_its_first_place() {
+fn home_is_a_planet_with_lanternford_as_its_first_place() {
     let home = Level::read_dir(&worlds_dir().join("home")).unwrap();
     assert_eq!(home.file.name, "Home");
     assert_eq!(
@@ -269,35 +269,41 @@ fn home_is_a_planet_with_the_yard_as_its_first_place() {
     assert_eq!(home.params, Some(Params { legacy: vec![[39, 154]], settlement_permille: 1000, generator: 5, station: Some(station), entrances: vec![crypt_door], ..Params::default() }));
     assert_eq!(home.file.palette, palette());
     assert!(home.zones.is_empty(), "the planet makes the ground; home has no blocks of its own");
-    // the yard, then the Crypt's gate; both name their height, so doorways elsewhere can name
-    // arrival points in the landing tile's blocks (it is the natural ground there, below)
-    // then the waypoint shrines, the yard's and one a land biome (docs/design/waypoints.md, "On the
-    // planet"), each on the natural ground
+    // Lanternford, then the Crypt's gate and the city's waypoint shrine in its square; all three name
+    // their height (the city's streets, the natural ground at the origin), so doorways elsewhere can
+    // name arrival points in the landing tile's blocks. Then the shrines, one a land biome
+    // (docs/design/waypoints.md, "On the planet"), each on the natural ground
     assert_eq!(home.file.places.len(), 12);
-    let yard = &home.file.places[0];
-    assert_eq!((yard.name.as_str(), yard.world.as_str()), ("yard", "yard"));
-    assert_eq!((yard.at, yard.y, yard.floor), ([0, 0], Some(21), -1));
+    let city = &home.file.places[0];
+    assert_eq!((city.name.as_str(), city.world.as_str()), ("lanternford", "lanternford"));
+    assert_eq!((city.at, city.y, city.floor), ([0, 0], Some(21), -1));
     assert_eq!(home.file.places[1].name, "crypt-gate");
+    assert_eq!((home.file.places[2].name.as_str(), home.file.places[2].y), ("way-lanternford", Some(21)));
     for shrine in &home.file.places[2..] {
         assert!(shrine.name.starts_with("way-") && shrine.world.starts_with("way_"), "{}", shrine.name);
+    }
+    for shrine in &home.file.places[3..] {
         assert_eq!(shrine.y, None, "{}", shrine.name);
     }
 }
 
 #[test]
-fn home_makes_its_planet_with_the_yard_on_the_ground() {
+fn home_makes_its_planet_with_lanternford_on_the_ground() {
     let worlds = worlds_dir();
     let home = Level::read_dir(&worlds.join("home")).unwrap();
     let (planet, places) = home.planet(&worlds).unwrap();
     assert_eq!(planet.size, [200, 200]);
     assert_eq!(planet.places().len(), 12);
     let shape = &planet.places()[0];
-    let (_, yard) = &places[0];
-    assert_eq!(shape.name, "yard");
+    let (_, city) = &places[0];
+    assert_eq!(shape.name, "lanternford");
+    // a kilometre across: wider than a tile (1024 blocks), so the tiles round the landing tile lay
+    // their parts of it too
+    assert!(shape.hi[0] - shape.lo[0] >= 4000 && shape.hi[1] - shape.lo[1] >= 4000, "{shape:?}");
 
-    // the footprint covers every chunk of the yard's blocks (footprints are whole chunks)
+    // the footprint covers every chunk of the city's blocks (footprints are whole chunks)
     let mut blocks = 0;
-    for zone in &yard.zones {
+    for zone in &city.zones {
         for (k, chunk) in zone.decode_chunks().unwrap() {
             if chunk.is_empty() {
                 continue;
@@ -315,10 +321,10 @@ fn home_makes_its_planet_with_the_yard_on_the_ground() {
             }
         }
     }
-    assert!(blocks > 0, "the yard has no blocks");
+    assert!(blocks > 0, "the city has no blocks");
 
     // the floor sits on the natural ground at the origin, and the planet's ground there is
-    // the floor, so the yard stands on the ground it was set into
+    // the floor, so the city stands on the ground it was set into
     let origin_x = i32::try_from(i64::from(shape.tile[0]) * 1024 + i64::from(shape.at[0])).unwrap();
     let origin_z = i32::try_from(i64::from(shape.tile[1]) * 1024 + i64::from(shape.at[2])).unwrap();
     let ground = planet.natural_column(origin_x, origin_z).height;
@@ -327,22 +333,22 @@ fn home_makes_its_planet_with_the_yard_on_the_ground() {
 }
 
 #[test]
-fn orbit_hangs_over_the_planet_home_and_the_yards_tile() {
+fn orbit_hangs_over_the_planet_home_and_the_citys_tile() {
     let home = Level::read_dir(&worlds_dir().join("home")).unwrap();
     let orbit = Level::read_dir(&worlds_dir().join("orbit")).unwrap();
     let Some(Generator::Planet { seed, size, version }) = home.file.generator else { panic!("home has no planet") };
-    let yard = home.file.places.iter().find(|p| p.name == "yard").expect("home has a yard");
+    let city = home.file.places.iter().find(|p| p.name == "lanternford").expect("home has Lanternford");
     let below = &orbit.file.settings["planet_below"];
     assert_eq!(below["seed"], seed);
     assert_eq!(below["size"], serde_json::json!(size));
     assert_eq!(below["version"], version);
-    assert_eq!(below["over"], serde_json::json!(yard.tile));
+    assert_eq!(below["over"], serde_json::json!(city.tile));
     // orbit gives its numbers as home's (the generator's defaults and the legacy list), so the
     // client's planet is home's planet over the legacy tiles too
     let station = vox_core::planet::StationSpec { name: "Orbit".into(), over: [39, 154], alt_km: 250, period_s: 720, heading_deg: 60, start_permille: 0, span_m: 20000 };
     assert_eq!(home.params, Some(Params { legacy: vec![[39, 154]], settlement_permille: 1000, generator: 5, station: Some(station.clone()), entrances: home.params.as_ref().unwrap().entrances.clone(), ..Params::default() }));
-    // and the station hangs over the yard's tile, where the fall from it lands
-    assert_eq!(station.over, yard.tile);
+    // and the station hangs over the city's tile, where the fall from it lands
+    assert_eq!(station.over, city.tile);
     // the map seen from orbit is the ground's (`column`), which settlements don't change, so
     // orbit leaves them out: its numbers are home's but for the settlement switch
     let below_params: Params = serde_json::from_value(below["params"].clone()).unwrap();
@@ -372,7 +378,7 @@ fn home_copy_with(dir: &TempDir, from: &str, to: &str) -> Result<Level, Error> {
 #[test]
 fn a_place_outside_the_worlds_folder_is_refused() {
     let dir = TempDir::new("place-escape");
-    let err = home_copy_with(&dir, "world: \"yard\"", "world: \"../x\"").unwrap_err();
+    let err = home_copy_with(&dir, "world: \"lanternford\"", "world: \"../x\"").unwrap_err();
     assert!(err.0.contains("../x"), "{err}");
 }
 
@@ -1124,4 +1130,33 @@ fn home_has_a_doorway_to_the_generated_crypt_beside_the_crypt_gate() {
     assert!(col.water <= col.height, "dry land");
     assert_eq!(d.at[1], col.height as f32 + 1.0);
     assert!(planet.entrances_on([38, 154]).is_empty() && planet.entrances_on([40, 154]).is_empty());
+}
+
+/// Every one of Lanternford's people stands where a player could: air at their feet and head (a
+/// character stands 7 blocks, 1.8 m, so 8 cells of air are checked) and something solid under them,
+/// on the city's own blocks laid over the flattened ground (its floor, -1, is the ground's top).
+#[test]
+fn lanternfords_people_stand_on_its_ground_with_room_over_their_heads() {
+    let city = Level::read_dir(&worlds_dir().join("lanternford")).unwrap();
+    let palette = palette();
+    let people: Vec<_> = city
+        .components()
+        .into_iter()
+        .filter_map(|c| match c {
+            Component::Agent(a) => Some(a),
+            _ => None,
+        })
+        .collect();
+    assert!(people.len() >= 40, "{} people", people.len());
+    for a in &people {
+        let c = a.home.map(|v| v.floor() as i32);
+        let mut w = World::new(Bounds { lo: [c[0] - 2, c[1] - 3, c[2] - 2], hi: [c[0] + 3, c[1] + 10, c[2] + 3] }, palette.len() as u16);
+        city.overlay(&mut w, &palette, [0, 0, 0]).unwrap();
+        // the ground under the city is the planet's, flattened to the floor: at the floor or below
+        let under = if c[1] - 1 <= -1 { 1 } else { w.get([c[0], c[1] - 1, c[2]]) };
+        assert!(under != 0, "{} at {:?} stands on nothing", a.def, a.home);
+        for dy in 0..8 {
+            assert_eq!(w.get([c[0], c[1] + dy, c[2]]), 0, "{} at {:?}: a block {dy} up", a.def, a.home);
+        }
+    }
 }

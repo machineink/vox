@@ -197,7 +197,6 @@ impl WorldState {
             })
             .collect();
         let job = FarJob {
-            column: [key[0], key[2]],
             keys: keys.clone(),
             planet,
             at: tile.at,

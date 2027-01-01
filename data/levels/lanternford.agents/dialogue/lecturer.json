@@ -1,0 +1,29 @@
+{
+ "dialogue": "lecturer",
+ "version": 1,
+ "start": [
+  "hello"
+ ],
+ "nodes": {
+  "hello": {
+   "line": "The Station Gate in the square goes up to the station. Every street here leads to a gate.",
+   "choices": [
+    {
+     "text": "Tell me more.",
+     "next": "more"
+    },
+    {
+     "text": "Thank you."
+    }
+   ]
+  },
+  "more": {
+   "line": "Four gates, four roads: the Crown to the harbour, the Barrow south, the Greenwood west, the Crossroads east.",
+   "choices": [
+    {
+     "text": "Thank you."
+    }
+   ]
+  }
+ }
+}

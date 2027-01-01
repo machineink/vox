@@ -1,0 +1,65 @@
+{
+ "dialogue": "shop_bladesmith",
+ "version": 1,
+ "start": [
+  "night",
+  "again",
+  "hello"
+ ],
+ "nodes": {
+  "hello": {
+   "line": "A keen edge for a keen traveller. Swords, bows, and arrows by the score.",
+   "do": [
+    {
+     "remember": "met"
+    }
+   ],
+   "choices": [
+    {
+     "text": "Let's trade.",
+     "do": [
+      {
+       "shop": "open"
+      }
+     ]
+    },
+    {
+     "text": "Bye."
+    }
+   ]
+  },
+  "again": {
+   "if": {
+    "flag": "met"
+   },
+   "line": "Back again? Good, good.",
+   "choices": [
+    {
+     "text": "Let's trade.",
+     "do": [
+      {
+       "shop": "open"
+      }
+     ]
+    },
+    {
+     "text": "Just looking."
+    }
+   ]
+  },
+  "night": {
+   "if": {
+    "hours": [
+     22,
+     6
+    ]
+   },
+   "line": "Shut for the night, I'm afraid. Come back with the sun.",
+   "choices": [
+    {
+     "text": "Goodnight."
+    }
+   ]
+  }
+ }
+}

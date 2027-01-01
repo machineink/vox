@@ -92,16 +92,18 @@ directory:
 
 # Every world: `id` is the world's name to the directory and in its database; `port` is the
 # number in its public path (/w/<port>/ws), which portals in the levels name (":7781"), so keep
-# the numbers the levels use; `seed` is the level a new world starts from (data/levels/).
+# the numbers the levels use; `seed` is the world folder a new world starts from (data/worlds/,
+# made from data/levels/ by vox-convert). The chart runs each world on its own vox-server, so
+# Lanternford is its own world here, not the planet home that vox.fail runs with vox-host.
 worlds:
   - id: limbo
     name: Limbo
     port: 7780
     seed: limbo
-  - id: yard
-    name: The Yard
+  - id: lanternford
+    name: Lanternford
     port: 7781
-    seed: yard
+    seed: lanternford
   - id: islands
     name: The Islands
     port: 7782

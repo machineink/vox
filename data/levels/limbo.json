@@ -10,7 +10,7 @@
   "limbo": true,
   "respawn": {
    "url": ":7781",
-   "level": "yard",
+   "level": "lanternford",
    "arrive": [
     0,
     21,

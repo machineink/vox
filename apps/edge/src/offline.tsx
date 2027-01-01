@@ -11,11 +11,11 @@ import { backTo } from "./back";
 
 // build.ts copies docs/screenshots here; the captions are the README's, which the game drew
 const SHOTS: { file: string; caption: string }[] = [
-  { file: "gate.png", caption: "Through the station's Planet Gate, the yard on the planet below" },
+  { file: "gate.png", caption: "Through the station's Planet Gate, Lanternford on the planet below" },
   { file: "sea.png", caption: "The pier's fires over the Dark Sea's swell" },
-  { file: "home.png", caption: "Home's generated land round the yard: meadow, oak and birch" },
+  { file: "home.png", caption: "Lanternford from above the square, on the planet Home" },
   { file: "islands.png", caption: "A doorway among the floating islands" },
-  { file: "yard.png", caption: "A character at home in the yard" },
+  { file: "city.png", caption: "A character in Lantern Square, in the middle of Lanternford" },
   { file: "orbit.png", caption: "The planet Home from just below the orbital station, 250 km up" },
   { file: "fall.png", caption: "Falling from the station, 2 km above Home's coast" },
 ];

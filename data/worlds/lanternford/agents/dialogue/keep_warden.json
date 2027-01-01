@@ -1,0 +1,29 @@
+{
+ "dialogue": "keep_warden",
+ "version": 1,
+ "start": [
+  "hello"
+ ],
+ "nodes": {
+  "hello": {
+   "line": "The Keep watches the harbour and the Crown Gate. Nothing passes unseen.",
+   "choices": [
+    {
+     "text": "Tell me more.",
+     "next": "more"
+    },
+    {
+     "text": "Thank you."
+    }
+   ]
+  },
+  "more": {
+   "line": "Stay out of Cutpurse Lane after dark, and keep to the Ringway if you walk the wall.",
+   "choices": [
+    {
+     "text": "Thank you."
+    }
+   ]
+  }
+ }
+}

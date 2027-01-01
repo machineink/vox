@@ -1,0 +1,65 @@
+{
+ "dialogue": "shop_innkeeper",
+ "version": 1,
+ "start": [
+  "night",
+  "again",
+  "hello"
+ ],
+ "nodes": {
+  "hello": {
+   "line": "The Sleeping Gull has clean beds and a quiet stair. What can I do for you?",
+   "do": [
+    {
+     "remember": "met"
+    }
+   ],
+   "choices": [
+    {
+     "text": "Let's trade.",
+     "do": [
+      {
+       "shop": "open"
+      }
+     ]
+    },
+    {
+     "text": "Bye."
+    }
+   ]
+  },
+  "again": {
+   "if": {
+    "flag": "met"
+   },
+   "line": "Back again? Good, good.",
+   "choices": [
+    {
+     "text": "Let's trade.",
+     "do": [
+      {
+       "shop": "open"
+      }
+     ]
+    },
+    {
+     "text": "Just looking."
+    }
+   ]
+  },
+  "night": {
+   "if": {
+    "hours": [
+     22,
+     6
+    ]
+   },
+   "line": "Shut for the night, I'm afraid. Come back with the sun.",
+   "choices": [
+    {
+     "text": "Goodnight."
+    }
+   ]
+  }
+ }
+}

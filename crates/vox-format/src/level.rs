@@ -542,16 +542,15 @@ impl Level {
 
         let mut set = 0;
         for z in &self.zones {
-            for (k, chunk) in z.decode_chunks()? {
+            for (k, version, bytes) in &z.chunks {
                 // the chunk's lowest block in i64: a key from a folder can be any i32, and
                 // key * 32 overflows i32 (ChunkKey::origin would panic in a debug build)
                 let mut origin = k.0.map(|v| i64::from(v) * i64::from(CHUNK));
                 for (o, d) in origin.iter_mut().zip(offset) {
                     *o = o.checked_add(i64::from(d)).ok_or_else(|| Error("a place's offset is too far out".into()))?;
                 }
-                if !box_overlaps(origin, &world.bounds) {
-                    continue;
-                }
+                // a chunk outside the world is not decoded: a place wider than its tile decodes only what it writes
+                let chunk = if box_overlaps(origin, &world.bounds) { Chunk::decode(bytes, *version).map_err(Error)? } else { continue };
                 for y in 0..CHUNK {
                     for dz in 0..CHUNK {
                         for x in 0..CHUNK {

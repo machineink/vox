@@ -1,0 +1,52 @@
+{
+ "brain": "amble",
+ "version": 1,
+ "root": {
+  "selector": [
+   {
+    "guard": {
+     "player_near": 3
+    },
+    "do": {
+     "sequence": [
+      {
+       "face": "nearest_player"
+      },
+      {
+       "succeed": {
+        "cooldown": 45,
+        "do": {
+         "say": "hello"
+        }
+       }
+      },
+      {
+       "wait": 2
+      }
+     ]
+    }
+   },
+   {
+    "sequence": [
+     {
+      "wander": 8
+     },
+     {
+      "random": [
+       {
+        "wait": 4
+       },
+       {
+        "wait": 9
+       }
+      ],
+      "weights": [
+       2,
+       1
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,17 @@
+{
+ "dialogue": "flowerseller",
+ "version": 1,
+ "start": [
+  "hello"
+ ],
+ "nodes": {
+  "hello": {
+   "line": "Flowers for the Sister's altar? The parks have the best blossom.",
+   "choices": [
+    {
+     "text": "Good day."
+    }
+   ]
+  }
+ }
+}

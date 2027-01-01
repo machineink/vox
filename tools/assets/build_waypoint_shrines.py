@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The waypoint shrines on the planets: on Home, one beside the yard and one small place per land biome;
+"""The waypoint shrines on the planets: on Home, one in Lanternford and one small place per land biome;
 on Ember, Lumen and the Moon, a few spread round the landing. Each is a stone pad with a pillar of
 the ground's own stone or wood and a glowing cap, and a waypoint on the pad
 (docs/design/waypoints.md, "On the planet").
@@ -23,8 +23,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # folder suffix: (waypoint name, pad block, pillar block)
 SHRINES = {
-    # beside the yard, on the landing tile: the way home
-    "yard": ("The Yard", "cobblestone", "log"),
+    # in Lanternford's square, on the landing tile: the way home
+    "lanternford": ("Lanternford", "cobblestone", "log"),
     "forest": ("Forest", "moss_cobblestone", "spruce_log"),
     "desert": ("Desert", "sandstone_bricks", "sandstone"),
     "tundra": ("Tundra", "stone_bricks", "spruce_log"),
@@ -55,7 +55,7 @@ OTHERS = {
 
 
 def shrine(name: str, pad: str, pillar: str, planet: str = "Home", folder: str = "home", where: str = "") -> dict:
-    where = where or ("beside the yard" if name == "The Yard" else f"in its {name.lower()} biome")
+    where = where or ("in Lanternford's square" if name == "Lanternford" else f"in its {name.lower()} biome")
     return {
         "name": f"{name} waypoint",
         "about": f"A waypoint shrine on the planet {planet}, {where}: a {pad} pad with a "

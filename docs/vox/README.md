@@ -10,8 +10,8 @@ vox.fail see [deploy/README.md](../../deploy/README.md); the design documents ar
 A Vox world is a shared block space that stays: what people build is kept.
 
 1. **Run a world:** `cargo run --release -p vox-server -- --listen 0.0.0.0:7780 --db
-   world.db`. A new database starts as **Limbo** (the default seed; `--seed data/levels/yard.json` for the
-   yard, or any level); after that it's whatever was built. Ctrl-C saves.
+   world.db`. A new database starts as **Limbo** (the default seed; `--seed data/worlds/lanternford` for
+   Lanternford on its own, or any level or world folder); after that it's whatever was built. Ctrl-C saves.
    `http://<server>:7780/` says who's in.
 2. **Join:** `vox_stream --world ws://<server>:7780 --name Sam`.
 
@@ -152,27 +152,26 @@ they move. Every control is listed in [the player help](../help/controls.md).
 spawn. Its floor and sky are the same white, with no horizon; nothing stands there and you can't
 build there. You come here when you join, when you fall out of a world (where the world has
 `--limbo :7780`), and on **Respawn** (or `world:respawn` from the control page). After 5 seconds you may respawn (press
-Jump); after 60 seconds it happens by itself. From Limbo you go on to the yard, on the planet. The
-station in orbit, the Hub, is through the yard's station door. `tools/assets/build_limbo.py` makes it (`data/levels/limbo.json`). The old floating islands in dark fog are now their own world
+Jump); after 60 seconds it happens by itself. From Limbo you go on to Lanternford, on the planet. The
+station in orbit, the Hub, is through its Station Gate. `tools/assets/build_limbo.py` makes it (`data/levels/limbo.json`). The old floating islands in dark fog are now their own world
 (`data/levels/islands.json`, `tools/assets/build_islands.py`).
 
 **Portals:** walk towards a portal and an echo of its far side fades into it, faint and pale
 at first, solid close up; walk through and you're there, facing away from the doorway you
 come out of (no fade or other effect on the way). The station in orbit (the Hub), 250 km
-above the planet, has the **Down Gate** to the Dark Sea and the **Ember Gate** to the islands. The
+above the planet, has the **Down Gate** to the Dark Sea, the **Ember Gate** to the islands and the **Planet Gate** down to
+Lanternford's Station Gate, in the city's square on the planet Home. The
 islands' **Pale Door** and the Dark Sea's **Sky Door** lead back up to the station. A
 level lists its doorways under `"portals"` in its `"world"` object (where, which way, how big,
 which level, which server, and the matching point on the far side); `":7781"` means another
-port on the same host. To try them all (or run `tools/dev/play-local.sh`):
+port on the same host. To try them all, run `tools/dev/play-local.sh`: one vox-host with every
+world, the planet Home among them (its tiles need vox-host):
 
-    vox-server --listen 127.0.0.1:7780 --db limbo.db
-    vox-server --listen 127.0.0.1:7781 --db yard.db --seed data/levels/yard.json --name yard --limbo :7780
-    vox-server --listen 127.0.0.1:7782 --db islands.db --seed data/levels/islands.json --name islands --limbo :7780
-    vox-server --listen 127.0.0.1:7783 --db sea.db --seed data/levels/sea.json --name sea --limbo :7780
-    vox-server --listen 127.0.0.1:7784 --db orbit.db --seed data/levels/orbit.json --name orbit --limbo :7780
+    vox-host --listen 127.0.0.1:7790 --data local-worlds --world limbo@7780 --world home@7781 \
+      --world islands@7782 --world sea@7783 --world orbit@7784 --limbo :7780 --editors-all
 
 Falling out of a world takes you to Limbo only where the world has `--limbo :7780` (play-local.sh
-gives it to the other four). Without it you're put back where you last stood.
+gives it to every world). Without it you're put back where you last stood.
 
 If nobody answers on the other side, you're put back where you were. `world:portal:<name>`
 goes through by command.

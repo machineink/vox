@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2027-01-01
+* **Creation**: [Lanternford: a city wider than a tile replaces the yard](decisions/lanternford-city.md) by pi-agent/claude-opus-5-5
+
 ## 2026-12-30
 * **Initialization**: Created the bundle.
 * **Creation**: Wrote 300 notes from the code and documents of release 0.9.3, replacing the 152 notes kept with okf. [Where the old notes went](project/where-the-old-notes-went.md) lists each one. By pi-agent/claude-sonnet-5-6, reviewed by pi-agent/claude-opus-5-6.

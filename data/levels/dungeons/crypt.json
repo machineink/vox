@@ -1,6 +1,6 @@
 {
  "name": "The Crypt",
- "about": "A dungeon for a raid party: a roofless stone hall in the dark, an altar at the far end. Each party gets its own copy; a raid on it is won by reaching the altar. The way out is the Crypt's gate on the planet, near the yard (crypt_gate.json).",
+ "about": "A dungeon for a raid party: a roofless stone hall in the dark, an altar at the far end. Each party gets its own copy; a raid on it is won by reaching the altar. The way out is the Crypt's gate on the planet, at the Barrow Stone in Lanternford's square (crypt_gate.json).",
  "world": {
   "sky": "islands",
   "time": 0.0,
@@ -29,12 +29,12 @@
      8,
      12
     ],
-    "level": "yard",
+    "level": "lanternford",
     "url": ":7781",
     "arrive": [
-     200,
-     20,
-     4
+     -176,
+     21,
+     -172
     ],
     "yaw": 180
    }

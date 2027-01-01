@@ -6,9 +6,9 @@ game runs on the desktop and in a browser tab.
 
 **Play it at [vox.fail](https://vox.fail).**
 
-![The yard on the planet Home, seen from above](docs/screenshots/above.png)
+![Lanternford, the walled city on the planet Home, seen from above](docs/screenshots/above.png)
 
-The latest version is **0.10.0** ([release notes](docs/releases/0.10.0.md)). Vox is in alpha:
+The latest version is **0.10.1** ([release notes](docs/releases/0.10.1.md)). Vox is in alpha:
 expect rough edges.
 
 ## What you can do
@@ -17,14 +17,16 @@ expect rough edges.
   and lamps. Levers and wire carry charge, water flows, fire spreads and snow settles.
 - **Explore planets.** Home is a generated planet with mountains, rivers, forests, weather and
   wildlife. Ember, Lumen, the Moon, the Dark Sea and an orbital station are a doorway away.
-- **Take a quest.** The Warden in the yard sends you into a generated crypt. Fight its monsters and
+- **Visit Lanternford.** Home's first place is a walled city a kilometre across: a square, a cathedral, a keep,
+  an academy for newcomers, an inn, a harbour, sixteen shops and guild halls, and people to talk to and trade with.
+- **Take a quest.** The Warden in Lantern Square sends you into a generated crypt. Fight its monsters and
   the Crypt Lord in real time, pick up loot, and come back to be paid.
 - **Be someone.** 71 characters, from cats to dwarves, elves and giants, with outfits, hats and things to hold that any of them can wear.
 - **Play with friends.** Nearby and party voice, friends, groups, raid parties and invite links.
 - **Make your own worlds.** Edit a running world in the browser, script it in Luau, add content
   packs, and link worlds with doorways.
 
-![The Planet Gate on the station, with the yard on its far side](docs/screenshots/gate.png)
+![The Planet Gate on the station, with Lanternford on its far side](docs/screenshots/gate.png)
 
 ![The pier over the Dark Sea](docs/screenshots/sea.png)
 
@@ -49,7 +51,7 @@ press **Play**. It installs the game and keeps it up to date ([help](docs/help/l
 
 ### First steps
 
-You start in Limbo, a white waiting place. Press Space after five seconds to go to the yard.
+You start in Limbo, a white waiting place. Press Space after five seconds to go to Lanternford, on the planet Home.
 
 | To | Press |
 | --- | --- |
@@ -62,8 +64,8 @@ You start in Limbo, a white waiting place. Press Space after five seconds to go 
 
 Controllers work too. All the keys are in [Controls](docs/help/controls.md).
 
-**The quest.** Talk to the Warden, who stands beside you in the yard, and ask for work. Then follow the
-marker to the doorway east of the yard. You can go alone or with a raid party, which you make on the
+**The quest.** Talk to the Warden, who stands a few steps from you in Lantern Square, and ask for work.
+Then follow the marker to the doorway east of the Station Gate. You can go alone or with a raid party, which you make on the
 **Friends and raids** page of vox.fail.
 
 More help: [getting started](docs/help/getting-started.md), [building](docs/help/building.md),

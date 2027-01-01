@@ -83,7 +83,7 @@ To try it without either: install with `--set publicUrl=http://localhost:8080`, 
 
 Add an entry under `worlds:` (`id`, `name`, `port`, `seed`, and any of `worldDefaults`' keys to
 override them) and `helm upgrade`. The directory learns of it, the edge routes it, and a new
-world starts from its seed level. Levels come from the image (`data/levels/`).
+world starts from its seed, a world folder from the image (`data/worlds/<seed>`, which `vox-convert --all` makes from `data/levels/`).
 
 ## Operating
 

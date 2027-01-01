@@ -19,12 +19,13 @@ instead: `vox-client --token <code>`.
 
 ## Where are worlds saved?
 
-When you run worlds locally, they save to `limbo.db`, `yard.db`, `islands.db`, `sea.db` and `orbit.db` in the
-repository root. Git ignores these files.
+When you run worlds locally with `tools/dev/play-local.sh`, they save to `local-worlds/`: `limbo.db`,
+`islands.db`, `sea.db`, `orbit.db`, and the planet Home's tiles in `local-worlds/atlas-home/`. Git ignores
+these files.
 
 ## What are the worlds?
 
-Limbo (where you wait before you spawn), the yard, the islands, the Dark Sea and orbit. Walk
+Limbo (where you wait before you spawn), the planet Home with its city Lanternford, the islands, the Dark Sea and orbit. Walk
 through a portal to reach another world. Portals
 name their destination by port.
 

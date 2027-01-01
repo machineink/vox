@@ -1,5 +1,5 @@
-# The portal loop: go through orbit's "home" doorway, walk straight on, and stay on Home (the yard is on Home's landing tile, world atlas-home).
-# Orbit's "home" portal is at (0, 0, -27) and leads to the yard (data/worlds/orbit/world.ron).
+# The portal loop: go through orbit's "home" doorway, walk straight on, and stay on Home (Lanternford is on Home's landing tile, world atlas-home).
+# Orbit's "home" portal is at (0, 0, -27) and leads to Lanternford (data/worlds/orbit/world.ron).
 until ready 30
 expect not travelling
 # Stand in the doorway and let a pose or two reach the server: it works the arrival out from the last
