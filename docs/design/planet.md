@@ -99,6 +99,14 @@ tile that holds a place lays its blocks (`Level::overlay`) and its doorways and 
 (moved by `at`) when it is first made, and spawns players on the first place's floor. A place's air is not carved: a place lays its blocks over the ground and cannot dig
 into it (a cellar would need a carve box later).
 
+*As built for Lanternford (0.10.1, ADR 0008 amendment):* home's first place is `lanternford`
+(`data/worlds/lanternford`, made by `tools/assets/build_city.py`), a walled city 4080 blocks across
+centred on the landing tile's origin. A place may be wider than its tile: every tile its footprint
+reaches lays its part, over its own ground, its borrowed chunks and its far tiles, and takes the
+place's agent files. Each entity (doorway, waypoint, box trigger, placed agent) is held by the tile it
+stands on. A tile keeps a line naming the places that reach it (`meta` `places`); when it changes,
+the tile drops the edits stored under them and its old places' entities, and lays the new ones.
+
 *Agents (vox-agt.26):* a place's agent files (its folder's `agents/`) are its tile's, merged when
 several places share a tile (the same file twice counts once; two different files at one path are
 logged and the tile runs no agents). Its placed agents move onto the tile with it, once: a tile
@@ -376,7 +384,7 @@ data/worlds/
     world.ron          name, about, palette, generator: Planet(seed, size, version),
                        places: [(name, world, tile, at, y, floor, blend, biome), ...]
     planet.ron         the generator's numbers (Params)
-  yard/  crypt_gate/   places' contents: ordinary world folders
+  lanternford/  crypt_gate/  way_*/   places' contents: ordinary world folders (yard/ is the old first place)
   limbo/  islands/  sea/  orbit/  dungeons/crypt/
     world.ron          name, about, bounds, palette, settings, entities (portals, objective)
     zones/<x>_<z>.blocks

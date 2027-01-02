@@ -66,9 +66,9 @@ on next launch** there first: the next run records 30 s of play and the launcher
     (`atlas-home-37-153`). Pictures are in `docs/screenshots/settlements/`.
 - [ ] **Tiles visited before** are unchanged: no building appears on top of what anyone built.
 - [ ] **Trees and grass** don't grow inside a house or on its pad.
-- [ ] **The yard's door** is taller than you (2 m). On vox.fail it is unchanged if someone built over
-  that spot.
-  - Covered by: `yard-door.witness`.
+- [ ] **Lanternford's doors** are taller than you (2.25 m on a house, 3 m on a hall), and its counters and
+  tables come to your waist or below.
+  - Covered by: `city-door.witness`.
 
 ## M1: The Crypt's Heart (one quest, from above)
 

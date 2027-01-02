@@ -1,0 +1,17 @@
+# A Lanternford doorway, measured against the player (docs/design/planet-settlements.md, section 6).
+# Starts on the planet's landing tile, the middle of Lanternford (data/worlds/home/world.ron, place
+# "lanternford" at 0,0), walks to 6 blocks in front of the Academy of First Steps and looks at its door:
+# 12 blocks (3 m) high in a wall 2 thick (tools/assets/build_city.py, `hall` and `academy`). The
+# player stands 7 blocks (1.8 m), so the doorway clears them by 5. The shot is named `city-door`.
+# Run with: tools/dev/witness.sh --start home tools/witness/city-door.witness <out-dir>
+until ready 60
+expect not travelling
+expect status In
+# z 18 is 6 blocks in front of the hall's north wall (its face is z 24); yaw 180 looks along +z, at the door
+land 384.5 22 18.5
+wait 3
+look 180 -4
+wait 2
+shot city-door
+expect not travelling
+expect status In

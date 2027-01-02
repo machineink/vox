@@ -1,0 +1,46 @@
+{
+ "dialogue": "wayfinder",
+ "version": 1,
+ "start": [
+  "member",
+  "hello"
+ ],
+ "nodes": {
+  "hello": {
+   "line": "Welcome to the hall of the Wayfinders. We take anyone willing to learn.",
+   "choices": [
+    {
+     "text": "I would like to join.",
+     "next": "join"
+    },
+    {
+     "text": "Just looking."
+    }
+   ]
+  },
+  "join": {
+   "line": "Then you are one of the Wayfinders from today. Wear it well.",
+   "do": [
+    {
+     "remember": "joined_wayfinder"
+    }
+   ],
+   "choices": [
+    {
+     "text": "I will."
+    }
+   ]
+  },
+  "member": {
+   "if": {
+    "flag": "joined_wayfinder"
+   },
+   "line": "Welcome back to the hall of the Wayfinders, friend.",
+   "choices": [
+    {
+     "text": "Good to be back."
+    }
+   ]
+  }
+ }
+}

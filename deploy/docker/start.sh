@@ -82,6 +82,9 @@ names+=("${extra[@]}")
 
 # The yard became the planet home (ADR 0008): its landing tile holds the yard as a place made
 # from its level, so yard.db is no longer restored or used; its copy stays in R2 as a backup.
+# Lanternford then took the yard's place on home: its tiles (atlas-home/37-152 to 41-156) are
+# restored as usual, and each lays the city afresh on its first start after the change (the server
+# sees its places changed: the edits under the city go, the rest stay).
 # The Void became Limbo (ADR 0008, decision 13). Limbo starts new from its own level: the Void's
 # saved world (void.db in R2) would bring back its pillars and doorways and none of Limbo's
 # settings (a world is seeded once). Its copy stays in R2, untouched, as a backup.

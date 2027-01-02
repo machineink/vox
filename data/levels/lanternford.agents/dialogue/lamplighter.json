@@ -1,0 +1,17 @@
+{
+ "dialogue": "lamplighter",
+ "version": 1,
+ "start": [
+  "hello"
+ ],
+ "nodes": {
+  "hello": {
+   "line": "Every lamp in the city, every evening. That's my round.",
+   "choices": [
+    {
+     "text": "Good day."
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,63 @@
+{
+ "brain": "counter",
+ "version": 1,
+ "root": {
+  "selector": [
+   {
+    "guard": {
+     "player_near": 4
+    },
+    "do": {
+     "sequence": [
+      {
+       "face": "nearest_player"
+      },
+      {
+       "succeed": {
+        "cooldown": 40,
+        "do": {
+         "say": "shop_greet"
+        }
+       }
+      },
+      {
+       "wait": 1
+      }
+     ]
+    }
+   },
+   {
+    "guard": {
+     "blackboard": [
+      "item_coin_copper",
+      "<",
+      400
+     ]
+    },
+    "do": {
+     "sequence": [
+      {
+       "add": [
+        "item_coin_copper",
+        20
+       ]
+      },
+      {
+       "wait": 10
+      }
+     ]
+    }
+   },
+   {
+    "sequence": [
+     {
+      "wander": 1.5
+     },
+     {
+      "wait": 8
+     }
+    ]
+   }
+  ]
+ }
+}

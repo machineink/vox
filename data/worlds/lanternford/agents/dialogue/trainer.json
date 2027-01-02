@@ -1,0 +1,49 @@
+{
+ "dialogue": "trainer",
+ "version": 1,
+ "start": [
+  "after",
+  "hello"
+ ],
+ "nodes": {
+  "hello": {
+   "line": "Stand up straight! A drill in my yard earns a newcomer a few coins.",
+   "choices": [
+    {
+     "text": "Yes, please.",
+     "next": "give"
+    },
+    {
+     "text": "Not now."
+    }
+   ]
+  },
+  "give": {
+   "line": "Good drill. Five coins, and don't spend them on cider.",
+   "do": [
+    {
+     "give_item": "coin_copper:5"
+    },
+    {
+     "remember": "drilled"
+    }
+   ],
+   "choices": [
+    {
+     "text": "Thank you!"
+    }
+   ]
+  },
+  "after": {
+   "if": {
+    "flag": "drilled"
+   },
+   "line": "You've had your drill. Go and see the city.",
+   "choices": [
+    {
+     "text": "I will."
+    }
+   ]
+  }
+ }
+}

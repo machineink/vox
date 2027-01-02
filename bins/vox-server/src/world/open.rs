@@ -150,6 +150,18 @@ impl WorldState {
         let mut generated: Vec<Component> = Vec::new();
         // a planet's tile: its ground is made on every open and never stored, so it is not in
         // `dirty`. The stored chunks (only the ones changed) go over the ground and its places.
+        // a planet tile whose places changed since it was last open (Lanternford took the yard's
+        // place) lays them afresh: the edits stored under them go, and its places' entities are
+        // taken again (below). A tile no place reaches has an empty mark and never changes.
+        let mark = places_mark(&cfg);
+        let places_changed = !fresh && cfg.tile.as_ref().is_some_and(|t| t.planet.is_some()) && meta("places").unwrap_or_default() != mark;
+        if places_changed {
+            let gone = forget_chunks_under_places(&cfg, &db)?;
+            tracing::info!("{}: its places changed ({mark}): {gone} edited chunk(s) under them are laid afresh", cfg.name);
+        }
+        if meta("places").unwrap_or_default() != mark {
+            db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('places', ?1)", [&mark]).map_err(|e| e.to_string())?;
+        }
         if cfg.tile.as_ref().is_some_and(|t| t.planet.is_some()) {
             planet_ground(&cfg, &mut world)?;
             if !fresh {
@@ -240,10 +252,16 @@ impl WorldState {
                 Vec::new()
             };
             // a planet's tile also takes the entities of the places on it, moved to where they are
-            if let Some(t) = cfg.tile.as_ref().filter(|t| t.planet.is_some()) {
-                for (shape, level) in cfg.places.iter().filter(|(s, _)| s.tile == t.at) {
-                    seed.extend(place_components(shape, level));
+            // (every place that reaches the tile, each entity on the tile it stands on; a place's
+            // triggers bring its scripts)
+            for (shape, level, at) in places_here(&cfg) {
+                let got = place_components(shape, level, at, &cfg.bounds);
+                if got.iter().any(|c| matches!(c, Component::Trigger(_))) {
+                    for source in level.scripts.values() {
+                        scripts.add_script(source.as_bytes()).map_err(|e| format!("{}: place {}'s script: {e}", cfg.name, shape.name))?;
+                    }
                 }
+                seed.extend(got);
             }
             // a generator that put a spawn (a dungeon's entrance) has its own
             if !seed.iter().any(|c| matches!(c, Component::Spawn(_))) {
@@ -257,20 +275,38 @@ impl WorldState {
                     scripts.add_script(source.as_bytes()).map_err(|e| format!("{}: a level's script: {e}", cfg.name))?;
                 }
             }
+        } else if places_changed {
+            // its places changed: what they made goes, and they make it again (their people too, so
+            // the once-only marks below are set, not put twice); what editors and builders placed stays
+            reseeded = true;
+            let gone = ents.drop_authored();
+            let mut seed = Vec::new();
+            for (shape, level, at) in places_here(&cfg) {
+                let got = place_components(shape, level, at, &cfg.bounds);
+                if got.iter().any(|c| matches!(c, Component::Trigger(_))) {
+                    for source in level.scripts.values() {
+                        scripts.add_script(source.as_bytes()).map_err(|e| format!("{}: place {}'s script: {e}", cfg.name, shape.name))?;
+                    }
+                }
+                seed.extend(got);
+            }
+            seed.push(Component::Spawn(Spawn { at: spawn, yaw: 0.0 }));
+            tracing::info!("{}: {gone} entities of its old places replaced by {} of its new ones", cfg.name, seed.len());
+            ents.seed(seed);
         }
         // a planet's tile takes each place's agents once, marked by `agents::places::mark`. A tile seeded
         // just now has them in its seed (above); a tile seeded before the place had agents gets them
         // put here. A place with no agents gets no mark, so agents added to its folder later still
         // reach the tile. The puts and the marks are written together (`write_place_marks`, below).
         let mut place_marks: Vec<String> = Vec::new();
-        if let Some(t) = cfg.tile.as_ref().filter(|t| t.planet.is_some()) {
-            for (shape, level) in cfg.places.iter().filter(|(s, _)| s.tile == t.at) {
+        {
+            for (shape, level, at) in places_here(&cfg) {
                 let mark = crate::agents::places::mark(&shape.name);
                 if meta(mark.as_str()).is_some() || !level.components().iter().any(|c| matches!(c, Component::Agent(_))) {
                     continue;
                 }
                 if !reseeded {
-                    for c in place_components(shape, level).into_iter().filter(|c| matches!(c, Component::Agent(_))) {
+                    for c in place_components(shape, level, at, &cfg.bounds).into_iter().filter(|c| matches!(c, Component::Agent(_))) {
                         let next = seq + 1;
                         match ents.put(next, now, "place".into(), None, None, c) {
                             Some(_) => seq = next,
@@ -291,7 +327,7 @@ impl WorldState {
         // (generator 5): the mark is the village's corner, so a person an editor removes stays removed
         if let Some((planet, at)) = cfg.tile.as_ref().and_then(|t| t.planet.as_ref().map(|p| (p, t.at))) {
             let frame = [at[0] * vox_core::terrain::TILE, at[1] * vox_core::terrain::TILE];
-            let hand_made = cfg.places.iter().any(|(s, l)| s.tile == at && !l.agents.sources.is_empty());
+            let hand_made = places_here(&cfg).iter().any(|(_, l, _)| !l.agents.sources.is_empty());
             for v in planet.villages_on(at).into_iter().filter(|_| !hand_made) {
                 let mark = format!("village_agents:{}:{}", v.min[0], v.min[1]);
                 if meta(mark.as_str()).is_some() {
@@ -315,7 +351,7 @@ impl WorldState {
         // existed get one too)
         if let Some((planet, at)) = cfg.tile.as_ref().and_then(|t| t.planet.as_ref().map(|p| (p, t.at))) {
             let frame = [at[0] * vox_core::terrain::TILE, at[1] * vox_core::terrain::TILE];
-            let hand_made = cfg.places.iter().any(|(s, l)| s.tile == at && !l.agents.sources.is_empty());
+            let hand_made = places_here(&cfg).iter().any(|(_, l, _)| !l.agents.sources.is_empty());
             for v in planet.villages_on(at).into_iter().filter(|_| !hand_made) {
                 let mark = format!("village_farmer:{}:{}", v.min[0], v.min[1]);
                 if meta(mark.as_str()).is_some() {
@@ -352,8 +388,8 @@ impl WorldState {
         }
         // a planet's tile takes the waypoints of the places on it by name at every open, so a place
         // given one later reaches a tile made before (docs/design/waypoints.md, "On the planet")
-        if let Some(t) = cfg.tile.as_ref().filter(|t| t.planet.is_some()) {
-            let want = cfg.places.iter().filter(|(s, _)| s.tile == t.at).flat_map(|(s, l)| place_components(s, l));
+        if cfg.tile.as_ref().is_some_and(|t| t.planet.is_some()) {
+            let want = places_here(&cfg).into_iter().flat_map(|(s, l, at)| place_components(s, l, at, &cfg.bounds));
             let taken = waypoints::take(&mut ents, &mut seq, now, want.collect::<Vec<_>>());
             if !taken.is_empty() {
                 tracing::info!("{}: the places' waypoints {taken:?} put", cfg.name);
@@ -560,8 +596,10 @@ impl WorldState {
         let agent_files = match (&cfg.seed_world, cfg.tile.as_ref().filter(|t| t.planet.is_some())) {
             (Some(l), _) => l.agents.clone(),
             (None, Some(t)) => {
+                // (every place that reaches the tile, so a city wider than a tile has its people's files
+                // on each tile it covers)
                 let named: Vec<(&str, [i32; 2], &vox_format::level::AgentFiles)> =
-                    cfg.places.iter().map(|(s, l)| (s.name.as_str(), s.tile, &l.agents)).collect();
+                    places_here(&cfg).into_iter().map(|(s, l, _)| (s.name.as_str(), t.at, &l.agents)).collect();
                 let files = crate::agents::places::tile_files(&named, t.at, &cfg.name);
                 // a tile with villages and no hand-made agent files gets the stock people's
                 match t.planet.as_ref() {

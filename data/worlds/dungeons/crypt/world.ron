@@ -1,6 +1,6 @@
 (
     name: "The Crypt",
-    about: "A dungeon for a raid party: a roofless stone hall in the dark, an altar at the far end. Each party gets its own copy; a raid on it is won by reaching the altar. The way out is the Crypt\'s gate on the planet, near the yard (crypt_gate.json).",
+    about: "A dungeon for a raid party: a roofless stone hall in the dark, an altar at the far end. Each party gets its own copy; a raid on it is won by reaching the altar. The way out is the Crypt\'s gate on the planet, at the Barrow Stone in Lanternford\'s square (crypt_gate.json).",
     bounds: None,
     palette: [
         "grass",
@@ -200,10 +200,10 @@
             axis: Z,
             size: (8.0, 12.0),
             yaw: 180.0,
-            level: "yard",
+            level: "lanternford",
             to: Url(
                 url: ":7781",
-                arrive: (200.0, 20.0, 4.0),
+                arrive: (-176.0, 21.0, -172.0),
             ),
             key: None,
         )),

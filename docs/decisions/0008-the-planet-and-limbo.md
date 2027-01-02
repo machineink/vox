@@ -168,3 +168,28 @@ What exists (December 2026):
   pinned before the first public release of the planet.
 - **Open:** the planet's eventual full size; respawn points (beds, beacons) and health; the
   global weather simulation.
+
+## Amendment: Lanternford, a place wider than a tile (0.10.1)
+
+The owner asked for a large walled city, a kilometre across and laid out the way Smaug's New
+Darkhaven is, to take the yard's place as the planet's first place. A tile is 256 m, so the city
+covers five tiles each way. Cutting it into one place per tile would have needed no engine change,
+but every later large place would have had to be cut the same way. This amends decisions 5 and 7:
+
+- **A place may be wider than its tile** (footprints up to 4096 blocks, as `planet::MAX_FOOTPRINT`
+  already allowed). Every tile its footprint reaches lays its part: its own ground, the chunks it
+  borrows from its neighbours, and its far tiles (`place_origin`, `place_reaches` and `places_here`
+  in `bins/vox-server/src/world/open_helpers.rs`). An overlay decodes only the level's chunks that
+  land in the box it fills.
+- **A place's entities are shared out by position.** Each doorway, objective, prop, waypoint, box
+  trigger and placed agent is held by the tile it stands on, so none is held twice. A trigger with no
+  place is held by every tile the place reaches. A tile takes the agent files of every place that
+  reaches it. The spawn stays on the floor of the first place whose origin is on the tile.
+- **A tile whose places change lays them afresh.** A tile keeps a line naming the places that reach
+  it (`meta` `places`). When it changes, the tile deletes the edits stored under the places'
+  footprints, drops the entities its old places made and takes the new places' entities. Editors'
+  and builders' entities stay, and so do edits outside the footprints. This is how vox.fail's yard
+  tiles become the city on their first start.
+- **The city's people are agents** (ai-navigation.md): shopkeepers with the `shopkeeper` role and a
+  stock on their blackboard, givers, guild masters, guards and townsfolk, with their files in the
+  city's folder. No wire change.

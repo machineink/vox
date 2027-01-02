@@ -1,0 +1,17 @@
+{
+ "dialogue": "juggler",
+ "version": 1,
+ "start": [
+  "hello"
+ ],
+ "nodes": {
+  "hello": {
+   "line": "Watch this! ...oops. A coin for the juggler? No? Fair.",
+   "choices": [
+    {
+     "text": "Good day."
+    }
+   ]
+  }
+ }
+}

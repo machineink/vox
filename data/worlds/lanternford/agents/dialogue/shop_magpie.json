@@ -1,0 +1,65 @@
+{
+ "dialogue": "shop_magpie",
+ "version": 1,
+ "start": [
+  "night",
+  "again",
+  "hello"
+ ],
+ "nodes": {
+  "hello": {
+   "line": "Oddments and curios! I buy anything shiny, and most things that aren't.",
+   "do": [
+    {
+     "remember": "met"
+    }
+   ],
+   "choices": [
+    {
+     "text": "Let's trade.",
+     "do": [
+      {
+       "shop": "open"
+      }
+     ]
+    },
+    {
+     "text": "Bye."
+    }
+   ]
+  },
+  "again": {
+   "if": {
+    "flag": "met"
+   },
+   "line": "Back again? Good, good.",
+   "choices": [
+    {
+     "text": "Let's trade.",
+     "do": [
+      {
+       "shop": "open"
+      }
+     ]
+    },
+    {
+     "text": "Just looking."
+    }
+   ]
+  },
+  "night": {
+   "if": {
+    "hours": [
+     22,
+     6
+    ]
+   },
+   "line": "Shut for the night, I'm afraid. Come back with the sun.",
+   "choices": [
+    {
+     "text": "Goodnight."
+    }
+   ]
+  }
+ }
+}

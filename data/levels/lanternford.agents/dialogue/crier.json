@@ -1,0 +1,17 @@
+{
+ "dialogue": "crier",
+ "version": 1,
+ "start": [
+  "hello"
+ ],
+ "nodes": {
+  "hello": {
+   "line": "Hear ye! The Academy of First Steps welcomes newcomers, east along Sunrise Street!",
+   "choices": [
+    {
+     "text": "Good day."
+    }
+   ]
+  }
+ }
+}

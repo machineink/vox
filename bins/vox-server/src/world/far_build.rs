@@ -8,8 +8,6 @@ use super::*;
 pub(super) struct FarJob {
     /// the tiles to make, none empty, in the order they are handed back
     pub(super) keys: Vec<TileKey>,
-    /// the (x, z) of every tile in `keys`
-    pub(super) column: [i32; 2],
     /// the planet the tiles are made from, and the planet tile they are seen from (`at`), whose
     /// frame the far tiles' boxes are in
     pub(super) planet: std::sync::Arc<vox_core::planet::Planet>,
@@ -89,7 +87,6 @@ pub(super) fn column_scratch(planet: &vox_core::planet::Planet, at: [i32; 2], ke
 /// Each tile is handed over as its encodings (`far::encode_tile`): its tree is dropped here, since a
 /// tile past the world's bounds is held without one.
 pub(super) fn build_far_column(job: FarJob, mut done: impl FnMut(TileKey, far::Encodings)) {
-    use vox_core::terrain::TILE;
     // a tile the host's cache holds is handed over as it is, so the planet is filled only for the rest
     let mut todo = Vec::new();
     for (i, &key) in job.keys.iter().enumerate() {
@@ -107,22 +104,16 @@ pub(super) fn build_far_column(job: FarJob, mut done: impl FnMut(TileKey, far::E
     let mut scratch = World::new(job.scratch, job.palette.len() as u16);
     // far tiles skip the deep caves (`Detail::Far`): no far tile shows them
     job.planet.fill_with(&mut scratch, job.at, &job.palette, vox_core::planet::Detail::Far);
-    // a far tile's box is 1024 blocks in the tile's own frame, which the planet's tiles (1024 wide,
-    // 512 blocks off, see `borrowed_chunk`) reach at offsets kx and kx + 1, and likewise in z
-    let [w, h] = job.planet.size;
-    let [kx, kz] = job.column;
-    for dz in [kz, kz + 1] {
-        for dx in [kx, kx + 1] {
-            let neighbour = [(job.at[0] + dx).rem_euclid(w), job.at[1] + dz];
-            if !(0..h).contains(&neighbour[1]) {
-                continue;
-            }
-            for (shape, level) in job.places.iter().filter(|(s, _)| s.tile == neighbour) {
-                let at = [shape.at[0] + dx * TILE, shape.at[1], shape.at[2] + dz * TILE];
-                if let Err(err) = level.overlay(&mut scratch, &job.palette, at) {
-                    tracing::info!("place {}: {err}", shape.name);
-                }
-            }
+    // every place that reaches the scratch box, in the tile's own frame, whichever tile holds it (a
+    // place may be wider than a tile, as `planet_ground` lays it); the map's rows cut the box already
+    let (lo, hi) = ([job.scratch.lo[0], job.scratch.lo[2]], [job.scratch.hi[0], job.scratch.hi[2]]);
+    for (shape, level) in &job.places {
+        let Some(at) = place_origin(job.planet.size, job.at, shape) else { continue };
+        if !place_reaches(shape, at, lo, hi) {
+            continue;
+        }
+        if let Err(err) = level.overlay(&mut scratch, &job.palette, at) {
+            tracing::info!("place {}: {err}", shape.name);
         }
     }
     for (k, c) in job.own {

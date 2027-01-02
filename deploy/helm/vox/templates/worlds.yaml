@@ -85,7 +85,7 @@ spec:
             - --db
             - /var/lib/vox/{{ $w.id }}.db
             - --seed
-            - /opt/vox/data/levels/{{ $w.seed }}.json
+            - /opt/vox/data/worlds/{{ $w.seed }}
             - --blocks
             - /opt/vox/data/blocks.json
             - --directory-key

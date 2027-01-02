@@ -106,14 +106,14 @@ waypoint facing its way.
 
 Home has a shrine in each land biome the generator makes: a 4 m pad of the biome's stone or wood
 with a pillar and a lumen cap (`tools/assets/build_waypoint_shrines.py`, levels `way_<biome>`),
-and the yard has one 52 m west of it on the landing tile (The Yard, `way_yard`). Each shrine is on the tile
+and Lanternford has one in its square's south-west lawn on the landing tile (Lanternford, `way_lanternford`). Each shrine is on the tile
 `cargo run --release -p vox-core --example waypoint_find` picks: the nearest to the landing tile,
 at least a kilometre off, whose middle is all that biome, on land, flat enough for the pad, and
 clear of every settlement (so a shrine moves none).
 
 | Waypoint | Tile | About |
 | --- | --- | --- |
-| The Yard | (39, 154) | the landing, meadow |
+| Lanternford | (39, 154) | the landing, in the city's square |
 | Desert | (35, 154) | 1 km west |
 | Savanna | (35, 157) | 1.3 km |
 | Forest | (39, 162) | 2 km south |
@@ -148,8 +148,8 @@ back forgets it). The hold lets go when the chunk at the feet has blocks; with b
 two chunks below, it waits until the chunks held have not changed for 0.75 s, because the server
 never sends an all-air chunk and "not come yet" looks like "air". Ten seconds end any wait.
 
-The witness script `tools/witness/waypoints.witness` plays the round trip The Yard -> Desert -> The
-Yard on a local host (the script's `travel <name>` asks `GoTo` or `GoToFar`; a witness may go to any
+The witness script `tools/witness/waypoints.witness` plays the round trip Lanternford -> Desert ->
+Lanternford on a local host (the script's `travel <name>` asks `GoTo` or `GoToFar`; a witness may go to any
 waypoint).
 
 ## Steam Deck

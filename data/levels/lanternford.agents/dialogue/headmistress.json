@@ -1,0 +1,49 @@
+{
+ "dialogue": "headmistress",
+ "version": 1,
+ "start": [
+  "after",
+  "hello"
+ ],
+ "nodes": {
+  "hello": {
+   "line": "Welcome to the Academy of First Steps! Every newcomer gets a purse from me.",
+   "choices": [
+    {
+     "text": "Yes, please.",
+     "next": "give"
+    },
+    {
+     "text": "Not now."
+    }
+   ]
+  },
+  "give": {
+   "line": "Here: twenty coins. Copper Street is south of the square.",
+   "do": [
+    {
+     "give_item": "coin_copper:20"
+    },
+    {
+     "remember": "purse"
+    }
+   ],
+   "choices": [
+    {
+     "text": "Thank you!"
+    }
+   ]
+  },
+  "after": {
+   "if": {
+    "flag": "purse"
+   },
+   "line": "Spent your purse yet? Copper Street has everything.",
+   "choices": [
+    {
+     "text": "I will."
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,41 @@
+{
+ "brain": "stand",
+ "version": 1,
+ "root": {
+  "selector": [
+   {
+    "guard": {
+     "player_near": 4
+    },
+    "do": {
+     "sequence": [
+      {
+       "face": "nearest_player"
+      },
+      {
+       "succeed": {
+        "cooldown": 40,
+        "do": {
+         "say": "hello"
+        }
+       }
+      },
+      {
+       "wait": 1
+      }
+     ]
+    }
+   },
+   {
+    "sequence": [
+     {
+      "wander": 1.5
+     },
+     {
+      "wait": 10
+     }
+    ]
+   }
+  ]
+ }
+}

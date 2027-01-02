@@ -1,0 +1,17 @@
+{
+ "dialogue": "netmender",
+ "version": 1,
+ "start": [
+  "hello"
+ ],
+ "nodes": {
+  "hello": {
+   "line": "Mind the nets. The lighthouse has burned every night for a hundred years.",
+   "choices": [
+    {
+     "text": "Good day."
+    }
+   ]
+  }
+ }
+}

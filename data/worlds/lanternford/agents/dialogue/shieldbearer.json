@@ -1,0 +1,46 @@
+{
+ "dialogue": "shieldbearer",
+ "version": 1,
+ "start": [
+  "member",
+  "hello"
+ ],
+ "nodes": {
+  "hello": {
+   "line": "Welcome to the hall of the Shieldbearers. We take anyone willing to learn.",
+   "choices": [
+    {
+     "text": "I would like to join.",
+     "next": "join"
+    },
+    {
+     "text": "Just looking."
+    }
+   ]
+  },
+  "join": {
+   "line": "Then you are one of the Shieldbearers from today. Wear it well.",
+   "do": [
+    {
+     "remember": "joined_shieldbearer"
+    }
+   ],
+   "choices": [
+    {
+     "text": "I will."
+    }
+   ]
+  },
+  "member": {
+   "if": {
+    "flag": "joined_shieldbearer"
+   },
+   "line": "Welcome back to the hall of the Shieldbearers, friend.",
+   "choices": [
+    {
+     "text": "Good to be back."
+    }
+   ]
+  }
+ }
+}

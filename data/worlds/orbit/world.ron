@@ -1,6 +1,6 @@
 (
     name: "Orbit",
-    about: "A station 250 km above the planet, which turns slowly beneath it: the Hub under its glass dome (the Down Gate back to the dark sea, the Ember Gate to the islands on the planet Ember, the Planet Gate down to the planet\'s yard, the Pale Gate to the Void\'s Circle on the planet Lumen; you arrive here through the yard\'s station door), a truss east and west with solar wings and radiators, a habitat at each end, a lander docked to the north, whose cabin leads down to the Moon, the Wheel round the Hub (a ring corridor in four quarters: the Greenhouse, the Commons, the Observatory and the Quarters), the South Spoke out to it, and a freighter docked to its south. Black sky, hard sunlight, stars. Made by tools/assets/build_orbit.py.",
+    about: "A station 250 km above the planet, which turns slowly beneath it: the Hub under its glass dome (the Down Gate back to the dark sea, the Ember Gate to the islands on the planet Ember, the Planet Gate down to Lanternford, the city on the planet, the Pale Gate to the Void\'s Circle on the planet Lumen; you arrive here through Lanternford\'s Station Gate), a truss east and west with solar wings and radiators, a habitat at each end, a lander docked to the north, whose cabin leads down to the Moon, the Wheel round the Hub (a ring corridor in four quarters: the Greenhouse, the Commons, the Observatory and the Quarters), the South Spoke out to it, and a freighter docked to its south. Black sky, hard sunlight, stars. Made by tools/assets/build_orbit.py.",
     bounds: Some((
         lo: (-512, -32064, -512),
         hi: (512, 192, 512),
@@ -183,7 +183,7 @@
     settings: {
         "biome": "space",
         "down": {
-            "level": "yard",
+            "level": "lanternford",
             "url": ":7781",
             "y": 8000,
         },
@@ -258,7 +258,7 @@
             axis: Z,
             size: (16.0, 28.0),
             yaw: 0.0,
-            level: "yard",
+            level: "lanternford",
             to: Url(
                 url: ":7781",
                 arrive: (0.0, 21.0, 19.0),

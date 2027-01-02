@@ -661,9 +661,12 @@ mod tests {
         assert_eq!(portals[1].name, "near");
     }
 
+    /// The scripts the repository's levels name (the Crypt's `altar`, Lanternford's `welcome`), each
+    /// as a made-up hash: only the file system can hash the real ones.
     fn resolve_altar(stem: &str) -> Result<[u8; 16], String> {
         match stem {
             "altar" => Ok([7; 16]),
+            "welcome" => Ok([9; 16]),
             _ => Err(format!("no script `{stem}`")),
         }
     }

@@ -1,0 +1,49 @@
+{
+ "dialogue": "priestess",
+ "version": 1,
+ "start": [
+  "after",
+  "hello"
+ ],
+ "nodes": {
+  "hello": {
+   "line": "The Dawn keeps you, traveller. Will you take a blessing?",
+   "choices": [
+    {
+     "text": "Yes, please.",
+     "next": "give"
+    },
+    {
+     "text": "Not now."
+    }
+   ]
+  },
+  "give": {
+   "line": "Take this flask of the Dawn's water. It mends what hurts.",
+   "do": [
+    {
+     "give_item": "healing_potion:1"
+    },
+    {
+     "remember": "blessed"
+    }
+   ],
+   "choices": [
+    {
+     "text": "Thank you!"
+    }
+   ]
+  },
+  "after": {
+   "if": {
+    "flag": "blessed"
+   },
+   "line": "Go in light.",
+   "choices": [
+    {
+     "text": "I will."
+    }
+   ]
+  }
+ }
+}

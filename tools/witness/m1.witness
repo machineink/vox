@@ -7,7 +7,7 @@ expect status In
 expect world atlas-home
 camera diablo
 shot m1-start
-# 1. take the quest from the Warden (yard, tile 39,154): talk, choose (D13)
+# 1. take the quest from the Warden (Lantern Square, tile 39,154): talk, choose (D13)
 until agent Warden within 80 10
 goto_agent Warden
 wait 1

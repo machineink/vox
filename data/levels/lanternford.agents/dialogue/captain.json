@@ -1,0 +1,17 @@
+{
+ "dialogue": "captain",
+ "version": 1,
+ "start": [
+  "hello"
+ ],
+ "nodes": {
+  "hello": {
+   "line": "The Sea Arch opens at high tide. Fair winds, friend.",
+   "choices": [
+    {
+     "text": "Good day."
+    }
+   ]
+  }
+ }
+}

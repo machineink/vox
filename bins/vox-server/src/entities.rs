@@ -164,6 +164,26 @@ impl Entities {
         Some(old)
     }
 
+    /// Drops the entities a level or a place made (its doorways, objectives, spawn, waypoints and
+    /// people, and the props and triggers nobody has owned since), keeping the settings and what
+    /// editors and builders made: a planet tile whose places changed takes its places' entities
+    /// again (`world::open`). Returns how many went. They are deleted by the next write.
+    pub(crate) fn drop_authored(&mut self) -> usize {
+        let authored = |c: &Component| match c {
+            Component::Portal(p) => p.key.is_none(),
+            Component::Prop(p) => p.owner.is_none(),
+            Component::Trigger(t) => t.owner.is_none(),
+            Component::Objective(_) | Component::Spawn(_) | Component::Agent(_) | Component::Waypoint(_) => true,
+            Component::Settings(_) | Component::Node(_) | Component::BiomePaint(_) => false,
+        };
+        let ids: Vec<EntityId> = self.map.iter().filter(|(_, (_, c))| authored(c)).map(|(id, _)| *id).collect();
+        for id in &ids {
+            self.map.remove(id);
+            self.dirty.insert(*id);
+        }
+        ids.len()
+    }
+
     /// The edit sequence number of the last change to entity `id`.
     pub(crate) fn seq_of(&self, id: EntityId) -> Option<u64> {
         self.map.get(&id).map(|(seq, _)| *seq)

@@ -1,0 +1,636 @@
+{
+ "version": 1,
+ "agents": [
+  {
+   "id": "headmistress",
+   "name": "Headmistress Orla",
+   "look": {
+    "character": "cat_office"
+   },
+   "profile": "walker",
+   "brain": "stand",
+   "dialogue": "headmistress",
+   "speed": 1.2
+  },
+  {
+   "id": "lecturer",
+   "name": "Master Pim",
+   "look": {
+    "character": "cat_scientist"
+   },
+   "profile": "walker",
+   "brain": "stand",
+   "dialogue": "lecturer",
+   "speed": 1.2
+  },
+  {
+   "id": "trainer",
+   "name": "Sergeant Brask",
+   "look": {
+    "character": "cat_knight"
+   },
+   "profile": "walker",
+   "brain": "stand",
+   "dialogue": "trainer",
+   "speed": 1.2
+  },
+  {
+   "id": "priestess",
+   "name": "Sister Maren",
+   "look": {
+    "character": "cat_wizard"
+   },
+   "profile": "walker",
+   "brain": "stand",
+   "dialogue": "priestess",
+   "speed": 1.2
+  },
+  {
+   "id": "barkeep",
+   "name": "Dunstan the barkeep",
+   "look": {
+    "character": "cat_barista"
+   },
+   "profile": "walker",
+   "brain": "counter",
+   "dialogue": "shop_barkeep",
+   "speed": 1.2,
+   "roles": [
+    "shopkeeper"
+   ],
+   "blackboard": {
+    "item_coin_copper": 400,
+    "item_bread": 12,
+    "item_cheese": 6,
+    "item_pie": 6,
+    "item_milk": 10
+   }
+  },
+  {
+   "id": "innkeeper",
+   "name": "Hetty the innkeeper",
+   "look": {
+    "character": "cat_sweater"
+   },
+   "profile": "walker",
+   "brain": "counter",
+   "dialogue": "shop_innkeeper",
+   "speed": 1.2,
+   "roles": [
+    "shopkeeper"
+   ],
+   "blackboard": {
+    "item_coin_copper": 400,
+    "item_bread": 8,
+    "item_candle": 12,
+    "item_egg": 10
+   }
+  },
+  {
+   "id": "reeve",
+   "name": "Reeve Aldous",
+   "look": {
+    "character": "cat_royal"
+   },
+   "profile": "walker",
+   "brain": "stand",
+   "dialogue": "reeve",
+   "speed": 1.2
+  },
+  {
+   "id": "keep_warden",
+   "name": "Warden Ysolde",
+   "look": {
+    "character": "cat_hero"
+   },
+   "profile": "walker",
+   "brain": "stand",
+   "dialogue": "keep_warden",
+   "speed": 1.2
+  },
+  {
+   "id": "keep_guard",
+   "name": "Keep guard",
+   "look": {
+    "character": "cat_knight"
+   },
+   "profile": "walker",
+   "brain": "watch",
+   "dialogue": "guard_talk",
+   "speed": 1.2,
+   "roles": [
+    "guard"
+   ]
+  },
+  {
+   "id": "scribe",
+   "name": "Quillon the scribe",
+   "look": {
+    "character": "cat_detective"
+   },
+   "profile": "walker",
+   "brain": "counter",
+   "dialogue": "shop_scribe",
+   "speed": 1.2,
+   "roles": [
+    "shopkeeper"
+   ],
+   "blackboard": {
+    "item_coin_copper": 400,
+    "item_paper": 20,
+    "item_ink": 8,
+    "item_map_scroll": 3
+   }
+  },
+  {
+   "id": "herbalist",
+   "name": "Mother Bramble",
+   "look": {
+    "character": "cat_gardener"
+   },
+   "profile": "walker",
+   "brain": "counter",
+   "dialogue": "shop_herbalist",
+   "speed": 1.2,
+   "roles": [
+    "shopkeeper"
+   ],
+   "blackboard": {
+    "item_coin_copper": 400,
+    "item_mushroom": 10,
+    "item_honey": 4,
+    "item_healing_potion": 6
+   }
+  },
+  {
+   "id": "charmseller",
+   "name": "Tindra the charm-seller",
+   "look": {
+    "character": "cat_lucky"
+   },
+   "profile": "walker",
+   "brain": "counter",
+   "dialogue": "shop_charmseller",
+   "speed": 1.2,
+   "roles": [
+    "shopkeeper"
+   ],
+   "blackboard": {
+    "item_coin_copper": 400,
+    "item_bell": 2,
+    "item_whistle": 6,
+    "item_amulet": 1
+   }
+  },
+  {
+   "id": "jeweller",
+   "name": "Garnet the jeweller",
+   "look": {
+    "character": "cat_royal"
+   },
+   "profile": "walker",
+   "brain": "counter",
+   "dialogue": "shop_jeweller",
+   "speed": 1.2,
+   "roles": [
+    "shopkeeper"
+   ],
+   "blackboard": {
+    "item_coin_copper": 400,
+    "item_gem_red": 2,
+    "item_gem_blue": 2,
+    "item_ring": 3
+   }
+  },
+  {
+   "id": "courier",
+   "name": "Swift the courier",
+   "look": {
+    "character": "cat_explorer"
+   },
+   "profile": "walker",
+   "brain": "counter",
+   "dialogue": "shop_courier",
+   "speed": 1.2,
+   "roles": [
+    "shopkeeper"
+   ],
+   "blackboard": {
+    "item_coin_copper": 400,
+    "item_rope": 6,
+    "item_basket": 4,
+    "item_compass": 2
+   }
+  },
+  {
+   "id": "stationer",
+   "name": "Vellum the stationer",
+   "look": {
+    "character": "cat_office"
+   },
+   "profile": "walker",
+   "brain": "counter",
+   "dialogue": "shop_stationer",
+   "speed": 1.2,
+   "roles": [
+    "shopkeeper"
+   ],
+   "blackboard": {
+    "item_coin_copper": 400,
+    "item_paper": 20,
+    "item_candle": 10,
+    "item_book": 4
+   }
+  },
+  {
+   "id": "butcher",
+   "name": "Hock the butcher",
+   "look": {
+    "character": "cat_chef"
+   },
+   "profile": "walker",
+   "brain": "counter",
+   "dialogue": "shop_butcher",
+   "speed": 1.2,
+   "roles": [
+    "shopkeeper"
+   ],
+   "blackboard": {
+    "item_coin_copper": 400,
+    "item_egg": 12,
+    "item_meat": 10,
+    "item_salt": 6
+   }
+  },
+  {
+   "id": "baker",
+   "name": "Bryn the baker",
+   "look": {
+    "character": "cat_chef"
+   },
+   "profile": "walker",
+   "brain": "counter",
+   "dialogue": "shop_baker",
+   "speed": 1.2,
+   "roles": [
+    "shopkeeper"
+   ],
+   "blackboard": {
+    "item_coin_copper": 400,
+    "item_bread": 20,
+    "item_pie": 6,
+    "item_flour": 8
+   }
+  },
+  {
+   "id": "dairymaid",
+   "name": "Milla the dairymaid",
+   "look": {
+    "character": "cat_pajamas"
+   },
+   "profile": "walker",
+   "brain": "counter",
+   "dialogue": "shop_dairymaid",
+   "speed": 1.2,
+   "roles": [
+    "shopkeeper"
+   ],
+   "blackboard": {
+    "item_coin_copper": 400,
+    "item_egg": 10,
+    "item_cheese": 8,
+    "item_milk": 12
+   }
+  },
+  {
+   "id": "smith",
+   "name": "Anvil Tom",
+   "look": {
+    "character": "cat_firefighter"
+   },
+   "profile": "walker",
+   "brain": "counter",
+   "dialogue": "shop_smith",
+   "speed": 1.2,
+   "roles": [
+    "shopkeeper"
+   ],
+   "blackboard": {
+    "item_coin_copper": 400,
+    "item_hoe": 2,
+    "item_pickaxe": 2,
+    "item_hammer": 3
+   }
+  },
+  {
+   "id": "armourer",
+   "name": "Corra the armourer",
+   "look": {
+    "character": "cat_knight"
+   },
+   "profile": "walker",
+   "brain": "counter",
+   "dialogue": "shop_armourer",
+   "speed": 1.2,
+   "roles": [
+    "shopkeeper"
+   ],
+   "blackboard": {
+    "item_coin_copper": 400,
+    "item_leather": 6,
+    "item_ingot_iron": 4,
+    "item_key": 2
+   }
+  },
+  {
+   "id": "bladesmith",
+   "name": "Edric the bladesmith",
+   "look": {
+    "character": "cat_ninja"
+   },
+   "profile": "walker",
+   "brain": "counter",
+   "dialogue": "shop_bladesmith",
+   "speed": 1.2,
+   "roles": [
+    "shopkeeper"
+   ],
+   "blackboard": {
+    "item_coin_copper": 400,
+    "item_knife": 4,
+    "item_iron_sword": 2,
+    "item_hunting_bow": 2
+   }
+  },
+  {
+   "id": "tailor",
+   "name": "Pinna the tailor",
+   "look": {
+    "character": "cat_ballerina"
+   },
+   "profile": "walker",
+   "brain": "counter",
+   "dialogue": "shop_tailor",
+   "speed": 1.2,
+   "roles": [
+    "shopkeeper"
+   ],
+   "blackboard": {
+    "item_coin_copper": 400,
+    "item_wool": 10,
+    "item_cloth": 8,
+    "item_thread": 12
+   }
+  },
+  {
+   "id": "menagerie",
+   "name": "Fenn of the menagerie",
+   "look": {
+    "character": "cat_cowboy"
+   },
+   "profile": "walker",
+   "brain": "counter",
+   "dialogue": "shop_menagerie",
+   "speed": 1.2,
+   "roles": [
+    "shopkeeper"
+   ],
+   "blackboard": {
+    "item_coin_copper": 400,
+    "item_wheat_seed": 20,
+    "item_feather": 10,
+    "item_lead": 4
+   }
+  },
+  {
+   "id": "painter",
+   "name": "Lumi the painter",
+   "look": {
+    "character": "cat_painter"
+   },
+   "profile": "walker",
+   "brain": "counter",
+   "dialogue": "shop_painter",
+   "speed": 1.2,
+   "roles": [
+    "shopkeeper"
+   ],
+   "blackboard": {
+    "item_coin_copper": 400,
+    "item_paper": 10,
+    "item_ink": 6,
+    "item_glass_bottle": 6
+   }
+  },
+  {
+   "id": "magpie",
+   "name": "Old Magpie",
+   "look": {
+    "character": "cat_pirate"
+   },
+   "profile": "walker",
+   "brain": "counter",
+   "dialogue": "shop_magpie",
+   "speed": 1.2,
+   "roles": [
+    "shopkeeper"
+   ],
+   "blackboard": {
+    "item_coin_copper": 400,
+    "item_cup": 4,
+    "item_jug": 3,
+    "item_lantern": 2
+   }
+  },
+  {
+   "id": "lightkeeper",
+   "name": "Lightkeeper Aurel",
+   "look": {
+    "character": "cat_wizard"
+   },
+   "profile": "walker",
+   "brain": "stand",
+   "dialogue": "lightkeeper",
+   "speed": 1.2
+  },
+  {
+   "id": "shadowmender",
+   "name": "Shadowmender Vex",
+   "look": {
+    "character": "cat_ninja"
+   },
+   "profile": "walker",
+   "brain": "stand",
+   "dialogue": "shadowmender",
+   "speed": 1.2
+  },
+  {
+   "id": "grovekeeper",
+   "name": "Grovekeeper Fern",
+   "look": {
+    "character": "cat_gardener"
+   },
+   "profile": "walker",
+   "brain": "stand",
+   "dialogue": "grovekeeper",
+   "speed": 1.2
+  },
+  {
+   "id": "shieldbearer",
+   "name": "Shieldbearer Holt",
+   "look": {
+    "character": "cat_knight"
+   },
+   "profile": "walker",
+   "brain": "stand",
+   "dialogue": "shieldbearer",
+   "speed": 1.2
+  },
+  {
+   "id": "wayfinder",
+   "name": "Wayfinder Rook",
+   "look": {
+    "character": "cat_explorer"
+   },
+   "profile": "walker",
+   "brain": "stand",
+   "dialogue": "wayfinder",
+   "speed": 1.2
+  },
+  {
+   "id": "runewright",
+   "name": "Runewright Isolde",
+   "look": {
+    "character": "cat_scientist"
+   },
+   "profile": "walker",
+   "brain": "stand",
+   "dialogue": "runewright",
+   "speed": 1.2
+  },
+  {
+   "id": "quickhand",
+   "name": "Quickhand Nim",
+   "look": {
+    "character": "cat_detective"
+   },
+   "profile": "walker",
+   "brain": "stand",
+   "dialogue": "quickhand",
+   "speed": 1.2
+  },
+  {
+   "id": "stargazer",
+   "name": "Stargazer Ondine",
+   "look": {
+    "character": "cat_astronaut"
+   },
+   "profile": "walker",
+   "brain": "stand",
+   "dialogue": "stargazer",
+   "speed": 1.2
+  },
+  {
+   "id": "gate_guard",
+   "name": "Gate guard",
+   "look": {
+    "character": "cat_knight"
+   },
+   "profile": "walker",
+   "brain": "watch",
+   "dialogue": "guard_talk",
+   "speed": 1.2,
+   "roles": [
+    "guard"
+   ]
+  },
+  {
+   "id": "lamplighter",
+   "name": "Pell the lamplighter",
+   "look": {
+    "character": "cat"
+   },
+   "profile": "walker",
+   "brain": "amble",
+   "dialogue": "lamplighter",
+   "speed": 1.2
+  },
+  {
+   "id": "flowerseller",
+   "name": "Wren the flower-seller",
+   "look": {
+    "character": "cat_gardener"
+   },
+   "profile": "walker",
+   "brain": "amble",
+   "dialogue": "flowerseller",
+   "speed": 1.2
+  },
+  {
+   "id": "tobin",
+   "name": "Old Tobin",
+   "look": {
+    "character": "cat_sweater"
+   },
+   "profile": "walker",
+   "brain": "amble",
+   "dialogue": "tobin",
+   "speed": 1.2
+  },
+  {
+   "id": "crier",
+   "name": "Town crier Bellamy",
+   "look": {
+    "character": "cat_rockstar"
+   },
+   "profile": "walker",
+   "brain": "amble",
+   "dialogue": "crier",
+   "speed": 1.2
+  },
+  {
+   "id": "juggler",
+   "name": "Juggling Jory",
+   "look": {
+    "character": "cat_dj"
+   },
+   "profile": "walker",
+   "brain": "amble",
+   "dialogue": "juggler",
+   "speed": 1.2
+  },
+  {
+   "id": "captain",
+   "name": "Captain Sorrel",
+   "look": {
+    "character": "cat_sailor"
+   },
+   "profile": "walker",
+   "brain": "amble",
+   "dialogue": "captain",
+   "speed": 1.2
+  },
+  {
+   "id": "netmender",
+   "name": "Nell the net-mender",
+   "look": {
+    "character": "cat_pirate"
+   },
+   "profile": "walker",
+   "brain": "amble",
+   "dialogue": "netmender",
+   "speed": 1.2
+  },
+  {
+   "id": "warden",
+   "name": "Warden of the Barrow",
+   "look": {
+    "character": "cat_hero"
+   },
+   "profile": "walker",
+   "brain": "stand",
+   "dialogue": "warden",
+   "speed": 1.2
+  }
+ ]
+}

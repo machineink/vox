@@ -1,0 +1,9 @@
+{
+ "version": 1,
+ "lines": {
+  "shop_greet": "Come in, come in! Have a look round.",
+  "hello": "Good day to you!",
+  "halt": "Stop right there. The watch has a word for you.",
+  "guard_greet": "Keep to the streets and we'll get along."
+ }
+}

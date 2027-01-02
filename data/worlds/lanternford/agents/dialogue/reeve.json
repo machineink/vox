@@ -1,0 +1,29 @@
+{
+ "dialogue": "reeve",
+ "version": 1,
+ "start": [
+  "hello"
+ ],
+ "nodes": {
+  "hello": {
+   "line": "The Moot Hall sits when the bell rings. Mind the city's peace while you are here.",
+   "choices": [
+    {
+     "text": "Tell me more.",
+     "next": "more"
+    },
+    {
+     "text": "Thank you."
+    }
+   ]
+  },
+  "more": {
+   "line": "Lanternford has stood behind its wall a thousand years. The keep watches the harbour; the cathedral watches us all.",
+   "choices": [
+    {
+     "text": "Thank you."
+    }
+   ]
+  }
+ }
+}

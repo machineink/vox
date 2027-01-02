@@ -1,6 +1,6 @@
 (
     name: "Home",
-    about: "A planet of 200 by 200 tiles, each 256 m across, that wraps east to west, with ice at the north and south ends. The yard is its first place, where you come down from the station, and the Crypt's gate stands on the ground near it. Blocks are a quarter of a metre; the planet's numbers are in planet.ron.",
+    about: "A planet of 200 by 200 tiles, each 256 m across, that wraps east to west, with ice at the north and south ends. Lanternford, a walled city 1 km across, is its first place, where you come down from the station, and the Crypt's gate stands in its square. Blocks are a quarter of a metre; the planet's numbers are in planet.ron.",
     bounds: None,
     palette: [
         "grass",
@@ -186,35 +186,40 @@
     )),
     places: [
         (
-            name: "yard",
-            world: "yard",
+            name: "lanternford",
+            world: "lanternford",
             tile: (39, 154),
             at: (0, 0),
-            // the natural ground at the origin is 20 blocks: `cargo run -p vox-core --example planet_landing -- --height 39,154 0,0`
+            // the natural ground at the origin is 20 blocks: `cargo run -p vox-core --example planet_landing -- --height 39,154 0,0`.
+            // The city's streets are at y + floor = 20, as the yard's grass was. It is 4080 blocks (1 km)
+            // across, over tiles 37..41 and 152..156: every tile its footprint reaches lays its part
+            // (ADR 0008, amended).
             y: Some(21),
             floor: -1,
-            blend: 64,
+            blend: 256,
             biome: "meadow",
         ),
         (
             name: "crypt-gate",
             world: "crypt_gate",
             tile: (39, 154),
-            at: (200, 0),
-            // the natural ground at the origin is 19 blocks (`--height 39,154 200,0`)
-            y: Some(20),
+            // the Barrow Stone, in Lantern Square's north-west lawn (tools/assets/build_city.py)
+            at: (-176, -176),
+            // on the city's streets (20): its pad's top is its own -1
+            y: Some(21),
             floor: -1,
-            blend: 32,
+            blend: 0,
             biome: "meadow",
         ),
         (
-            // the yard's waypoint shrine, 52 m west, its blend clear of the yard's: the way home
-            name: "way-yard",
-            world: "way_yard",
+            // Lanternford's waypoint shrine, in the square's south-west lawn: the way home
+            name: "way-lanternford",
+            world: "way_lanternford",
             tile: (39, 154),
-            at: (-208, 0),
+            at: (-176, 176),
+            y: Some(21),
             floor: -1,
-            blend: 32,
+            blend: 0,
             biome: "meadow",
         ),
         (

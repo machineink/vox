@@ -33,7 +33,7 @@ Two products share one Cargo workspace:
    reactions, a local HTTP control page, viewer questions, Twitch chat, optional
    Windows-only webcam output.
 2. **Vox** (every other crate): a shared voxel build space. You sign in on a web page, make a
-   character, and walk into worlds (Limbo, where you wait to spawn, then the yard, the islands, the dark sea, orbit) that you can build in
+   character, and walk into worlds (Limbo, where you wait to spawn, then Lanternford, the walled city on the planet Home, the islands, the dark sea, orbit) that you can build in
    together. It runs on the desktop (`vox-client`) and in the browser (the same client built
    for WebAssembly). Live at https://vox.fail.
 
@@ -107,7 +107,7 @@ cargo check --workspace              # fast type check
 cargo clippy --workspace             # lints (the tree has existing warnings; do not add new ones)
 cargo test --workspace               # tests; Vox Stream's tests use testdata/real/
 
-tools/dev/play-local.sh                  # local Limbo + yard + islands + sea + orbit, then the client joins as a guest
+tools/dev/play-local.sh                  # local Limbo + Home (Lanternford) + islands + sea + orbit, then the client joins as a guest
 tools/dev/play-local.sh --name Sam --model models/dog.glb
 
 cargo run --release -p vox-server -- --listen 127.0.0.1:7780 --db limbo.db     # one world
@@ -115,7 +115,7 @@ cargo run --release -p vox-server -- --db limbo.db --oxen                       
 cargo run --release -p vox-server -- --db limbo.db --fire off --fire-cap 256 --snow off   # fire and snow, on by default; --fire-cap 1 to 4096 cells a tick
 cargo run --release -p vox-server -- --db limbo.db --list-snapshots             # (world closed) its snapshots
 cargo run --release -p vox-server -- --db limbo.db --restore-at 1795700000      # back to a moment; undoable
-cargo run --release -p vox-host -- --listen 127.0.0.1:7790 --world limbo@7780 --world yard@7781   # several worlds, one port
+cargo run --release -p vox-host -- --listen 127.0.0.1:7790 --world limbo@7780 --world home@7781   # several worlds, one port
 cargo run --release -p vox-client -- --world ws://127.0.0.1:7780/ws --name Sam
 cargo run --release -p vox-directory -- --listen 0.0.0.0:7700                 # accounts and pages
 tools/dev/build_web.sh               # browser client into apps/site/public/pkg (wasm32 target + wasm-bindgen-cli)
@@ -390,7 +390,7 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
   behaviour trees interpreted in `vox-core`, Luau only at the leaves; a two-level A\* tuned by data
   profiles (no Luau per node); nav links; dialogue and per-world memory as data; Luau allowed in
   signed packs (owner, 2026-12-05) with per-pack opt-ins for scripts, damage and live reload.
-- [planet.md](docs/design/planet.md) (built, ADR 0008): the yard becomes `home`, a generated
+- [planet.md](docs/design/planet.md) (built, ADR 0008; Lanternford replaces the yard as its first place, a place wider than a tile that every tile it reaches lays): the yard becomes `home`, a generated
   planet of tiles wrapping east to west (generator layers, places, edits-only storage), the view
   across tile edges, planet weather with seasons and storms over local simulations, worlds as
   RON files, the Void renamed Limbo (the white place before you spawn), the fall landing on it.

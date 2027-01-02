@@ -1,0 +1,46 @@
+{
+ "dialogue": "lightkeeper",
+ "version": 1,
+ "start": [
+  "member",
+  "hello"
+ ],
+ "nodes": {
+  "hello": {
+   "line": "Welcome to the hall of the Lightkeepers. We take anyone willing to learn.",
+   "choices": [
+    {
+     "text": "I would like to join.",
+     "next": "join"
+    },
+    {
+     "text": "Just looking."
+    }
+   ]
+  },
+  "join": {
+   "line": "Then you are one of the Lightkeepers from today. Wear it well.",
+   "do": [
+    {
+     "remember": "joined_lightkeeper"
+    }
+   ],
+   "choices": [
+    {
+     "text": "I will."
+    }
+   ]
+  },
+  "member": {
+   "if": {
+    "flag": "joined_lightkeeper"
+   },
+   "line": "Welcome back to the hall of the Lightkeepers, friend.",
+   "choices": [
+    {
+     "text": "Good to be back."
+    }
+   ]
+  }
+ }
+}

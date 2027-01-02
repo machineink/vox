@@ -7,7 +7,7 @@ Almost nothing stands in it, so what does looks lost and far away:
 
     the Circle       where you arrive: twelve pale pillars round you, each with a glowing top
     the First Gate   a lone doorway to the north (-z), standing in nothing; a fixed camera
-                     frames it as you walk up, and an echo of the yard appears in it (a portal:
+                     frames it as you walk up, and an echo of Lanternford appears in it (a portal:
                      walk through and you're there)
     the Ember Door   a black doorway to the west, with an echo of the islands in it
     the Tide Door    a basalt doorway to the east, with an echo of the dark sea in it
@@ -67,7 +67,7 @@ def main():
         a = i / 72 * math.tau
         x, z = round(math.cos(a) * 9), round(math.sin(a) * 9)
         box("pearl", (x, 0, z), (x, 0, z))
-    # ---- the First Gate, north: an echo of the yard shows in it as you come near
+    # ---- the First Gate, north: an echo of Lanternford shows in it as you come near
     doorway(0, -40, w=8, h=16)
     # ---- the Ember Door, west: an echo of the islands in their dark fog
     doorway(-38, 0, facing_x=True, w=8, h=14, block="obsidian")
@@ -115,7 +115,7 @@ def main():
         "name": "The Void",
         "about": "The first world: an ethereal, flat, luminous space. A pale floor that goes on for ever in "
                  "bright fog, three moons faint in the light, and almost nothing else: the Circle of pillars "
-                 "where you arrive, the First Gate to the north (an echo of the yard in it), the Ember Door to the west, the Tide Door to the east, the Low Door to the south (into the Crypt, for raid parties), a stair to a doorway up to the station in orbit, monoliths and doorways "
+                 "where you arrive, the First Gate to the north (an echo of Lanternford in it), the Ember Door to the west, the Tide Door to the east, the Low Door to the south (into the Crypt, for raid parties), a stair to a doorway up to the station in orbit, monoliths and doorways "
                  "far off in the fog. Made by tools/assets/build_void.py; also the first place on the planet Lumen (data/worlds/lumen).",
         "world": {
             "sky": "void",
@@ -134,10 +134,10 @@ def main():
             # doorways to other worlds (see src/portals.rs): `at` is the middle of the sill,
             # `arrive` the matching point on the other side
             "portals": [
-                # the yard is a place on Home's landing tile (port 7781), its floor at the tile's 21
+                # Lanternford is a place on Home's landing tile (port 7781), its streets at the tile's 20
                 # (10.5 in half-metres): you arrive just inside its doorway, as from orbit
                 {"name": "yard", "at": [0, 0, -39.5], "axis": "z", "size": [8, 16],
-                 "level": "yard", "url": ":7781", "arrive": [0, 10.5, 9.5], "yaw": 0},
+                 "level": "lanternford", "url": ":7781", "arrive": [0, 10.5, 9.5], "yaw": 0},
                 # the islands are a place on the planet Ember's landing tile (port 7782), their y 0
                 # at the tile's 286 (143 in half-metres)
                 {"name": "islands", "at": [-37.5, 0, 0], "axis": "x", "size": [8, 14],

@@ -1,6 +1,6 @@
 {
  "name": "The Void",
- "about": "The first world: an ethereal, flat, luminous space. A pale floor that goes on for ever in bright fog, three moons faint in the light, and almost nothing else: the Circle of pillars where you arrive, the First Gate to the north (an echo of the yard in it), the Ember Door to the west, the Tide Door to the east, the Low Door to the south (into the Crypt, for raid parties), a stair to a doorway up to the station in orbit, monoliths and doorways far off in the fog. Made by tools/assets/build_void.py; also the first place on the planet Lumen (data/worlds/lumen).",
+ "about": "The first world: an ethereal, flat, luminous space. A pale floor that goes on for ever in bright fog, three moons faint in the light, and almost nothing else: the Circle of pillars where you arrive, the First Gate to the north (an echo of Lanternford in it), the Ember Door to the west, the Tide Door to the east, the Low Door to the south (into the Crypt, for raid parties), a stair to a doorway up to the station in orbit, monoliths and doorways far off in the fog. Made by tools/assets/build_void.py; also the first place on the planet Lumen (data/worlds/lumen).",
  "world": {
   "sky": "void",
   "time": 0.0,
@@ -50,7 +50,7 @@
      16,
      32
     ],
-    "level": "yard",
+    "level": "lanternford",
     "url": ":7781",
     "arrive": [
      0,

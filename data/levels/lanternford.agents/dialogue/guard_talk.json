@@ -1,0 +1,44 @@
+{
+ "dialogue": "guard_talk",
+ "version": 1,
+ "start": [
+  "night",
+  "hello"
+ ],
+ "nodes": {
+  "hello": {
+   "line": "Evening, traveller. I keep the gate and the peace, in that order.",
+   "choices": [
+    {
+     "text": "What are the rules here?",
+     "next": "rules"
+    },
+    {
+     "text": "Bye."
+    }
+   ]
+  },
+  "night": {
+   "if": {
+    "hours": [
+     21,
+     5
+    ]
+   },
+   "line": "Late to be out. Keep your voice down near the houses.",
+   "choices": [
+    {
+     "text": "Goodnight."
+    }
+   ]
+  },
+  "rules": {
+   "line": "Trade on Copper Street, build only where you may, and leave the lanterns lit.",
+   "choices": [
+    {
+     "text": "Fair enough."
+    }
+   ]
+  }
+ }
+}
