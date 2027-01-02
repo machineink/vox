@@ -9,6 +9,10 @@ use vox_core::{biome::Source, terrain::TILE};
 /// lifts and drops the surface itself, with pale crests.
 pub type WaterMaterial = bevy::pbr::ExtendedMaterial<StandardMaterial, WaterExt>;
 
+/// The water's numbers. They share one uniform binding (100), read as one struct in the shader
+/// (`WaterUniforms`): WebGPU allows 12
+/// uniform buffers a stage, and the standard material's own with seven more of these was 13, which
+/// a browser refuses (the pipeline fails and the client quits the first time water is drawn).
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
 pub struct WaterExt {
     /// wave height, wave speed, the wind's direction (x, z)
@@ -16,27 +20,27 @@ pub struct WaterExt {
     pub waves: Vec4,
     /// the swell's height in metres (0: none), how pale its crests go, the tide (m below high
     /// water, 0 or less; docs/design/moons.md), the block size (m)
-    #[uniform(101)]
+    #[uniform(100)]
     pub swell: Vec4,
     /// where the swell fades out, as metres from the camera: x starts, y is gone (`outdoors`,
     /// `swell_fade_for`); y <= x: no fade. z: the world's own swell height (m), which sets the
     /// waves' lengths: they stay put as the wind raises and lowers the height (x of `swell`)
-    #[uniform(102)]
+    #[uniform(100)]
     pub swell_fade: Vec4,
     /// the colour water is at no depth (the world's tint), and the colour it turns to deep down
     /// (`water_colours`)
-    #[uniform(103)]
+    #[uniform(100)]
     pub shallow: Vec4,
-    #[uniform(104)]
+    #[uniform(100)]
     pub deep: Vec4,
     /// x, y: how much water hides what's under it and how fast it turns deep, per metre of
     /// depth; z: the width of shore foam (m); w: the water level, 2 full, 1 lite, 0 flat
     /// (`water_numbers`)
-    #[uniform(105)]
+    #[uniform(100)]
     pub numbers: Vec4,
     /// where this world's origin lies in the field that makes one stretch of sea differ from the
     /// next, and how strongly it does ([`water_region`])
-    #[uniform(106)]
+    #[uniform(100)]
     pub region: Vec4,
 }
 
