@@ -388,9 +388,16 @@ fn load(level: &str, region: vox_core::Bounds, rects: &HashMap<String, [f32; 4]>
         *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(Err(format!("no level called {level}")));
         return Some(slot);
     };
-    let Some(text) = crate::files::read_string(&path) else {
-        crate::files::want(&path);
-        return None;
+    let text = match echo_text(&path, &region) {
+        Echo::Waiting => return None,
+        Echo::Cut(text) => text,
+        Echo::Whole => match crate::files::read_string(&path) {
+            Some(text) => text,
+            None => {
+                crate::files::want(&path);
+                return None;
+            }
+        },
     };
     let (out, level, rects, materials) = (slot.clone(), level.to_string(), rects.clone(), materials.clone());
     bevy::tasks::AsyncComputeTaskPool::get()
@@ -408,6 +415,50 @@ fn load(level: &str, region: vox_core::Bounds, rects: &HashMap<String, [f32; 4]>
         })
         .detach();
     Some(slot)
+}
+
+/// What [`echo_text`] found beside a level.
+enum Echo {
+    /// the cut is being fetched (the browser): ask again next frame
+    Waiting,
+    /// the level's cut (`<level>.echo`), which holds the whole of the echo's region
+    Cut(String),
+    /// no cut, or one that does not hold the region: the whole level is read
+    Whole,
+}
+
+/// The cut of a big level a doorway's echo reads instead of the whole file: `<level>.echo` beside
+/// `<level>.json`, the level's boxes within its `echo` square (x and z, blocks, both ends in), as
+/// tools/assets/build_city.py writes for Lanternford. The browser would otherwise fetch an 8 MB
+/// level and parse it on its one thread, a hitch of a second on the way into Limbo. A cut that
+/// is missing (in the browser, a fetch that came back empty), damaged, or too small for `region`
+/// is passed over for the whole level.
+fn echo_text(level: &std::path::Path, region: &vox_core::Bounds) -> Echo {
+    let cut = level.with_extension("echo");
+    if !crate::files::exists(&cut) {
+        return Echo::Whole;
+    }
+    let Some(text) = crate::files::read_string(&cut) else {
+        crate::files::want(&cut);
+        return Echo::Waiting;
+    };
+    if cut_holds(&text, region) { Echo::Cut(text) } else { Echo::Whole }
+}
+
+/// Whether a cut's `echo` square holds `region` along x and z (`region.hi` is past its end).
+fn cut_holds(text: &str, region: &vox_core::Bounds) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Square {
+        lo: [i64; 2],
+        hi: [i64; 2],
+    }
+    #[derive(serde::Deserialize)]
+    struct Cut {
+        echo: Square,
+    }
+    let Ok(cut) = serde_json::from_str::<Cut>(text) else { return false };
+    let (lo, hi) = (cut.echo.lo, cut.echo.hi);
+    [(0, 0), (2, 1)].iter().all(|&(axis, i)| i64::from(region.lo[axis]) >= lo[i] && i64::from(region.hi[axis]) - 1 <= hi[i])
 }
 
 /// [`load`] for a world prepared for a crossing: its chunks round the arrival point (`world`, with
@@ -878,6 +929,49 @@ fn go(w: &mut WorldClient, def: &PortalDef, body: Vec3, side: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each level's cut (`<level>.echo`) is its level's boxes within the cut's square, in the
+    /// level's order: what `load` meshes from it is what it would mesh from the whole level. A
+    /// change to a level without running its tool again fails here.
+    #[test]
+    fn a_levels_cut_is_its_boxes_round_the_arrival() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/levels");
+        let mut cuts = 0;
+        for e in std::fs::read_dir(&dir).unwrap().flatten() {
+            let p = e.path();
+            if p.extension().is_none_or(|x| x != "echo") {
+                continue;
+            }
+            cuts += 1;
+            let cut: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+            let whole: Value = serde_json::from_str(&std::fs::read_to_string(p.with_extension("json")).unwrap()).unwrap();
+            let sq = |k: &str, i: usize| cut["echo"][k][i].as_i64().unwrap();
+            let near = |b: &Value| {
+                let (f, t) = (&b["from"], &b["to"]);
+                let span = |a: usize| {
+                    let (x, y) = (f[a].as_i64().unwrap(), t[a].as_i64().unwrap());
+                    (x.min(y), x.max(y))
+                };
+                let (x, z) = (span(0), span(2));
+                x.0 <= sq("hi", 0) && x.1 >= sq("lo", 0) && z.0 <= sq("hi", 1) && z.1 >= sq("lo", 1)
+            };
+            let want: Vec<&Value> = whole["boxes"].as_array().unwrap().iter().filter(|b| near(b)).collect();
+            let got: Vec<&Value> = cut["boxes"].as_array().unwrap().iter().collect();
+            assert!(want == got, "{} is stale: run its tool again (tools/assets/build_city.py)", p.display());
+            assert_eq!(cut["world"], whole["world"], "{}: the settings are the level's", p.display());
+            // the doorways' arrivals into it are held at the browser's and the desktop's radius
+            for m in [48.0, 64.0] {
+                assert!(cut_holds(&cut.to_string(), &echo_region(Vec3::new(0.0, 21.0, 19.0), m)), "{} at {m} m", p.display());
+            }
+            assert!(!cut_holds(&cut.to_string(), &echo_region(Vec3::new(1000.0, 0.0, 0.0), 48.0)));
+            // and it loads as a level does
+            let pal = crate::blocks::Palette::load(&dir.join("../blocks.json")).unwrap();
+            let region = echo_region(Vec3::new(0.0, 21.0, 19.0), 48.0);
+            crate::blocks::load_level_world(&std::fs::read_to_string(&p).unwrap(), &pal, Some(region)).unwrap();
+        }
+        assert!(cuts >= 1, "Lanternford has its cut");
+        assert!(!cut_holds("{}", &echo_region(Vec3::ZERO, 48.0)), "no square, no cut");
+    }
 
     #[test]
     fn an_echo_holds_the_part_round_its_arrival() {

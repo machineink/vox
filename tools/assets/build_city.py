@@ -1944,7 +1944,40 @@ def main():
         f.write(" ]\n}\n")
     print(f"{OUT}: {len(BOXES)} boxes, {info['houses']} houses, {OUT.stat().st_size // 1024} KB; "
           f"the Crypt's gate at {CRYPT_GATE_AT}")
+    write_echo(level)
     return info
+
+
+# The part of the city a doorway into it shows (crates/vox-world/src/portals.rs, `echo_text`): the
+# boxes within ECHO_R of where you arrive from the station, Limbo and the Void (0, 21, 19). A
+# portal's echo reads this rather than the whole 8 MB level, which the browser would fetch and
+# parse on its one thread. ECHO_R is past the largest echo radius (64 m, 256 blocks) and its
+# margin, so the echo is the same as one cut from the whole level.
+ECHO = OUT.with_suffix(".echo")
+ECHO_AT = (0, 19)
+ECHO_R = 384
+
+
+def write_echo(level):
+    lo = (ECHO_AT[0] - ECHO_R, ECHO_AT[1] - ECHO_R)
+    hi = (ECHO_AT[0] + ECHO_R, ECHO_AT[1] + ECHO_R)
+
+    def near(b):
+        return (min(b["from"][0], b["to"][0]) <= hi[0] and max(b["from"][0], b["to"][0]) >= lo[0]
+                and min(b["from"][2], b["to"][2]) <= hi[1] and max(b["from"][2], b["to"][2]) >= lo[1])
+
+    boxes = [b for b in BOXES if near(b)]
+    echo = {"name": level["name"], "world": level["world"], "bounds": level["bounds"],
+            "echo": {"lo": [lo[0], lo[1]], "hi": [hi[0], hi[1]]}}
+    with ECHO.open("w") as f:
+        f.write("{\n")
+        for key in ("name", "world", "bounds", "echo"):
+            f.write(f" {json.dumps(key)}: {json.dumps(echo[key])},\n")
+        f.write(' "boxes": [\n')
+        for n, b in enumerate(boxes):
+            f.write("  " + json.dumps(b, separators=(",", ":")) + (",\n" if n + 1 < len(boxes) else "\n"))
+        f.write(" ]\n}\n")
+    print(f"{ECHO}: {len(boxes)} boxes, {ECHO.stat().st_size // 1024} KB")
 
 
 if __name__ == "__main__":

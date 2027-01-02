@@ -3,7 +3,7 @@
 // and which detail profile the device gets.
 
 import { expect, test } from "bun:test";
-import { deviceDetail, playerPosition, webgpuProblem } from "./wasm";
+import { deviceDetail, farFromSearch, playerPosition, webgpuProblem } from "./wasm";
 
 const FIREFOX = "Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0";
 const CHROME = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0 Safari/537.36";
@@ -47,4 +47,10 @@ test("the player's position is read only when the client gives a real one", () =
       throw new Error("client gone");
     }),
   ).toBeUndefined();
+});
+
+test("the far overrides come from the address, split by commas", () => {
+  expect(farFromSearch("")).toEqual([]);
+  expect(farFromSearch("?far=view_m=128")).toEqual(["view_m=128"]);
+  expect(farFromSearch("?world=home&far=view_m=128,%20march=on&far=far_mb=64&far=junk")).toEqual(["view_m=128", "march=on", "far_mb=64"]);
 });

@@ -26,6 +26,8 @@ export interface StartConfig {
   base?: string;
   /** how much this device draws and keeps (vox_world::detail): `browser` or `mobile` */
   detail?: "desktop" | "browser" | "mobile";
+  /** overrides of the far-field numbers, each `key=value` (vox_world::detail, `with_overrides`) */
+  far?: string[];
 }
 
 interface Client {
@@ -84,6 +86,20 @@ export function deviceDetail(
   },
 ): "browser" | "mobile" {
   return device.coarse || device.mobile ? "mobile" : "browser";
+}
+
+/**
+ * The far-field overrides a page's address asks for: each `far` parameter holds `key=value`
+ * pairs, split by commas (`?far=view_m=96,march=on`). The client checks the keys and values, and
+ * logs and ignores the bad ones, so this only splits them. Lets a player or a test try a longer
+ * draw distance in the browser without a new build.
+ */
+export function farFromSearch(search: string): string[] {
+  return new URLSearchParams(search)
+    .getAll("far")
+    .flatMap((v) => v.split(","))
+    .map((v) => v.trim())
+    .filter((v) => v.includes("="));
 }
 
 /** Sends one editor command (JSON text) to the running client. Throws when no client is loaded

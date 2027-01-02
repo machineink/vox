@@ -8,7 +8,7 @@ import { api, messageOf, post, worldUrl } from "../../api/client";
 import type { Me, Token } from "../../api/types";
 import { Problem } from "../../components/Problem";
 import { Wordmark } from "../../components/Wordmark";
-import { loadClient, webgpuProblem } from "../../game/wasm";
+import { farFromSearch, loadClient, webgpuProblem } from "../../game/wasm";
 import { setPageContext } from "../../report/context";
 import { sessionFromSearch } from "../invite/invite";
 
@@ -77,6 +77,7 @@ export function PlayPage() {
         name: t.name,
         model: t.character.model,
         wear: t.character.wear,
+        far: farFromSearch(location.search),
       });
       watchdog = setTimeout(() => {
         if (!shown) setError("The game didn't start in this browser. Reload to try again, or play in Chrome or Edge.");
