@@ -268,23 +268,23 @@ audit of what is left.
 
 ### The ghost
 
-Other players see a witness as a **faint hollow ghost**: an empty, see-through outline in the shape of the
-avatar's model. No face, no clothes, no texture, no body detail. Like a very large void with an edge.
+Other players see a witness as a **black ghost cat** (owner, 2027-01-02; before that, a faint hollow
+outline of the avatar's own model). Whatever the witness asks for or its account names, the server
+sends every witness the look `models/cat.glb` with nothing worn (`connection::look_bytes`,
+`WITNESS_MODEL`), and the witness's client uses the same model, so its own picture matches.
 
-Drawn with a new material (`vox-world`, a `ghost` module and `assets/shaders/ghost.wesl`; the shaders
-already have an edge term: `assets/shaders/water.wesl:197-198` is a Fresnel one):
+Drawn with its own material (`vox-world`, the `ghost` module and `assets/shaders/ghost.wesl`):
 
-- **Edge only.** Alpha follows a view-edge term, `pow(1 - dot(normal, view), 3)`, so the middle of the
-  body is clear and only the rim shows.
-- **Faint.** The alpha never goes above about 0.2 (proposed).
+- **Smoke.** The body is near-black smoke (`GHOST_COLOUR`). Two octaves of value noise drift up
+  through it, and it thins and thickens slowly, so it is never quite solid. Alpha is about 0.18 to
+  0.6 in the body and up to 0.85 at the edge (`pow(1 - |N.V|, 2)`), which is the densest part.
+- **A cold sheen at the edge** (`pow(edge, 4)`, a dim blue-violet) so a black cat still shows at
+  night and in space.
 - **Blended, no depth write, no shadow.** The meshes are marked so they cast no shadow, and the
   material writes no depth, so the ghost never hides anything and never throws a shadow on the ground.
-- **No texture.** The material ignores the model's own textures, so two different witness models look the
-  same.
+- **No texture.** The material ignores the model's own textures.
 - **No name tag.** Others cannot tell who it is. (A dim "witness" tag was considered and left out: a tag
-  draws the eye, and the point is to be nearly unseen. **Owner**, section 9, point 3.)
-- **Colour.** A pale grey rim at night and in space shows against black; against a bright sky it is hard
-  to see. The value is an open point (section 9, point 2).
+  draws the eye. **Owner**, section 9, point 3.)
 
 ### How the server marks it
 
@@ -836,7 +836,7 @@ What the runs found:
 All recommendations accepted:
 
 1. All production worlds take witnesses by default; `--no-witness` refuses them.
-2. The ghost's rim is pale grey.
+2. The ghost's rim is pale grey (superseded 2027-01-02: the witness is a black ghost cat, section 4).
 3. No tag.
 4. Triggers are off for a witness.
 5. Revocation is the 15-minute token only; a deny-list if a leak is ever real.

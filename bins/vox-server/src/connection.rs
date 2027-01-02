@@ -66,10 +66,16 @@ pub(super) struct Admitted {
     pub character: Option<vox_core::auth::Character>,
 }
 
-/// What others are shown of a player (`ToClient::Joined`'s `avatar`): the look the verified sign-in
-/// names, else, for a guest, only the model they asked for. The client's own bytes are never passed on.
-pub(super) fn look_bytes(character: Option<&vox_core::auth::Character>, hello: &[u8]) -> Vec<u8> {
+/// What a witness looks like to everyone, whatever it asked for or its account names: the cat, which
+/// the clients draw as a black, smoky ghost (`vox_world::ghost`; witness.md section 4).
+pub(super) const WITNESS_MODEL: &str = "models/cat.glb";
+
+/// What others are shown of a player (`ToClient::Joined`'s `avatar`): a witness is always the cat
+/// ([`WITNESS_MODEL`], nothing worn); else the look the verified sign-in names, else, for a guest,
+/// only the model they asked for. The client's own bytes are never passed on.
+pub(super) fn look_bytes(character: Option<&vox_core::auth::Character>, hello: &[u8], witness: bool) -> Vec<u8> {
     match character {
+        _ if witness => vox_core::wire::Look { model: WITNESS_MODEL.into(), wear: Vec::new() }.encode(),
         Some(c) => vox_core::wire::Look::of(c).encode(),
         None => vox_core::wire::Look::from_guest(hello).encode(),
     }
@@ -213,7 +219,7 @@ pub(super) async fn watch_connection(
                     }
                 };
                 let name = clean(&name, 32);
-                let avatar = look_bytes(character.as_ref(), &avatar);
+                let avatar = look_bytes(character.as_ref(), &avatar, witness);
                 if server.tx.send(Event::Promote { conn, protocol, name, avatar, account, arrive, motion, witness }).await.is_err() {
                     return;
                 }
@@ -382,7 +388,7 @@ pub(super) async fn run_connection(server: Server, socket: WebSocket) {
         let _ = sink.close().await;
     });
     let name = clean(&name, 32);
-    let avatar = look_bytes(character.as_ref(), &avatar);
+    let avatar = look_bytes(character.as_ref(), &avatar, witness);
     if server.tx.send(Event::Join { conn, tx, protocol, name, avatar, account, arrive, motion, view, witness, resume }).await.is_err() {
         return;
     }
@@ -843,10 +849,20 @@ mod tests {
     fn what_others_see_comes_from_the_token_not_the_hello() {
         let hello = vox_core::wire::Look { model: "models/cat.glb".into(), wear: vec!["crown".into()] }.encode();
         let c = Character { model: "models/blue.glb".into(), wear: vec!["cowboy".into()] };
-        assert_eq!(vox_core::wire::Look::decode(&look_bytes(Some(&c), &hello)), Some(vox_core::wire::Look::of(&c)));
+        assert_eq!(vox_core::wire::Look::decode(&look_bytes(Some(&c), &hello, false)), Some(vox_core::wire::Look::of(&c)));
         // a guest keeps their model, and wears nothing
-        let g = vox_core::wire::Look::decode(&look_bytes(None, &hello)).unwrap();
+        let g = vox_core::wire::Look::decode(&look_bytes(None, &hello, false)).unwrap();
         assert_eq!((g.model.as_str(), g.wear.len()), ("models/cat.glb", 0));
+    }
+
+    #[test]
+    fn a_witness_is_the_cat_whatever_it_asks_for() {
+        let hello = vox_core::wire::Look { model: "models/blue.glb".into(), wear: vec!["crown".into()] }.encode();
+        let c = Character { model: "models/dwarf.glb".into(), wear: vec!["cowboy".into()] };
+        for character in [Some(&c), None] {
+            let l = vox_core::wire::Look::decode(&look_bytes(character, &hello, true)).unwrap();
+            assert_eq!((l.model.as_str(), l.wear.len()), (WITNESS_MODEL, 0));
+        }
     }
 
     fn sam(witness: bool) -> Admitted {
