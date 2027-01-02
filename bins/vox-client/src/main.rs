@@ -160,7 +160,9 @@ fn main() {
         url: vox_world::client::ws_url(&arg("--world").unwrap_or_else(|| DEFAULT_WORLD.into())),
         token,
         name,
-        model: arg("--model").unwrap_or_default(),
+        // a witness is the black ghost cat to everyone (the server sends that look whatever this
+        // asks for); the same model here, so its own picture matches what the others see
+        model: if args.iter().any(|a| a == "--witness") { "models/cat.glb".into() } else { arg("--model").unwrap_or_default() },
         wear: arg("--wear").map(|w| w.split(',').map(String::from).collect()).unwrap_or_default(),
         canvas: None,
         // --watch: look at the world without joining it

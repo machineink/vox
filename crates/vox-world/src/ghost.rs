@@ -1,5 +1,6 @@
 //! Witnesses drawn as ghosts (docs/design/witness.md, section 4): a player the server marks with
-//! `ToClient::Ghost` is an empty, see-through rim in the shape of its model. The material ignores
+//! `ToClient::Ghost` is a black cat of drifting smoke (the server gives every witness the cat's
+//! look), see-through, densest at its edge. The material ignores
 //! the model's textures and lighting, writes no depth and casts no shadow, so a ghost never hides
 //! anything and never darkens the ground. `client::receive` marks the player with [`GhostLook`];
 //! [`dress`] gives each mesh under the mark the ghost material, once the model's scene has spawned
@@ -19,6 +20,10 @@ use bevy::{
 #[derive(Component)]
 pub struct GhostLook;
 
+/// The ghost's body colour: black. Anything above it is lifted by the night's exposure into a grey
+/// brighter than the moonlit ground, so the cat would read as pale, not black.
+pub const GHOST_COLOUR: Vec4 = Vec4::new(0.0, 0.0, 0.0, 1.0);
+
 /// A mesh that already wears the ghost material (so [`dress`] skips it).
 #[derive(Component)]
 pub struct GhostMesh;
@@ -27,10 +32,10 @@ pub struct GhostMesh;
 #[derive(Component)]
 pub struct Dressed;
 
-/// The ghost's surface (`shaders/ghost.wesl`): only the rim shows.
+/// The ghost's surface (`shaders/ghost.wesl`): dark smoke, densest at the edge.
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
 pub struct GhostMaterial {
-    /// the rim's colour (rgb); the rim's alpha is worked out in the shader
+    /// the body's colour (rgb; near black); the alpha is worked out in the shader
     #[uniform(0)]
     pub colour: Vec4,
 }
@@ -99,8 +104,9 @@ pub fn dress(
                 any_plain = true;
                 let h = shared
                     .get_or_insert_with(|| {
-                        // the rim's colour: pale grey (witness.md section 9, point 2)
-                        mats.add(GhostMaterial { colour: Vec4::new(0.7, 0.72, 0.75, 1.0) })
+                        // near black: the witness is a black cat (the shader adds a faint cold
+                        // sheen at the edge, so it shows at night)
+                        mats.add(GhostMaterial { colour: GHOST_COLOUR })
                     })
                     .clone();
                 // try_: the look may be despawned (a witness leaves) before these commands apply
