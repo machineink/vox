@@ -94,7 +94,10 @@ An entry also has a **format** tag (1 to 16 bytes of `a-z 0-9 -`, `pack::MAX_FOR
 block-catalogue section 4, while its file name carries the bare name, as in
 `textures/colour.256.bc.ktx2`), a **px** (the texture size, 0 for anything else), its
 **length** in bytes and its **hash**. A client fetches only the entries it uses: a desktop at 512
-px asks for the 512 `bc` arrays and nothing else (section 9). The block texture pack (block
+px asks for the 512 `bc` arrays and nothing else (section 9), and no models, sounds, images or
+props, which it does not read from a pack (`USED_KINDS`). It fetches every manifest first, in list
+order, then the files of the pack needing the fewest bytes first, so the textures are not held
+behind a bigger pack (0.10.3). The block texture pack (block
 catalogue P3) is the first with many entries of one kind that differ by `px` and `format`.
 
 Paths are checked by the verifier: 1 to 128 bytes (proposed), only `a-z 0-9 . _ - /`, no empty
@@ -286,7 +289,11 @@ listed pack `depends` on (at most 4 deep, no cycles, proposed); a world whose li
 to open.
 
 **On the server.** The server needs the block rules (burning, soak, shape), so it loads and
-verifies the same packs. It resolves each reference once, when the world opens: the newest
+verifies the same packs. It verifies each manifest whole, but checks and fetches only the files it
+reads: the `blocks`, `circuits` and `reactions` entries (`server_reads`). The textures, models and
+sounds are the clients', and each client checks every file it fetches against the same signed
+manifest; a server holding them would download a pack's hundreds of megabytes and hash them again
+at each world's open, a planet's tiles included (0.10.3). It resolves each reference once, when the world opens: the newest
 version that is allowed, or the pinned one. A listed pack it cannot get or verify stops the world
 opening, with a `crate::problem!` line. It does not re-resolve while running; a restart does. The
 `signed_packs` key is read when the world opens and an editor's `Put` of the world's `Settings` cannot
@@ -294,8 +301,10 @@ change it (the server refuses an edit that does, judged against the Settings the
 fetch from an address of their choosing. The list changes in the level file, at the next open.
 
 **Loading rules.** The official key is built in (`vox_core::signed_pack::official_key`, step R2.4);
-`--signed-packs-official-key <hex>` replaces it for tests and local play. A world with no `signed_packs` key gets its defaults `vox` and `vox-textures` when the pack folder
-holds them, and any it lacks or cannot verify (a bad signature, a revoked key, a damaged file) is skipped with a note, so the world runs on its built-in data. The defaults that load are used together: if one needs another that did not load, the world uses its built-in data for both. A
+`--signed-packs-official-key <hex>` replaces it for tests and local play. A world with no `signed_packs` key gets its defaults `vox` and `vox-textures` from the pack folder,
+and a default the folder lacks is fetched from the official host once and kept there (0.10.3;
+before, a server whose folder was empty, as production's was, sent no packs and every client drew
+the 128 px fallback tiles). Any it cannot get or verify (a bad signature, a revoked key, a damaged file) is skipped with a note, so the world runs on its built-in data. The defaults that load are used together: if one needs another that did not load, the world uses its built-in data for both. A
 world with a `signed_packs` key must get each listed pack: one that cannot be fetched or verified stops the
 world opening, with the name in the error, and so does a world that lists packs when there is no
 official key (its list always includes `vox`). Fetching happens in the open, before the world runs,

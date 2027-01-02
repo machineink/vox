@@ -8,7 +8,7 @@ game runs on the desktop and in a browser tab.
 
 ![Lanternford, the walled city on the planet Home, seen from above](docs/screenshots/above.png)
 
-The latest version is **0.10.2** ([release notes](docs/releases/0.10.2.md)). Vox is in alpha:
+The latest version is **0.10.3** ([release notes](docs/releases/0.10.3.md)). Vox is in alpha:
 expect rough edges.
 
 ## What you can do

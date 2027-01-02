@@ -26,18 +26,12 @@ use crate::materials::{PackFormat, effective_px, pick_format};
 /// The kinds this client reads from a pack. `shapes` and `reactions` are not built yet
 /// (signed-packs.md, section 2), so no decoder for them exists and no entry of those kinds is
 /// fetched. `materials` is the texture pack's index: it is fetched so that `materials::network_set`
-/// can check its slots against `data/materials.json`.
-pub const USED_KINDS: [Kind; 9] = [
-    Kind::Blocks,
-    Kind::Materials,
-    Kind::Texture,
-    Kind::Prop,
-    Kind::Model,
-    Kind::Sound,
-    Kind::Font,
-    Kind::Image,
-    Kind::Data,
-];
+/// can check its slots against `data/materials.json`. Models, sounds, images and props are not
+/// read from a pack (the client's own come with it, and the browser's through the start-up list,
+/// by hash), so they are not fetched: the base pack's models alone are 173 MB, which the browser
+/// would hold in memory and which held the textures back for minutes. A kind joins this list when
+/// something reads it from [`PackDriver::ready_pack`].
+pub const USED_KINDS: [Kind; 5] = [Kind::Blocks, Kind::Materials, Kind::Texture, Kind::Font, Kind::Data];
 
 /// The entries of `m` this client uses for `kind`.
 ///
@@ -290,13 +284,25 @@ impl PackFetch {
     /// Moves the fetch on as far as the fetcher's answers and the cache allow, then says where it
     /// stands. Never blocks: a pack waiting for an answer returns at once, and the next call takes
     /// it up. Call it until [`Progress::done`].
+    ///
+    /// Every manifest comes first, in list order (so the byte budget is shared out in list order),
+    /// then the files, the pack needing the fewest bytes first. The base pack's models are most of
+    /// two hundred megabytes, and the textures, which show on every block, would otherwise wait
+    /// behind them for minutes.
     pub fn poll(&mut self, fetcher: &mut dyn Fetcher, cache: &mut dyn Cache) -> Progress {
         for i in 0..self.packs.len() {
-            if matches!(self.packs[i].state, PackState::Ready | PackState::Missing(_)) {
+            if !matches!(self.packs[i].state, PackState::Needed | PackState::Manifest) {
                 continue;
             }
-            // `drive` returns only when the pack is finished or waiting for an answer
-            if self.drive(i, fetcher, cache) {
+            // `drive` returns only when the pack has its files to fetch, is finished, or is waiting
+            if self.drive(i, true, fetcher, cache) {
+                return self.progress();
+            }
+        }
+        let mut fetching: Vec<usize> = (0..self.packs.len()).filter(|&i| matches!(self.packs[i].state, PackState::Files { .. })).collect();
+        fetching.sort_by_key(|&i| (self.packs[i].need, i));
+        for i in fetching {
+            if self.drive(i, false, fetcher, cache) {
                 break;
             }
         }
@@ -309,8 +315,9 @@ impl PackFetch {
         Progress { ready, missing, done: ready + missing == self.packs.len() }
     }
 
-    /// Runs pack `i` until it is finished (false) or waiting for an answer (true).
-    fn drive(&mut self, i: usize, fetcher: &mut dyn Fetcher, cache: &mut dyn Cache) -> bool {
+    /// Runs pack `i` until it is finished (false) or waiting for an answer (true); with
+    /// `manifest_only`, also until it has its manifest and files to fetch (false).
+    fn drive(&mut self, i: usize, manifest_only: bool, fetcher: &mut dyn Fetcher, cache: &mut dyn Cache) -> bool {
         loop {
             let waiting = match self.packs[i].state {
                 PackState::Needed => {
@@ -318,6 +325,7 @@ impl PackFetch {
                     false
                 }
                 PackState::Manifest => self.manifest_step(i, fetcher, cache),
+                PackState::Files { .. } if manifest_only => return false,
                 PackState::Files { .. } => self.file_step(i, fetcher, cache),
                 PackState::Ready | PackState::Missing(_) => return false,
             };
@@ -1002,6 +1010,9 @@ mod select {
         let m = manifest();
         assert!(select(&m, Kind::Shapes, None, None).is_empty());
         assert!(select(&m, Kind::Reactions, None, None).is_empty());
+        for kind in [Kind::Model, Kind::Sound, Kind::Image, Kind::Prop] {
+            assert!(select(&m, kind, None, None).is_empty(), "{kind:?} is not read from a pack, so not fetched");
+        }
         // materials is used now (the texture pack's index), so it is selected
         assert_eq!(select(&m, Kind::Materials, None, None).len(), 1);
     }
@@ -1121,6 +1132,11 @@ mod state {
     /// A pack `vox-textures` at `version`, published by seed `seed`, holding `files`, and listed at
     /// two addresses (A, then B).
     fn publish(seed: u8, version: u32, files: &[(&str, &[u8])]) -> Published {
+        publish_named("vox-textures", seed, version, files)
+    }
+
+    /// [`publish`] under another name.
+    fn publish_named(name: &str, seed: u8, version: u32, files: &[(&str, &[u8])]) -> Published {
         let key = key_from_seed([seed; 32]);
         let publisher = key.verifying_key().to_bytes();
         let mut entries: Vec<Entry> = files
@@ -1137,7 +1153,7 @@ mod state {
         entries.sort_by(|a, b| a.path.cmp(&b.path));
         let m = Manifest {
             format: FORMAT,
-            name: "vox-textures".into(),
+            name: name.into(),
             version,
             publisher,
             depends: Vec::new(),
@@ -1147,7 +1163,7 @@ mod state {
         let signed = sign(&m, &key);
         let id = pack_id(&signed);
         let usage = PackUse {
-            name: "vox-textures".into(),
+            name: name.into(),
             publisher: key_hex(&publisher),
             version,
             id: id.to_hex(),
@@ -1334,6 +1350,25 @@ mod state {
         assert!(fake.was_asked(&file_url(A, a)).is_none());
         let mut fit = start(vec![p.usage.clone()], 38, HighWater::default(), 30);
         assert_eq!(run(&mut fit, &mut fake, &mut cache).ready, 1);
+    }
+
+    #[test]
+    fn every_manifest_comes_first_then_the_smallest_packs_files() {
+        // the list names the big pack first, as a world names vox before vox-textures
+        let big: &[u8] = b"a big pack's model, many bytes long";
+        let small: &[u8] = b"tex";
+        let pb = publish_named("vox", 41, 1, &[("data/model.json", big)]);
+        let ps = publish(41, 1, &[("data/tex.json", small)]);
+        let mut fake = Fake::default();
+        serve(&mut fake, A, &pb, &[("data/model.json", big)]);
+        serve(&mut fake, A, &ps, &[("data/tex.json", small)]);
+        let mut cache = Mem::default();
+        let mut f = start(vec![pb.usage.clone(), ps.usage.clone()], 41, HighWater::default(), 1 << 20);
+        assert_eq!(run(&mut f, &mut fake, &mut cache).ready, 2);
+        let at = |url: &str| fake.asked.iter().position(|(u, _)| u == url).unwrap();
+        let (mb, ms) = (at(&format!("{A}/{}", pb.id.to_hex())), at(&format!("{A}/{}", ps.id.to_hex())));
+        let (fb, fs) = (at(&file_url(A, big)), at(&file_url(A, small)));
+        assert!(mb < ms && ms < fs && fs < fb, "manifests in list order, then the small pack's files: {:?}", fake.asked);
     }
 
     #[test]

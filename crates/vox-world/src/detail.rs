@@ -229,8 +229,12 @@ impl Profile {
                 footprint_px: 1.5,
                 tree_mb: 16,
                 far_depth: 8,
-                far_kbps: 768,
-                far_mb: 16,
+                // 2000 kbps: the view asks for four times this (receive.rs), 8 Mb/s for chunks and
+                // far tiles together. 768 (3 Mb/s) left a city's dense chunks arriving for seconds
+                // after a crossing; the server paces it, and a slower link only queues
+                far_kbps: 2000,
+                // room for the tiles that faster budget brings
+                far_mb: 32,
                 far_ambient: 0.5,
                 texture_px: 256,
                 water: 1,
@@ -717,8 +721,8 @@ mod tests {
         assert_eq!(b.footprint_px, 1.5);
         assert_eq!(b.tree_mb, 16);
         assert_eq!(b.far_depth, 8);
-        assert_eq!(b.far_kbps, 768);
-        assert_eq!(b.far_mb, 16);
+        assert_eq!(b.far_kbps, 2000);
+        assert_eq!(b.far_mb, 32);
 
         let m = Profile::Mobile.detail();
         assert!(m.far && !m.march);

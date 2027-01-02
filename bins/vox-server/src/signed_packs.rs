@@ -105,7 +105,7 @@ impl PackStore {
         signed_pack::accepts(r, &v, trust)?;
         // a cheap refusal before any file is read; the same check runs again under the lock below
         read_marks(&self.dir)?.check(&v)?;
-        for e in &v.manifest.entries {
+        for e in v.manifest.entries.iter().filter(|e| server_reads(e)) {
             self.check_entry(e)?;
         }
         // the marks are read again here, under the lock, right before the check and the write, so a
@@ -252,7 +252,7 @@ impl PackStore {
         official: bool,
         net: &dyn Fetcher,
     ) -> Result<(), String> {
-        for e in &v.manifest.entries {
+        for e in v.manifest.entries.iter().filter(|e| server_reads(e)) {
             if self.check_entry(e).is_ok() {
                 continue;
             }
@@ -796,6 +796,15 @@ pub struct PackRows {
     pub reactions: Vec<serde_json::Value>,
 }
 
+/// Whether the server reads this entry's file: the block rules, circuit parts and reactions
+/// (`pack_rows`). Only these are checked and fetched into the folder. The textures, models and
+/// sounds are the clients': each client fetches them from the pack's hosts and checks every file
+/// against the same signed manifest, so the server need not hold them. It would otherwise download a
+/// pack's hundreds of megabytes and hash them again at each world's open, a planet's tiles included.
+fn server_reads(e: &signed_pack::Entry) -> bool {
+    matches!(e.kind, signed_pack::Kind::Blocks | signed_pack::Kind::Circuits | signed_pack::Kind::Reactions)
+}
+
 /// The rows a loaded pack adds: [`pack_block_defs`] for its blocks, and for its `circuits` and
 /// `reactions` files the rows they list. A pack may add rows for its own blocks only:
 ///
@@ -1185,7 +1194,9 @@ fn open_here(
                 .fetch(r, &trust, net)
                 .map_err(|e| format!("{world}: pack {} does not open: {e}", r.name))?
         } else {
-            match store.load(r, &trust) {
+            // the folder's copy first, so a world opens without asking the network; a default the
+            // folder lacks is fetched from the official host once, and kept for the next open
+            match store.load(r, &trust).or_else(|_| store.fetch(r, &trust, net)) {
                 Ok(got) => got,
                 Err(e) => {
                     tracing::warn!("{world}: default pack {} is not loaded ({e}); the world uses its built-in data", r.name);
@@ -1286,11 +1297,23 @@ mod tests {
         version: u32,
         files: &[(&str, Vec<u8>)],
     ) -> (Vec<u8>, PackId) {
+        build_as(key, name, version, files, Kind::Texture)
+    }
+
+    /// [`build`] with every entry of `kind`: `Kind::Reactions` makes files the server reads, so
+    /// it checks and fetches them (`server_reads`); the textures of [`build`] it leaves to clients.
+    pub(super) fn build_as(
+        key: &SigningKey,
+        name: &str,
+        version: u32,
+        files: &[(&str, Vec<u8>)],
+        kind: Kind,
+    ) -> (Vec<u8>, PackId) {
         let entries = files
             .iter()
             .map(|(path, bytes)| Entry {
                 path: (*path).into(),
-                kind: Kind::Texture,
+                kind,
                 format: "png".into(),
                 px: 0,
                 len: bytes.len() as u64,
@@ -1385,7 +1408,7 @@ mod tests {
         let dir = scratch("missing");
         let key = official();
         let f = files(1);
-        let (signed, id) = build(&key, "vox-textures", 1, &f);
+        let (signed, id) = build_as(&key, "vox-textures", 1, &f, Kind::Reactions);
         put(&dir, &f, &signed, id);
         set_head(&dir, &key, "vox-textures", &signed);
         let hex = pack_id(&f[1].1).to_hex();
@@ -1405,7 +1428,7 @@ mod tests {
         let dir = scratch("changed");
         let key = official();
         let f = files(1);
-        let (signed, id) = build(&key, "vox-textures", 1, &f);
+        let (signed, id) = build_as(&key, "vox-textures", 1, &f, Kind::Reactions);
         put(&dir, &f, &signed, id);
         set_head(&dir, &key, "vox-textures", &signed);
         let hex = pack_id(&f[0].1).to_hex();
@@ -1562,11 +1585,11 @@ mod tests {
 /// holds at each URL, cut at `max_bytes + 1` as the real one reads, and records each URL asked for.
 #[cfg(test)]
 mod fetch {
-    use super::tests::{build, files, official, reference, scratch, trust_for};
+    use super::tests::{build, build_as, files, official, reference, scratch, trust_for};
     use super::*;
     use std::{cell::RefCell, collections::HashMap, sync::Mutex};
     use vox_core::auth::{SigningKey, key_from_seed};
-    use vox_core::signed_pack::{Publisher, PublisherList, pack_id};
+    use vox_core::signed_pack::{Kind, Publisher, PublisherList, pack_id};
 
     const MIRROR: &str = "https://mirror.test/packs";
     const OTHER: &str = "https://packs.other.test/p";
@@ -1641,7 +1664,7 @@ mod fetch {
         let dir = scratch("fetch-bad");
         let key = official();
         let f = files(1);
-        let (signed, id) = build(&key, "vox-textures", 1, &f);
+        let (signed, id) = build_as(&key, "vox-textures", 1, &f, Kind::Reactions);
         let (good_a, good_b) = (f[0].1.clone(), f[1].1.clone());
         let (hex_a, hex_b) = (pack_id(&good_a).to_hex(), pack_id(&good_b).to_hex());
         let net = Fake::default()
@@ -1676,7 +1699,7 @@ mod fetch {
         let dir = scratch("fetch-long");
         let key = official();
         let f = files(1);
-        let (signed, _) = build(&key, "vox-textures", 1, &f);
+        let (signed, _) = build_as(&key, "vox-textures", 1, &f, Kind::Reactions);
         let (good_a, good_b) = (f[0].1.clone(), f[1].1.clone());
         let (hex_a, hex_b) = (pack_id(&good_a).to_hex(), pack_id(&good_b).to_hex());
         let net = Fake::default()
@@ -1700,7 +1723,7 @@ mod fetch {
         let dir = scratch("fetch-missing");
         let key = official();
         let f = files(1);
-        let (signed, id) = build(&key, "vox-textures", 1, &f);
+        let (signed, id) = build_as(&key, "vox-textures", 1, &f, Kind::Reactions);
         let (good_a, good_b) = (f[0].1.clone(), f[1].1.clone());
         let (hex_a, hex_b) = (pack_id(&good_a).to_hex(), pack_id(&good_b).to_hex());
         // b.png is nowhere
@@ -1827,7 +1850,7 @@ mod fetch {
         let dir = scratch("fetch-repair");
         let key = official();
         let f = files(1);
-        let (signed, id) = build(&key, "vox-textures", 1, &f);
+        let (signed, id) = build_as(&key, "vox-textures", 1, &f, Kind::Reactions);
         let hexes: Vec<String> = f.iter().map(|(_, b)| pack_id(b).to_hex()).collect();
         let mut net = Fake::default().with(format!("{OFFICIAL_HOST}/{}", id.to_hex()), signed);
         for ((_, bytes), hex) in f.iter().zip(&hexes) {
@@ -2104,6 +2127,26 @@ mod fetch {
         ] {
             assert!(!forbidden(s.parse().unwrap()), "{s} should be allowed");
         }
+    }
+
+    #[test]
+    fn a_default_pack_the_folder_lacks_is_fetched_without_its_textures() {
+        let dir = scratch("fetch-default");
+        let key = official();
+        let (signed, id) = build(&key, "vox-textures", 1, &files(1));
+        // the host serves the head only: the textures are the clients', so none is asked for
+        let net = Fake::default().with(head_url(OFFICIAL_HOST, &key, "vox-textures"), signed);
+        let official_key = key.verifying_key().to_bytes();
+        let got = open_world(Some(&dir), Some(&official_key), None, "{}", "test", &net).unwrap();
+        assert_eq!(got.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["vox-textures"], "vox is not served, so only the textures load");
+        assert_eq!(got[0].id, id.to_hex());
+        assert!(net.asked().iter().all(|u| u.contains("/heads/")), "no file is fetched: {:?}", net.asked());
+        // kept: the next open reads the folder and asks nothing
+        let again = Fake::default();
+        let got = open_world(Some(&dir), Some(&official_key), None, "{}", "test", &again).unwrap();
+        assert_eq!(got.len(), 1);
+        assert!(!again.asked().iter().any(|u| u.ends_with("/vox-textures")), "{:?}", again.asked());
+        let _ = fs::remove_dir_all(&dir);
     }
 }
 
